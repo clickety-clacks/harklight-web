@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { Config } from '../config';
 import type { ConnectionState } from '../state/types';
 import { Icon } from './Icon';
@@ -13,6 +13,21 @@ const STATUS_TEXT: Record<ConnectionState, string> = {
   failed: 'Not connected',
 };
 
+/** The Admin address the hosted account offers this person, when it is a
+ * same-origin path under /account/; null for anything else or any failure. */
+export async function fetchAdminUrl(path: string | null, fetcher: typeof fetch = fetch): Promise<string | null> {
+  if (!path) return null;
+  try {
+    const res = await fetcher(path, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+    if (!res.ok) return null;
+    const url = ((await res.json()) as { admin_url?: unknown } | null)?.admin_url;
+    if (typeof url !== 'string' || !url.startsWith('/account/') || url.startsWith('//') || url.includes('\\')) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
 // Settings, as the browser contract lists them (E-1): the account name, plan
 // and billing on the hosted account page, connection status, Devices, how to
 // connect an agent, and Sign out. Nothing the iPhone app lacks (E-2).
@@ -25,6 +40,16 @@ export function Settings(props: {
 }) {
   const { config, displayName, connection } = props;
   const [asking, setAsking] = useState(false);
+  const [adminUrl, setAdminUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void fetchAdminUrl(config.webSettingsPath).then((url) => {
+      if (live) setAdminUrl(url);
+    });
+    return () => {
+      live = false;
+    };
+  }, [config.webSettingsPath]);
   const ok = connection === 'connected';
   return (
     <div class="page">
@@ -39,15 +64,33 @@ export function Settings(props: {
           <h2 id="g-account" class="label group-title">
             Account
           </h2>
-          <div class="grow">
-            <Icon name="user" />
-            <span class="grow-l">Account</span>
-            <span class="grow-v">{displayName ?? ''}</span>
-          </div>
+          {config.accountUrl ? (
+            <a class="grow" href={config.accountUrl} target="_blank" rel="noopener">
+              <Icon name="user" />
+              <span class="grow-l">Account</span>
+              <span class="grow-v">
+                {displayName ?? ''} <Icon name="ext" />
+              </span>
+            </a>
+          ) : (
+            <div class="grow">
+              <Icon name="user" />
+              <span class="grow-l">Account</span>
+              <span class="grow-v">{displayName ?? ''}</span>
+            </div>
+          )}
           {config.accountUrl && (
             <a class="grow" href={config.accountUrl} target="_blank" rel="noopener">
               <Icon name="card" />
               <span class="grow-l">Plan and billing</span>
+              <span class="grow-v">
+                <Icon name="ext" />
+              </span>
+            </a>
+          )}
+          {adminUrl && (
+            <a class="grow" href={adminUrl} target="_blank" rel="noopener">
+              <span class="grow-l">Admin</span>
               <span class="grow-v">
                 <Icon name="ext" />
               </span>

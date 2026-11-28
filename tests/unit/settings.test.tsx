@@ -1,9 +1,9 @@
 import { render } from 'preact';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG, mergeConfig } from '../../src/config';
 import { Settings } from '../../src/ui/Settings';
 
-function shown(overrides: Record<string, string>) {
+function shown(overrides: Record<string, string | null>) {
   const el = document.createElement('div');
   render(
     <Settings config={mergeConfig(DEFAULT_CONFIG, overrides)} displayName="Dana" connection="connected" onBack={() => {}} onSignOut={() => {}} />,
@@ -21,5 +21,80 @@ describe('settings links', () => {
     const t = shown({ accountUrl: '' });
     expect(t).not.toContain('Plan and billing');
     expect(t).toContain('Devices');
+  });
+});
+
+async function settled(overrides: Record<string, string | null>) {
+  const el = document.createElement('div');
+  render(
+    <Settings config={mergeConfig(DEFAULT_CONFIG, overrides)} displayName="Dana" connection="connected" onBack={() => {}} onSignOut={() => {}} />,
+    el,
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  return el;
+}
+
+function stubFetch(impl: () => Promise<Partial<Response>>) {
+  const f = vi.fn(impl);
+  vi.stubGlobal('fetch', f);
+  return f;
+}
+
+const adminLink = (el: HTMLElement) => [...el.querySelectorAll('a')].find((a) => a.textContent?.includes('Admin'));
+
+describe('settings account links', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('links the Account row to the account page in a new tab', async () => {
+    stubFetch(async () => ({ ok: true, json: async () => ({ admin_url: null }) }));
+    const el = await settled({});
+    const row = [...el.querySelectorAll('a')].find((a) => a.textContent?.startsWith('Account'));
+    expect(row?.getAttribute('href')).toBe('/account/');
+    expect(row?.getAttribute('target')).toBe('_blank');
+    expect(el.textContent).toContain('Plan and billing');
+  });
+
+  it('shows Admin for an invite admin, opening in a new tab', async () => {
+    const f = stubFetch(async () => ({ ok: true, json: async () => ({ admin_url: '/account/invites' }) }));
+    const el = await settled({});
+    const a = adminLink(el);
+    expect(a?.getAttribute('href')).toBe('/account/invites');
+    expect(a?.getAttribute('target')).toBe('_blank');
+    expect(f).toHaveBeenCalledWith('/account/web-settings.json', expect.objectContaining({ credentials: 'same-origin' }));
+  });
+
+  it('shows no Admin row when admin_url is null', async () => {
+    stubFetch(async () => ({ ok: true, json: async () => ({ admin_url: null }) }));
+    expect(adminLink(await settled({}))).toBeUndefined();
+  });
+
+  it('shows no Admin row for an address outside /account/', async () => {
+    for (const admin_url of ['https://evil.example/account/x', '//evil.example/account/x', '/other', '/account']) {
+      stubFetch(async () => ({ ok: true, json: async () => ({ admin_url }) }));
+      expect(adminLink(await settled({}))).toBeUndefined();
+    }
+  });
+
+  it('shows no Admin row on 401', async () => {
+    stubFetch(async () => ({ ok: false, status: 401, json: async () => ({ admin_url: '/account/invites' }) }));
+    const el = await settled({});
+    expect(adminLink(el)).toBeUndefined();
+    expect(el.textContent).toContain('Sign out');
+  });
+
+  it('shows no Admin row, and still renders, when the fetch fails', async () => {
+    stubFetch(async () => {
+      throw new Error('network');
+    });
+    const el = await settled({});
+    expect(adminLink(el)).toBeUndefined();
+    expect(el.textContent).toContain('Plan and billing');
+  });
+
+  it('does not fetch when webSettingsPath is null', async () => {
+    const f = stubFetch(async () => ({ ok: true, json: async () => ({ admin_url: '/account/invites' }) }));
+    const el = await settled({ webSettingsPath: null });
+    expect(f).not.toHaveBeenCalled();
+    expect(adminLink(el)).toBeUndefined();
   });
 });
