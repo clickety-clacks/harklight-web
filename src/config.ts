@@ -32,6 +32,9 @@ export interface Config {
    * empty: a deployment without that page (a self-hosted Server has no
    * hosted account page) hides the row that leads to it. */
   accountUrl: string;
+  /** Hosted plan and billing page. Null, empty or an empty accountUrl (a self-hosted
+   * Server has no hosted account) hides the Plan and billing row. */
+  billingUrl: string | null;
   /** The Server's Components page: how to connect an agent (E-1). */
   componentsPath: string;
   /** The Server's Devices page (E-1, E-3). */
@@ -39,6 +42,12 @@ export interface Config {
   /** JSON read of the signed-in account's display name (E-1, contract Q2):
    * an authenticated GET answering {"display_name": ...}. */
   accountInfoPath: string;
+  /** JSON read of what Settings may offer this person beyond the basics: an
+   * authenticated GET answering {"admin_url": "/account/..." | null}. When
+   * set and the answer is a path under /account/, Settings shows an Admin
+   * button in its header. Null, empty or an empty accountUrl (a self-hosted Server has no hosted account) skips
+   * the read; any error or sign-in refusal shows nothing. */
+  webSettingsPath: string | null;
   flags: Flags;
 }
 
@@ -47,9 +56,11 @@ export const DEFAULT_CONFIG: Config = {
   signOutPath: '/sign-out',
   sessionEndedPath: '/devices',
   accountUrl: '/account/',
+  billingUrl: '/account/billing',
   componentsPath: '/components',
   devicesPath: '/devices',
   accountInfoPath: '/api/profile',
+  webSettingsPath: '/account/web-settings.json',
   flags: { webClient: false, attachments: false, answerForms: false, fyiInbox: true },
 };
 
@@ -60,7 +71,9 @@ export function mergeConfig(base: Config, override: unknown): Config {
   for (const key of Object.keys(base) as (keyof Config)[]) {
     if (key === 'flags') continue;
     const v = o[key];
-    if (typeof v === 'string') (out as unknown as Record<string, string>)[key] = v;
+    if (typeof v === 'string' || (v === null && (key === 'webSettingsPath' || key === 'billingUrl'))) {
+      (out as unknown as Record<string, string | null>)[key] = v;
+    }
   }
   const flags = o.flags;
   if (flags && typeof flags === 'object') {
