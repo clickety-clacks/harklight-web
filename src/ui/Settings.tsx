@@ -58,6 +58,11 @@ export function Settings(props: {
           <Icon name="back" />
         </button>
         <h1 class="page-title">Settings</h1>
+        {adminUrl && (
+          <a class="icon-btn page-head-admin" href={adminUrl} target="_blank" rel="noopener" aria-label="Admin" title="Admin">
+            <Icon name="shield" />
+          </a>
+        )}
       </header>
       <main class="page-main">
         <section class="group" aria-labelledby="g-account">
@@ -79,18 +84,10 @@ export function Settings(props: {
               <span class="grow-v">{displayName ?? ''}</span>
             </div>
           )}
-          {config.accountUrl && (
-            <a class="grow" href={config.accountUrl} target="_blank" rel="noopener">
+          {config.billingUrl && (
+            <a class="grow" href={config.billingUrl} target="_blank" rel="noopener">
               <Icon name="card" />
               <span class="grow-l">Plan and billing</span>
-              <span class="grow-v">
-                <Icon name="ext" />
-              </span>
-            </a>
-          )}
-          {adminUrl && (
-            <a class="grow" href={adminUrl} target="_blank" rel="noopener">
-              <span class="grow-l">Admin</span>
               <span class="grow-v">
                 <Icon name="ext" />
               </span>

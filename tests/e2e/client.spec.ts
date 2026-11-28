@@ -412,8 +412,9 @@ test('settings show the account and sign out asks first, then ends the session',
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByText('Dana Reyes')).toBeVisible();
   await expect(page.getByTestId('connection-status')).toHaveText('Connected');
-  await expect(page.getByRole('link', { name: 'Plan and billing' })).toHaveAttribute('href', '/account/');
+  await expect(page.getByRole('link', { name: 'Plan and billing' })).toHaveAttribute('href', '/account/billing');
   await expect(page.getByRole('link', { name: 'Connect an agent' })).toHaveAttribute('href', '/components');
+  await expect(page.getByRole('link', { name: 'Account', exact: false }).first()).toHaveAttribute('href', '/account/');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign out of Harklight?' })).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();

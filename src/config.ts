@@ -32,6 +32,9 @@ export interface Config {
    * empty: a deployment without that page (a self-hosted Server has no
    * hosted account page) hides the row that leads to it. */
   accountUrl: string;
+  /** Hosted plan and billing page. Null or empty (a self-hosted Server has no
+   * hosted account) hides the Plan and billing row. */
+  billingUrl: string | null;
   /** The Server's Components page: how to connect an agent (E-1). */
   componentsPath: string;
   /** The Server's Devices page (E-1, E-3). */
@@ -42,7 +45,7 @@ export interface Config {
   /** JSON read of what Settings may offer this person beyond the basics: an
    * authenticated GET answering {"admin_url": "/account/..." | null}. When
    * set and the answer is a path under /account/, Settings shows an Admin
-   * row. Null or empty (a self-hosted Server has no hosted account) skips
+   * button in its header. Null or empty (a self-hosted Server has no hosted account) skips
    * the read; any error or sign-in refusal shows nothing. */
   webSettingsPath: string | null;
   flags: Flags;
@@ -53,6 +56,7 @@ export const DEFAULT_CONFIG: Config = {
   signOutPath: '/sign-out',
   sessionEndedPath: '/devices',
   accountUrl: '/account/',
+  billingUrl: '/account/billing',
   componentsPath: '/components',
   devicesPath: '/devices',
   accountInfoPath: '/api/profile',
@@ -67,7 +71,7 @@ export function mergeConfig(base: Config, override: unknown): Config {
   for (const key of Object.keys(base) as (keyof Config)[]) {
     if (key === 'flags') continue;
     const v = o[key];
-    if (typeof v === 'string' || (v === null && key === 'webSettingsPath')) {
+    if (typeof v === 'string' || (v === null && (key === 'webSettingsPath' || key === 'billingUrl'))) {
       (out as unknown as Record<string, string | null>)[key] = v;
     }
   }

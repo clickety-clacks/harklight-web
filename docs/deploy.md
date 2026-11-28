@@ -48,7 +48,7 @@ feed's 25 s heartbeat.
 | `GET /v2/files/<file id>` | file download |
 | `POST /sign-out` | sign-out form (`confirm=sign_out`) |
 | `GET /api/profile` | the account's display name, `{"display_name": ...}` (`accountInfoPath`) |
-| `GET /account/web-settings.json` | hosted only: `{"admin_url": "/account/..." or null}` (`webSettingsPath`); a path under `/account/` shows an Admin row in Settings, anything else (null, 401, an error) shows nothing |
+| `GET /account/web-settings.json` | hosted only: `{"admin_url": "/account/..." or null}` (`webSettingsPath`); a path under `/account/` shows an Admin button in the Settings header, anything else (null, 401, an error) shows nothing |
 
 Pages it links to: `/devices`, `/components`, the hosted account page.
 
@@ -65,6 +65,7 @@ the control that leads there.
 | `signOutPath` | `/sign-out` |
 | `sessionEndedPath` | `/devices` (a Server page that sends a signed-out browser to hosted sign-in) |
 | `accountUrl` | `/account/` |
+| `billingUrl` | `/account/billing`; `null` or empty hides the Plan and billing row |
 | `componentsPath` | `/components` |
 | `devicesPath` | `/devices` |
 | `accountInfoPath` | `/api/profile` |

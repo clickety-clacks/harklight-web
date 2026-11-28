@@ -878,6 +878,10 @@ button.dl {
   gap: 12px;
   padding: 16px 24px 0;
 }
+.page-head-admin {
+  margin-left: auto;
+  text-decoration: none;
+}
 .page-title {
   margin: 0;
   font-family: var(--serif);

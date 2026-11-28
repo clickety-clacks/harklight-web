@@ -18,7 +18,7 @@ describe('settings links', () => {
     for (const s of ['Plan and billing', 'Devices', 'Connect an agent', 'Sign out']) expect(t).toContain(s);
   });
   it('hides a link whose path a deployment leaves empty', () => {
-    const t = shown({ accountUrl: '' });
+    const t = shown({ billingUrl: '' });
     expect(t).not.toContain('Plan and billing');
     expect(t).toContain('Devices');
   });
@@ -40,7 +40,7 @@ function stubFetch(impl: () => Promise<Partial<Response>>) {
   return f;
 }
 
-const adminLink = (el: HTMLElement) => [...el.querySelectorAll('a')].find((a) => a.textContent?.includes('Admin'));
+const adminLink = (el: HTMLElement) => el.querySelector('a[aria-label="Admin"]');
 
 describe('settings account links', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -54,7 +54,14 @@ describe('settings account links', () => {
     expect(el.textContent).toContain('Plan and billing');
   });
 
-  it('shows Admin for an invite admin, opening in a new tab', async () => {
+  it('links Plan and billing to billingUrl, and hides it when billingUrl is null', async () => {
+    stubFetch(async () => ({ ok: true, json: async () => ({ admin_url: null }) }));
+    const row = [...(await settled({})).querySelectorAll('a')].find((a) => a.textContent?.includes('Plan and billing'));
+    expect(row?.getAttribute('href')).toBe('/account/billing');
+    expect([...(await settled({ billingUrl: null })).querySelectorAll('a')].some((a) => a.textContent?.includes('Plan and billing'))).toBe(false);
+  });
+
+  it('shows the Admin header button for an invite admin, opening in a new tab', async () => {
     const f = stubFetch(async () => ({ ok: true, json: async () => ({ admin_url: '/account/invites' }) }));
     const el = await settled({});
     const a = adminLink(el);
@@ -63,31 +70,31 @@ describe('settings account links', () => {
     expect(f).toHaveBeenCalledWith('/account/web-settings.json', expect.objectContaining({ credentials: 'same-origin' }));
   });
 
-  it('shows no Admin row when admin_url is null', async () => {
+  it('shows no Admin button when admin_url is null', async () => {
     stubFetch(async () => ({ ok: true, json: async () => ({ admin_url: null }) }));
-    expect(adminLink(await settled({}))).toBeUndefined();
+    expect(adminLink(await settled({}))).toBeNull();
   });
 
-  it('shows no Admin row for an address outside /account/', async () => {
+  it('shows no Admin button for an address outside /account/', async () => {
     for (const admin_url of ['https://evil.example/account/x', '//evil.example/account/x', '/other', '/account']) {
       stubFetch(async () => ({ ok: true, json: async () => ({ admin_url }) }));
-      expect(adminLink(await settled({}))).toBeUndefined();
+      expect(adminLink(await settled({}))).toBeNull();
     }
   });
 
-  it('shows no Admin row on 401', async () => {
+  it('shows no Admin button on 401', async () => {
     stubFetch(async () => ({ ok: false, status: 401, json: async () => ({ admin_url: '/account/invites' }) }));
     const el = await settled({});
-    expect(adminLink(el)).toBeUndefined();
+    expect(adminLink(el)).toBeNull();
     expect(el.textContent).toContain('Sign out');
   });
 
-  it('shows no Admin row, and still renders, when the fetch fails', async () => {
+  it('shows no Admin button, and still renders, when the fetch fails', async () => {
     stubFetch(async () => {
       throw new Error('network');
     });
     const el = await settled({});
-    expect(adminLink(el)).toBeUndefined();
+    expect(adminLink(el)).toBeNull();
     expect(el.textContent).toContain('Plan and billing');
   });
 
@@ -95,6 +102,6 @@ describe('settings account links', () => {
     const f = stubFetch(async () => ({ ok: true, json: async () => ({ admin_url: '/account/invites' }) }));
     const el = await settled({ webSettingsPath: null });
     expect(f).not.toHaveBeenCalled();
-    expect(adminLink(el)).toBeUndefined();
+    expect(adminLink(el)).toBeNull();
   });
 });
