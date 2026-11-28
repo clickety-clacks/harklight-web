@@ -65,11 +65,11 @@ the control that leads there.
 | `signOutPath` | `/sign-out` |
 | `sessionEndedPath` | `/devices` (a Server page that sends a signed-out browser to hosted sign-in) |
 | `accountUrl` | `/account/` |
-| `billingUrl` | `/account/billing`; `null` or empty hides the Plan and billing row |
+| `billingUrl` | `/account/billing`; `null`, empty or an empty `accountUrl` hides the Plan and billing row |
 | `componentsPath` | `/components` |
 | `devicesPath` | `/devices` |
 | `accountInfoPath` | `/api/profile` |
-| `webSettingsPath` | `/account/web-settings.json`; `null` or empty skips it (a self-hosted Server has no hosted account) |
+| `webSettingsPath` | `/account/web-settings.json`; `null`, empty or an empty `accountUrl` skips it (a self-hosted Server has no hosted account) |
 | `flags.webClient` | `false`: customers see a short "Web messaging is coming soon" note linking to `devicesPath`, and the page opens no connection |
 | `flags.answerForms` | `false`: custom answer forms (attention-client.ui/1) offer the plain Reply and No comment, and say the custom screen is not shown |
 | `flags.attachments` | `false`: no attach control; files show name and size only |

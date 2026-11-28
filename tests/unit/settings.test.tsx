@@ -104,4 +104,14 @@ describe('settings account links', () => {
     expect(f).not.toHaveBeenCalled();
     expect(adminLink(el)).toBeNull();
   });
+
+  it('self-hosted shape {accountUrl: ""}: no billing row, no admin fetch, Account row is not a link', async () => {
+    const f = stubFetch(async () => ({ ok: true, json: async () => ({ admin_url: '/account/invites' }) }));
+    const el = await settled({ accountUrl: '' });
+    expect(f).not.toHaveBeenCalled();
+    expect(adminLink(el)).toBeNull();
+    expect(el.textContent).not.toContain('Plan and billing');
+    expect([...el.querySelectorAll('a')].some((a) => a.textContent?.startsWith('Account'))).toBe(false);
+    expect(el.textContent).toContain('Account');
+  });
 });

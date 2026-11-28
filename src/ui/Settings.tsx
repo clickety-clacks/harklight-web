@@ -43,13 +43,13 @@ export function Settings(props: {
   const [adminUrl, setAdminUrl] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    void fetchAdminUrl(config.webSettingsPath).then((url) => {
+    void fetchAdminUrl(config.accountUrl ? config.webSettingsPath : null).then((url) => {
       if (live) setAdminUrl(url);
     });
     return () => {
       live = false;
     };
-  }, [config.webSettingsPath]);
+  }, [config.accountUrl, config.webSettingsPath]);
   const ok = connection === 'connected';
   return (
     <div class="page">
@@ -84,7 +84,7 @@ export function Settings(props: {
               <span class="grow-v">{displayName ?? ''}</span>
             </div>
           )}
-          {config.billingUrl && (
+          {config.accountUrl && config.billingUrl && (
             <a class="grow" href={config.billingUrl} target="_blank" rel="noopener">
               <Icon name="card" />
               <span class="grow-l">Plan and billing</span>
