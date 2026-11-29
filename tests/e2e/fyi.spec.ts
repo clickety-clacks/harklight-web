@@ -18,6 +18,9 @@ test('FYI preview, full list and Seen actions at phone width using the keyboard'
     const json = await response.json();
     for (const item of json.items) {
       item.created_at_ms = item.message.created_at;
+      if (item.message.title === 'Quarterly report is ready') {
+        item.message.body = '**Highlights:** All **twelve sections** are written';
+      }
       if (item.message.title === 'The hosting card expires next month') {
         delete item.message.message_type; // Legacy Seen-descriptor FYI.
         item.rank.level = 'high';
@@ -29,6 +32,9 @@ test('FYI preview, full list and Seen actions at phone width using the keyboard'
   await page.goto('/inbox#preview');
   const summary = page.getByRole('button', { name: 'Open FYIs, 2 unseen' });
   await expect(summary).toContainText('All twelve sections are written');
+  await expect(summary.locator('.fyi-preview strong')).toHaveText('twelve sections');
+  await expect(summary).not.toContainText(/Highlights|Quarterly report is ready/);
+  await expect(summary).toHaveAccessibleDescription(/High priority/);
   await expect(summary).not.toContainText('Nine meetings');
   await expect(page.getByTestId('row').filter({ hasText: 'Quarterly report is ready' })).toHaveCount(0);
   await summary.focus();
@@ -111,7 +117,7 @@ test('desktop FYI keeps the real Inbox and Replied tabs with the approved row tr
   await page.request.post('/__fake/standard-order');
   await page.goto('/inbox#preview');
   const digest = page.getByRole('button', { name: 'Open FYIs, 2 unseen' });
-  await expect(digest.locator('.fyi-digest-heading')).toHaveCSS('font-family', /system-ui/);
+  await expect(digest.locator('.fyi-summary-title')).toHaveText('FYI digest · 2 unseen');
 
   const request = page.getByTestId('row').filter({ hasText: 'Approve the survey questions?' });
   await expect(request.locator('.row-title .t')).toHaveCSS('font-weight', '650');

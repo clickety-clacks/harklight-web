@@ -28,21 +28,37 @@ const byPosted = (a: Item, b: Item) =>
 const priority = { now: 3, high: 2, normal: 1, low: 0 } as const;
 const level = (item: Item) => priority[item.message.v2?.level ?? 'normal'];
 
+function digestText(text: string) {
+  const clean = text.replace(/^(?:#+[ \t]+)?[*_]*(?:fyi[ \t]+digest|digest|highlights?|summary)[*_]*[ \t]*(?::[*_]*|(?=\n|$))\s*/i, '');
+  return clean.split(/(\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_)/g).map((part, i) => {
+    if (i % 2 === 0) return part;
+    return part.startsWith('**') || part.startsWith('__')
+      ? <strong key={i}>{part.slice(2, -2)}</strong>
+      : <em key={i}>{part.slice(1, -1)}</em>;
+  });
+}
+
 export function FyiSummary({ tab, items, incomplete, open }: { tab: Tab; items: Item[]; incomplete: boolean; open: () => void }) {
   const unseen = items.length;
   const latest = [...items].sort(byPosted)[0]?.message;
+  const hasBlocker = items.some(({ message }) => messageType(message.payload) === 'warn');
+  const importance = items.some(({ message }) => message.payload.alarm === true) ? 'Alarm'
+    : items.some((item) => level(item) === priority.now) ? 'Urgent'
+    : items.some((item) => level(item) === priority.high) ? 'High priority' : null;
   return (
     <button class="fyi-summary row" type="button"
       aria-label={tab === 'replied' ? 'Open seen FYIs' : `Open FYIs, ${incomplete ? 'at least ' : ''}${unseen} unseen`}
       aria-describedby={latest ? 'fyi-digest-content' : undefined} onClick={open}>
       <span class="fyi-digest-text">
-        <span class="fyi-summary-title">{tab === 'replied' ? 'Seen FYIs' : <>FYI digest <span class="fyi-count">{unseen}{incomplete ? '+' : ''} unseen</span></>}</span>
+        <span class="fyi-summary-title">{tab === 'replied' ? 'Seen FYIs' : <>FYI digest · <span class="fyi-count">{unseen}{incomplete ? '+' : ''} unseen</span></>}</span>
         {latest && <span id="fyi-digest-content">
-          <strong class="fyi-digest-heading">{title(latest)}</strong>
-          {body(latest) && <span class="fyi-preview">{body(latest)}</span>}
+          {(hasBlocker || importance) && <span class="fyi-importance">
+            {hasBlocker && <><Icon name="warn" /><span class="visually-hidden">Includes a blocker.</span></>}
+            {importance && <><Icon name={importance === 'High priority' ? 'flag-fill' : 'alert'} /><span class="visually-hidden">{importance}.</span></>}
+          </span>}
+          <span class="fyi-preview">{digestText(body(latest).trim() || title(latest))}</span>
         </span>}
       </span>
-      <span class="fyi-next"><Icon name="fyi-next" /></span>
     </button>
   );
 }

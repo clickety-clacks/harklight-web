@@ -1309,37 +1309,24 @@ a.grow:hover .grow-l {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
-.fyi-digest-heading,
 .fyi-preview {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
   margin-top: 6px;
-}
-.fyi-digest-heading {
-  -webkit-line-clamp: 2;
-  font: var(--type-digest-title-weight) var(--type-digest-title-size)/var(--type-digest-title-line) var(--type-digest-title-family);
-  letter-spacing: var(--type-digest-title-tracking);
-}
-.fyi-preview {
   -webkit-line-clamp: 4;
   color: var(--digest-preview);
   font: 400 14px/1.46 var(--sans);
 }
-.fyi-next {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border: 1px solid var(--digest-disclosure-border);
-  border-radius: 50%;
-  background: var(--digest-disclosure-fill);
+.fyi-importance {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
 }
-.fyi-next .icon {
-  width: 12px;
-  height: 12px;
+.fyi-importance .icon {
+  width: 16px;
+  height: 16px;
 }
 
 .fyi-list {
