@@ -188,6 +188,7 @@ test('Seen and Mark All Seen leave unfinished Progress open, so the agent can ke
   await openFyis(page);
   await page.getByRole('button', { name: 'Mark seen: Progress one' }).click();
   await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
+  await expect(page.locator('button.fyi-seen:focus, #fyi-title:focus')).toHaveCount(1);
   expect(writes).toEqual(['p-one seen']);
   await page.getByRole('button', { name: 'Mark All Seen' }).click();
   await expect(page.getByRole('button', { name: 'Mark All Seen' })).toBeDisabled();
@@ -280,7 +281,8 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
   await sendProgress(page, 'p-plain', 'No Seen action', 30, null);
   await openFyis(page);
   await page.getByRole('button', { name: 'Mark All Seen' }).click();
-  await expect(page.getByText('All FYIs are seen')).toBeVisible();
+  await expect(page.locator('.fyi-unseen')).toHaveText('0 unseen');
+  await expect(article(page, 'No Seen action').locator('.fyi-seen')).toHaveText('Seen');
   await fake(page, 'answer-elsewhere', { title: 'Answered elsewhere', text: 'From the phone' });
   await fake(page, 'retract', { title: 'Retracted later' });
   await page.goto('/inbox#preview');
@@ -293,7 +295,8 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
   await row('Answered elsewhere').click();
   await expect(page.getByTestId('answered')).toContainText('From the phone');
   await expect(page.getByTestId('seen-done')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Open seen FYIs' }).click();
+  await tabTo(page, 'Inbox');
+  await page.getByRole('button', { name: /Open FYIs/ }).click();
   await expect(article(page, 'Answered elsewhere')).toHaveCount(0);
   await expect(article(page, 'Retracted later')).toHaveCount(0);
   await article(page, 'No Seen action').getByRole('button', { name: 'No Seen action', exact: true }).click();
@@ -333,7 +336,7 @@ test('opening a FYI that offers Seen does not take it out of Inbox', async ({ pa
   await fake(page, 'reset');
   await page.goto('/inbox#preview');
   await expect(page.getByRole('button', { name: 'Open FYIs, 2 unseen' })).toBeVisible();
-  // Another client reports that the person opened it.
+  // Another client explicitly marks it Seen.
   const id = `it_${Buffer.from('agent:build\u0000quarterly').toString('base64url')}`;
   const res = await page.request.post(`/v2/items/${id}/seen`, { data: {}, headers: { 'idempotency-key': crypto.randomUUID(), origin: new URL(page.url()).origin } });
   expect(res.status()).toBe(200);
@@ -677,7 +680,7 @@ test('main Inbox and Replied remember independent orders and keep their details'
   await expect(detail('Newer request')).toBeVisible();
   await rows.filter({ hasText: 'Older request' }).click();
   await expect(detail('Older request')).toBeVisible();
-  await expect.poll(() => writes).toEqual(['sort-1 seen', 'sort-0 seen']);
+  expect(writes).toEqual([]);
   await sort.click();
 
   await tabTo(page, 'Replied');

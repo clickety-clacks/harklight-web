@@ -104,12 +104,11 @@ export function FyiList(p: {
   const items = [...p.items].sort(order === 'posted' ? byPosted :
     (a, b) => level(b) - level(a) || (b.message.v2?.score ?? 0) - (a.message.v2?.score ?? 0) || byPosted(a, b));
   const unseen = p.tab === 'inbox' ? items.filter((item) => !item.seen) : [];
-  // Marking one Seen takes it off this list. Focus that was on it goes to the
-  // one that took its place, or to the heading.
+  // When a Seen button disappears, move focus to the next Seen button or the heading.
   const focused = useRef<{ key: string; index: number } | null>(null);
   useLayoutEffect(() => {
     const was = focused.current;
-    if (!p.active || !was || items.some((item) => item.key === was.key)) return;
+    if (!p.active || !was || unseen.some((item) => item.key === was.key)) return;
     focused.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
     const next = list.current?.querySelectorAll<HTMLElement>('button.fyi-seen:not(:disabled)')[was.index];
