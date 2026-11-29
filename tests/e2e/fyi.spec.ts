@@ -297,6 +297,13 @@ const tabTo = (page: Page, name: 'Inbox' | 'Replied') => page.getByRole('tab', {
 const sendFyi = (page: Page, message_id: string, title: string, answer_ui: unknown = SEEN_ACTION) =>
   fake(page, 'send', { chat: true, message: { sender_id: 'agent:build', message_id, title, message_type: 'fyi', ...(answer_ui ? { answer_ui } : {}) } });
 
+test('the digest preserves the literal title of a bodyless FYI', async ({ page }) => {
+  await fake(page, 'reset');
+  expect((await sendFyi(page, 'title-only', 'Summary: Renew the hosting card')).ok()).toBe(true);
+  await page.goto('/inbox#preview');
+  await expect(page.locator('.fyi-summary .fyi-preview')).toHaveText('Summary: Renew the hosting card');
+});
+
 test('a FYI stays in Inbox until Seen is confirmed, then moves to Replied', async ({ page }) => {
   await fake(page, 'reset');
   await fake(page, 'hold-answers');

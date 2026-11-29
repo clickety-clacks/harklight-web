@@ -41,6 +41,7 @@ function digestText(text: string) {
 export function FyiSummary({ tab, items, incomplete, open }: { tab: Tab; items: Item[]; incomplete: boolean; open: () => void }) {
   const unseen = items.length;
   const latest = [...items].sort(byPosted)[0]?.message;
+  const summary = latest ? body(latest).trim() : '';
   const hasBlocker = items.some(({ message }) => messageType(message.payload) === 'warn');
   const importance = items.some(({ message }) => message.payload.alarm === true) ? 'Alarm'
     : items.some((item) => level(item) === priority.now) ? 'Urgent'
@@ -56,7 +57,7 @@ export function FyiSummary({ tab, items, incomplete, open }: { tab: Tab; items: 
             {hasBlocker && <><Icon name="warn" /><span class="visually-hidden">Includes a blocker.</span></>}
             {importance && <><Icon name={importance === 'High priority' ? 'flag-fill' : 'alert'} /><span class="visually-hidden">{importance}.</span></>}
           </span>}
-          <span class="fyi-preview">{digestText(body(latest).trim() || title(latest))}</span>
+          <span class="fyi-preview">{summary ? digestText(summary) : title(latest)}</span>
         </span>}
       </span>
     </button>
