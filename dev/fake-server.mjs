@@ -425,8 +425,12 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
         const m = [...world.messages.values()].find((x) => x.payload?.title === body.title);
         if (!m) return json(res, 404, { error: 'no message with that title' });
         if (m.terminal) return json(res, 409, { error: 'already_closed' });
+        const progressOnly = 'progress' in (m.payload ?? {}) &&
+          Object.keys(body.message ?? {}).every((field) => field === 'progress' || field === 'updated_at');
+        const retainSeen = progressOnly && m.seenRevision === m.revision;
         m.payload = { ...m.payload, ...body.message };
         m.revision += 1;
+        if (retainSeen) m.seenRevision = m.revision;
         return json(res, 200, { ok: true });
       }
       case 'expire':

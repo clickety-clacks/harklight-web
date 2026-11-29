@@ -95,7 +95,7 @@ describe('client API v2 session', () => {
     const h = session();
     h.s.start();
     await until(() => h.store.state.connection === 'connected');
-    h.s.messageOpened(h.store.state.messages.get(LISBON)!);
+    h.s.readConversation(h.store.state.messages.get(LISBON)!);
     await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
     await post('send', { message: { sender_id: 'agent:new', message_id: 'n1', title: 'Fresh one' } });
     await until(() => [...h.store.state.messages.values()].some((m) => m.payload.title === 'Fresh one'));
@@ -110,14 +110,14 @@ describe('client API v2 session', () => {
     h.s.start();
     await until(() => h.store.state.connection === 'connected');
     await post('hold-answers');
-    // An answer is held at the Server; reads, a chat reply and Seen go on beside it.
+    // An answer is held at the Server; reads and a chat reply go on beside it.
     void h.s.answer(h.store.state.messages.get(SURVEY)!, 'approve', 'Approve', { control: 'approve' });
     await until(() => h.store.state.answers.get(SURVEY)?.state === 'sending');
-    h.s.messageOpened(h.store.state.messages.get(LISBON)!);
+    h.s.readConversation(h.store.state.messages.get(LISBON)!);
     await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
     await h.s.chat(h.store.state.messages.get(LISBON)!, 'While that answer waits', []);
     await until(() => h.store.state.threads.get(LISBON)!.turns.some((t) => t.text === 'While that answer waits'));
-    await until(() => h.store.state.messages.get(LISBON)!.v2!.seen);
+    expect(h.store.state.messages.get(LISBON)!.v2!.seen).toBe(false);
     expect(h.store.state.answers.get(SURVEY)?.state).toBe('sending');
     expect(live(h)).toHaveLength(1);
     await post('release-answers');
@@ -151,7 +151,7 @@ describe('client API v2 session', () => {
     const h = session();
     h.s.start();
     await until(() => h.store.state.connection === 'connected');
-    h.s.messageOpened(h.store.state.messages.get(LISBON)!);
+    h.s.readConversation(h.store.state.messages.get(LISBON)!);
     await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
     // The removal is past retention: the tab never sees it as a change.
     await post('expire-cursor', { remove: 'Quarterly report is ready' });
@@ -244,7 +244,7 @@ describe('client API v2 session', () => {
     await post('send', { message: { sender_id: 'agent:x', message_id: 'x1', title: 'Another' } });
     await until(() => [...h.store.state.messages.values()].some((m) => m.payload.title === 'Another'));
     expect(reads()).toBe(1);
-    h.s.messageOpened(h.store.state.messages.get(LISBON)!);
+    h.s.readConversation(h.store.state.messages.get(LISBON)!);
     await until(() => reads() === 2);
     h.s.stop();
   });
@@ -282,13 +282,13 @@ describe('client API v2 session', () => {
     const h = session();
     h.s.start();
     await until(() => h.store.state.connection === 'connected');
-    h.s.messageOpened(h.store.state.messages.get(LISBON)!);
+    h.s.readConversation(h.store.state.messages.get(LISBON)!);
     await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
     await post('remove', { title: 'Which hotel should I book for Lisbon?' });
     await until(() => !h.store.state.messages.has(LISBON));
     await post('restore');
     await until(() => h.store.state.messages.has(LISBON));
-    h.s.messageOpened(h.store.state.messages.get(LISBON)!);
+    h.s.readConversation(h.store.state.messages.get(LISBON)!);
     await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
     h.s.stop();
   });
@@ -356,7 +356,7 @@ describe('client API v2 session', () => {
     h.s.start();
     await until(() => h.store.state.connection === 'connected');
     const lisbon = () => h.store.state.messages.get(LISBON)!;
-    h.s.messageOpened(lisbon());
+    h.s.readConversation(lisbon());
     await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
     await h.s.answer(lisbon(), 'plaza', 'Lisboa Plaza', { control: 'plaza' });
     await h.s.chat(lisbon(), 'After answering', []);
@@ -386,7 +386,7 @@ describe('client API v2 session', () => {
     h.s.start();
     await until(() => h.store.state.connection === 'connected');
     const lisbon = h.store.state.messages.get(LISBON)!;
-    h.s.messageOpened(lisbon);
+    h.s.readConversation(lisbon);
     await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
     const a = new Blob([new Uint8Array(1000).fill(7)], { type: 'image/png' });
     const b = new Blob([new Uint8Array(300_000).fill(9)]);
@@ -485,7 +485,7 @@ describe('client API v2 session', () => {
     h.s.start();
     await until(() => h.store.state.connection === 'connected');
     const lisbon = h.store.state.messages.get(LISBON)!;
-    h.s.messageOpened(lisbon);
+    h.s.readConversation(lisbon);
     await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
     await h.s.chat(lisbon, 'Exactly once', []);
     await until(() => h.store.state.chatSends.length === 0);
@@ -498,16 +498,14 @@ describe('client API v2 session', () => {
     h.s.stop();
   });
 
-  it('marks Seen once per revision and moves the read position to the reply on screen', async () => {
+  it('reads a conversation and advances Chat read position without marking the message Seen', async () => {
     const h = session();
     h.s.start();
     await until(() => h.store.state.connection === 'connected');
     const lisbon = h.store.state.messages.get(LISBON)!;
     expect(lisbon.v2!.seen).toBe(false);
-    h.s.messageOpened(lisbon);
-    h.s.messageOpened(lisbon);
-    await until(() => h.store.state.messages.get(LISBON)!.v2!.seen);
-    expect(h.requests.filter((r) => r.url.endsWith('/seen'))).toHaveLength(1);
+    h.s.readConversation(lisbon);
+    h.s.readConversation(lisbon);
     await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
     const { hasUnread } = await import('../../../src/state/store');
     expect(hasUnread(h.store.state, LISBON)).toBe(true);
@@ -515,6 +513,8 @@ describe('client API v2 session', () => {
     h.s.markRead(LISBON, last.seq!);
     await until(() => h.store.state.messages.get(LISBON)!.v2!.readPosition === last.id);
     expect(hasUnread(h.store.state, LISBON)).toBe(false);
+    expect(h.store.state.messages.get(LISBON)!.v2!.seen).toBe(false);
+    expect(h.requests.filter((r) => r.url.endsWith('/seen'))).toHaveLength(0);
     h.s.stop();
   });
 
@@ -611,7 +611,7 @@ describe('client API v2 session', () => {
     const h = session();
     h.s.start();
     await until(() => h.store.state.connection === 'connected');
-    h.s.messageOpened(h.store.state.messages.get(LISBON)!);
+    h.s.readConversation(h.store.state.messages.get(LISBON)!);
     await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
     await post('refuse-reads');
     await until(() => h.store.state.connection === 'failed');
@@ -654,7 +654,7 @@ describe('client API v2 session', () => {
     h.s.start();
     await until(() => h.store.state.connection === 'connected');
     const lisbon = h.store.state.messages.get(LISBON)!;
-    h.s.messageOpened(lisbon);
+    h.s.readConversation(lisbon);
     await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
     void h.s.chat(lisbon, 'ok', []);
     await until(() => releaseMine !== null);
@@ -863,7 +863,7 @@ describe('client API v2 session', () => {
     });
     h.s.start();
     await until(() => h.store.state.connection === 'connected');
-    h.s.messageOpened(h.store.state.messages.get(LISBON)!);
+    h.s.readConversation(h.store.state.messages.get(LISBON)!);
     await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) > 0);
     replace = true;
     await post('closing', { reason: 'cursor_expired' });

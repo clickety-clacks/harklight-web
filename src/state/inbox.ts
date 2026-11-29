@@ -3,7 +3,7 @@
 // free-order section headings and thread groups, as the iPhone app draws it.
 // Without a view it falls back to open messages first, newest first.
 
-import { belongsToReplied, fyiSeen, isFyi, postedAt, senderLabel, type Priority } from './message';
+import { belongsToReplied, fyiSeen, isFyi, isProgress, postedAt, progressFinished, senderLabel, type Priority } from './message';
 import type { State } from './store';
 import type { HeldMessage } from './types';
 import { keyOf } from './types';
@@ -79,6 +79,7 @@ export function inReplied(s: State, key: string): boolean {
 export function fyiTab(s: State, key: string): Tab | null {
   const m = s.messages.get(key);
   if (!m || !visible(m) || !isFyi(m.payload)) return null;
+  if (!m.terminal && isProgress(m.payload) && !progressFinished(m.payload)) return 'inbox';
   if (fyiSeen(m)) return 'replied';
   return m.terminal || inReplied(s, key) ? null : 'inbox';
 }

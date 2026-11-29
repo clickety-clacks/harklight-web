@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { integratedAgentSetup, type Config } from '../config';
 import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession } from '../client';
-import { fyiTab, onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
+import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
 import { answerForm, canReplyToChat, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
 import { chatOpen, hasUnread, type State, type Store } from '../state/store';
 import type { Json, WireFile } from '../state/types';
@@ -349,17 +349,16 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     else session.reportFocus?.({ screen: 'inbox' });
   }, [config.flags.webClient, s.loaded, page, focusItem, chatVisible, session]);
 
-  // Report the open once the detail is on screen (D-2).
+  // Opening detail reads the conversation. Seen requires an explicit action.
   useEffect(() => {
     if (!message || page !== 'inbox') return;
     if (viaReply) {
       if (chatVisible || oneWay) session.readConversation(message);
       return;
     }
-    // Opening an automated notice or an item in the FYI list only loads its history.
-    if (oneWay || showFyi || (groupFyi && selected && fyiTab(s, selected) !== null)) session.readConversation(message);
-    else session.messageOpened(message);
-  }, [message?.sender_id, message?.message_id, message?.revision, page, s.connection, viaReply, viaReply && chatVisible, oneWay, showFyi, groupFyi]);
+    // Opening only loads history: Seen is written by an explicit action alone.
+    session.readConversation(message);
+  }, [message?.sender_id, message?.message_id, message?.revision, page, s.connection, viaReply, viaReply && chatVisible, oneWay]);
 
   useLayoutEffect(() => {
     if (page === 'inbox' && showFyi && message) document.querySelector<HTMLElement>('.detail .msg-title')?.focus();
