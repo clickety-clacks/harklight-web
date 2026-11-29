@@ -65,10 +65,7 @@ export function Settings(props: {
         )}
       </header>
       <main class="page-main">
-        <section class="group" aria-labelledby="g-account">
-          <h2 id="g-account" class="label group-title">
-            Account
-          </h2>
+        <section class="group" aria-label="Account">
           {config.accountUrl ? (
             <a class="grow" href={config.accountUrl} target="_blank" rel="noopener">
               <Icon name="user" />

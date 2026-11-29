@@ -9,7 +9,6 @@ export const ICONS: Record<string, { viewBox: string; body: string }> = {
   'row-check': fineStroke('m4 12 5 5L20 6'),
   'fyi-back': fineStroke('m15 5-7 7 7 7'),
   'fyi-sort': fineStroke('M4 6h16M4 12h11M4 18h6'),
-  'fyi-next': fineStroke('m9 5 7 7-7 7'),
   'light': { viewBox: '0 0 18 22', body: `<path fill="currentColor" d="M9 1 5.6 5h6.8ZM6.4 7h5.2l1.9 14h-9ZM2 5l4 1.4v1.2L2 6.2ZM16 5l-4 1.4v1.2l4-1.4Z"/>` },
   'request': { viewBox: '0 0 24 24', body: `<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.3 9.4a2.8 2.8 0 1 1 4 2.5c-.9.5-1.3 1-1.3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.2" fill="currentColor"/>` },
   'info': { viewBox: '0 0 24 24', body: `<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="7.4" r="1.3" fill="currentColor"/>` },
