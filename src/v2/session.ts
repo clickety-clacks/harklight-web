@@ -1038,7 +1038,7 @@ export class V2Session {
         this.applyWrite(readWriteResult(r.body));
         // Progress keeps its Seen on the item, which the agent may change again.
         const m = this.store.state.messages.get(key);
-        if (w.op === 'seen' && m && (m.v2?.shared?.answer_policy === null || (isProgress(m.payload) && seenValue(m.payload) !== null))) this.store.update((s) => void (s.answers.get(key)?.resend === w && s.answers.delete(key)));
+        if (w.op === 'seen' && m && (m.v2?.shared?.answer_policy === null || isProgress(m.payload))) this.store.update((s) => void (s.answers.get(key)?.resend === w && s.answers.delete(key)));
         else this.setAnswer(key, { state: 'accepted', resend: undefined }, w);
       } catch (e) {
         if (e instanceof Ended) return;

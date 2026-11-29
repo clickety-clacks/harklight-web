@@ -304,6 +304,20 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
   await expect(page.getByTestId('seen-done')).toHaveCount(0);
 });
 
+test('a substantive edit clears flag-only Progress Seen in the same tab', async ({ page }) => {
+  await fake(page, 'reset');
+  await sendProgress(page, 'p-plain', 'No Seen action', 30, null);
+  await openFyis(page);
+  const item = article(page, 'No Seen action');
+  await item.getByRole('button', { name: 'Mark seen: No Seen action' }).click();
+  await expect(item.locator('.fyi-seen')).toHaveText('Seen');
+  expect((await fake(page, 'revise', { title: 'No Seen action', message: { body: 'New request details' } })).ok()).toBe(true);
+  await expect(item.getByRole('button', { name: 'Mark seen: No Seen action' })).toBeVisible();
+  await item.getByRole('button', { name: 'No Seen action', exact: true }).click();
+  await expect(page.getByTestId('seen-done')).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: 'Reply' }).or(page.getByRole('textbox', { name: 'Reply' })).first()).toBeVisible();
+});
+
 const tabTo = (page: Page, name: 'Inbox' | 'Replied') => page.getByRole('tab', { name, exact: true }).click();
 const sendFyi = (page: Page, message_id: string, title: string, answer_ui: unknown = SEEN_ACTION) =>
   fake(page, 'send', { chat: true, message: { sender_id: 'agent:build', message_id, title, message_type: 'fyi', ...(answer_ui ? { answer_ui } : {}) } });
