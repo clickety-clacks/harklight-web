@@ -136,7 +136,7 @@ test('desktop FYI keeps the real Inbox and Replied tabs with the approved row tr
   await expect(page.getByTestId('answered')).toBeVisible();
   await page.getByRole('tab', { name: 'Replied', exact: true }).click();
   await expect(digest).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Open seen FYIs' })).toContainText('Your week ahead');
+  await expect(page.getByRole('button', { name: 'Open seen FYIs' })).toContainText('Nine meetings, two of them moved.');
   await expect(page.getByTestId('row').filter({ hasText: 'Your week ahead' })).toHaveCount(0);
   await expect(request.locator('.row-tile--check')).toBeVisible();
   await page.getByRole('tab', { name: 'Inbox', exact: true }).click();
