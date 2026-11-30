@@ -101,6 +101,13 @@ export function InboxList(props: {
                 onOpen={() => props.onOpenReply(e)}
               />
             );
+          if (e.type === 'retracted')
+            return (
+              <details class="retracted-group" key="retracted">
+                <summary>Retracted <span class="retracted-count">{e.members.length}</span></summary>
+                {e.members.map(messageRow)}
+              </details>
+            );
           const open = props.expanded.has(e.id) || e.members.some((m) => m.key === props.selected);
           return (
             <div key={`t:${e.id}`} class="thread">

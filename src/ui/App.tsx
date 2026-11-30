@@ -64,6 +64,7 @@ interface HistoryPane {
   selected?: string | null;
   chat?: boolean;
   viaReply?: boolean;
+  replyTarget?: string;
   fyi?: boolean;
   tab?: Tab;
   opened?: boolean;
@@ -114,6 +115,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   };
   /** Opened from a chat reply row: the open is not reported, as on the phone. */
   const [viaReply, setViaReply] = useState(false);
+  const [replyTarget, setReplyTarget] = useState<string>();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
@@ -140,11 +142,13 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
         setSelected(null);
         setChatWanted(false);
         setViaReply(false);
+        setReplyTarget(undefined);
         return;
       }
       setSelected(sel);
       setChatWanted(!!st?.chat);
       setViaReply(!!st?.viaReply);
+      setReplyTarget(st?.replyTarget);
     };
     // A reload restores FYI detail, while an open list still starts fresh.
     if ((history.state as HistoryPane | null)?.fyi && !restoredFyi) {
@@ -158,17 +162,18 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   }, []);
 
   const base = useMemo(() => location.pathname.replace(/\/(inbox|settings)\/?$/, ''), []);
-  const go = (p: Page, sel: string | null, chat: boolean, fromReply = false, fyi = false) => {
+  const go = (p: Page, sel: string | null, chat: boolean, fromReply = false, fyi = false, replyTarget?: string) => {
     const previous = history.state as HistoryPane | null;
     const fyiBack = p === 'inbox' && fyi && sel
       ? chat ? previous?.fyiBack && previous.fyiBack + 1 : 1
       : undefined;
-    history.pushState({ selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack }, '', `${base}/${p}`);
+    history.pushState({ selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget }, '', `${base}/${p}`);
     setPage(p);
     setShowFyi(fyi);
     setSelected(sel);
     setChatWanted(chat);
     setViaReply(fromReply);
+    setReplyTarget(replyTarget);
   };
 
   // Where there's room the panel is open by default, unless the person
@@ -252,6 +257,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     setSelected(sel);
     setChatWanted(false);
     setViaReply(reply);
+    setReplyTarget(undefined);
   };
   // Back to this tab's list: the step that opened it, if that was here.
   // Otherwise the tab was switched under it, and the step before may be
@@ -386,7 +392,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
         // returns to the message.
         setPanelClosed(false);
         go('inbox', r.key, false, true);
-        go('inbox', r.key, true, true);
+        go('inbox', r.key, true, true, false, r.message?.v2?.lastOriginReply ?? undefined);
       }}
       morePages={s.morePages}
       unread={unread}
@@ -451,6 +457,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       message={message}
       sender={sender}
       thread={thread}
+      replyTarget={replyTarget}
       sends={s.chatSends}
       open={chatOpen(thread, message)}
       available={s.chatAvailable}

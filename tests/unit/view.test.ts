@@ -22,7 +22,7 @@ function item(id: string, rank: Item['rank'], over: Partial<Item> = {}): Item {
 }
 
 const label = (x: ReturnType<typeof entries>[number]) =>
-  x.type === 'heading' ? `#${x.title}` : x.type === 'thread' ? 'thread' : `${x.type}:${x.key.split('\u0000')[1]}`;
+  x.type === 'heading' ? `#${x.title}` : 'key' in x ? `${x.type}:${x.key.split('\u0000')[1]}` : x.type;
 
 describe('inbox from the items’ rank', () => {
   it('follows rank order, with an unread reply row and History for resolved items', () => {

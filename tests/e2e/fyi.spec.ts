@@ -278,6 +278,7 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
   await fake(page, 'retract', { title: 'Retracted later' });
   await page.goto('/inbox#preview');
   const row = (t: string) => page.getByTestId('row').filter({ hasText: t });
+  await page.locator('.retracted-group summary').click();
   await row('Retracted later').click();
   await expect(page.getByText('The sender retracted this message.')).toBeVisible();
   await expect(page.getByTestId('seen-done')).toHaveCount(0);
@@ -350,6 +351,7 @@ test('FYIs that ended or were answered without Seen stay reachable and uncounted
   await expect(ended).toHaveCount(0);
   await expect(article(page, 'Answered notice')).toHaveCount(0);
   const endedRow = page.getByTestId('row').filter({ hasText: 'Retracted notice' });
+  await page.locator('.retracted-group summary').click();
   await expect(endedRow).toContainText(/Retracted/i);
   await endedRow.click();
   await expect(page.getByText('The sender retracted this message.')).toBeVisible();

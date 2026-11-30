@@ -48,7 +48,12 @@ export interface ThreadGroup {
   members: MessageRow[];
 }
 
-export type Entry = MessageRow | ReplyRow | Heading | ThreadGroup;
+interface RetractedGroup {
+  type: 'retracted';
+  members: MessageRow[];
+}
+
+export type Entry = MessageRow | ReplyRow | Heading | ThreadGroup | RetractedGroup;
 
 /** Kept for code that only needs message rows. */
 export type Row = MessageRow;
@@ -82,7 +87,9 @@ export function fyiTab(s: State, key: string): Tab | null {
 export function onTab(s: State, key: string, tab: Tab, groupFyi: boolean): boolean {
   if (groupFyi && fyiTab(s, key) === tab) return true;
   return entries(s, tab, groupFyi).some((e) =>
-    e.type === 'thread' ? e.members.some((m) => m.key === key) : e.type !== 'heading' && e.key === key,
+    e.type === 'thread' || e.type === 'retracted'
+      ? e.members.some((m) => m.key === key)
+      : e.type !== 'heading' && e.key === key,
   );
 }
 
@@ -112,7 +119,7 @@ export function messageRows(list: Entry[]): MessageRow[] {
   const out: MessageRow[] = [];
   for (const e of list) {
     if (e.type === 'message') out.push(e);
-    if (e.type === 'thread') out.push(...e.members);
+    if (e.type === 'thread' || e.type === 'retracted') out.push(...e.members);
   }
   return out;
 }
@@ -122,14 +129,25 @@ export function entries(s: State, tab: Tab, groupFyi = false, order: ListOrder =
   const priority = items
     ? fromListItems(s, tab, items, s.view!.freeOrder && tab === 'inbox', groupFyi)
     : fallback(s, tab, groupFyi);
-  if (order === 'priority') return priority;
+  const ordered = order === 'priority' ? priority : byDate(priority);
+  if (tab !== 'inbox') return ordered;
+  const current: Entry[] = [];
+  const retracted: MessageRow[] = [];
+  for (const entry of ordered) {
+    if (entry.type === 'message' && entry.message.terminal?.retracted) retracted.push(entry);
+    else current.push(entry);
+  }
+  if (retracted.length) current.push({ type: 'retracted', members: retracted });
+  return current;
+}
 
+function byDate(priority: Entry[]): Entry[] {
   // Chronological order spans the whole projection. Headings and thread
   // groups belong to Priority; equal and undated rows stay in Server order.
   const chronological = [];
   for (const entry of priority) {
     if (entry.type === 'heading') continue;
-    if (entry.type === 'thread') {
+    if (entry.type === 'thread' || entry.type === 'retracted') {
       for (const row of entry.members) chronological.push({ row, at: postedAt(row.message) });
     } else {
       const at = entry.type === 'message' ? postedAt(entry.message) : entry.postedAt;
@@ -151,6 +169,7 @@ function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean
   const sc = rowDetails(s);
   const { thread } = sc;
   const flat: (MessageRow | ReplyRow | Heading)[] = [];
+  const withdrawn: MessageRow[] = [];
   const headed = new Set<string>();
   let lastSection: FreeSection | null = null;
   const heading = (title: string, note?: string) => {
@@ -167,6 +186,10 @@ function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean
       // even when the Server's free-order Inbox includes resolved items.
       if (tab === 'inbox' && (m.v2?.shared || (groupFyi && isFyi(m.payload))) && inReplied(s, it.key)) continue;
       if (!freeOrder && (tab === 'replied') !== inReplied(s, it.key)) continue;
+      if (tab === 'inbox' && m.terminal?.retracted) {
+        withdrawn.push(messageRow(s, it.key, m, sc, false));
+        continue;
+      }
     } else {
       if (it.unseen === null) continue;
       if (!freeOrder && (tab === 'inbox') !== it.unseen > 0) continue;
@@ -214,7 +237,7 @@ function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean
       });
     }
   }
-  return groupThreads(s, flat, thread);
+  return [...groupThreads(s, flat, thread), ...withdrawn];
 }
 
 /**
