@@ -292,11 +292,15 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
 
   // Report the open once the detail is on screen (D-2).
   useEffect(() => {
-    if (!message || page !== 'inbox' || viaReply) return;
+    if (!message || page !== 'inbox') return;
+    if (viaReply) {
+      if (chatVisible) session.readConversation(message);
+      return;
+    }
     // In the FYI list, Seen is explicit even when opening the full message.
     if (showFyi || (groupFyi && selected && fyiTab(s, selected) !== null)) session.readConversation(message);
     else session.messageOpened(message);
-  }, [message?.sender_id, message?.message_id, message?.revision, page, s.connection, viaReply, showFyi, groupFyi]);
+  }, [message?.sender_id, message?.message_id, message?.revision, page, s.connection, viaReply, viaReply && chatVisible, showFyi, groupFyi]);
 
   useLayoutEffect(() => {
     if (page === 'inbox' && showFyi && message) document.querySelector<HTMLElement>('.detail .msg-title')?.focus();

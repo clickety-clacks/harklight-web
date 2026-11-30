@@ -536,6 +536,8 @@ test('Inbox mixes replies and messages in both orders and folds retractions at t
   }
   const quote = 'This is the mixed chat reply.';
   await control(page, 'reply', { sender_id: 'agent:mixed', message_id: 'mixed-2', text: quote });
+  let paginate = false;
+  let olderReads = 0;
   await page.route(/\/v2\/inbox(?:\?|$)/, async (route) => {
     const response = await route.fetch();
     const json = await response.json();
@@ -549,7 +551,10 @@ test('Inbox mixes replies and messages in both orders and folds retractions at t
     await route.fulfill({ response, json });
   });
   await page.route(/\/v2\/items\/[^/]+\/entries(?:\?|$)/, async (route) => {
-    const response = await route.fetch();
+    const url = new URL(route.request().url());
+    const before = url.searchParams.get('before');
+    if (paginate && before === 'later-1') url.searchParams.delete('before');
+    const response = await route.fetch({ url: url.href });
     const json = await response.json();
     const reply = json.entries.find((entry: { text?: string }) => entry.text === quote);
     if (reply) {
@@ -564,6 +569,11 @@ test('Inbox mixes replies and messages in both orders and folds retractions at t
           author: 'person',
           text: `Later note ${index}`,
         });
+      }
+      if (paginate) {
+        if (before === 'later-1') olderReads++;
+        json.entries = before === 'later-1' ? [reply] : json.entries.filter((entry: { position: number }) => entry.position > reply.position);
+        json.older = before !== 'later-1';
       }
     }
     await route.fulfill({ response, json });
@@ -589,10 +599,18 @@ test('Inbox mixes replies and messages in both orders and folds retractions at t
   await summary.click();
   await expect(withdrawn.first()).toBeHidden();
 
-  await mixed.filter({ hasText: quote }).click();
+  // In a fresh tab the projected reply can be older than the prefetched page.
+  paginate = true;
+  await openInbox(page);
+  const replyRow = list.getByTestId('reply-row').filter({ hasText: 'Mixed parent' });
+  await expect(replyRow).not.toContainText(quote);
+  expect(olderReads).toBe(0);
+  await replyRow.click();
   const chat = page.getByRole('region', { name: 'Chat' });
   await expect(chat.getByText(quote)).toBeInViewport();
   await expect(chat.getByText('Later note 20', { exact: true })).not.toBeInViewport();
+  expect(olderReads).toBeGreaterThan(0);
+  expect((await control(page, 'state')).opens).toBe(0);
 });
 
 test('Replied loads older pages even when it starts empty and cannot scroll', async ({ page }) => {
