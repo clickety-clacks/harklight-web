@@ -10,6 +10,7 @@ export interface ChatProps {
   message: HeldMessage;
   sender: string;
   thread: Thread | undefined;
+  replyTarget?: string;
   sends: ChatSend[];
   open: boolean;
   available: boolean;
@@ -85,15 +86,28 @@ export function Chat(p: ChatProps) {
   const picker = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const reply = useRef<HTMLDivElement>(null);
+  const jumpedTo = useRef<string | undefined>(undefined);
   const turns = p.thread?.turns ?? [];
+  const targetAvailable = turns.some((turn) => turn.id === p.replyTarget);
   // A send whose turn already shows (lookalike) is hidden until it settles.
   const pending = p.sends.filter((s) => s.key === `${p.message.sender_id}\u0000${p.message.message_id}` && !(s.lookalike && s.state === 'sending'));
 
-  // Keep the newest turn in view as turns arrive.
+  // A reply row opens at its turn. Otherwise keep the newest turn in view.
   useEffect(() => {
     const el = list.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [turns.length, pending.length]);
+    if (!el) return;
+    if (p.replyTarget && jumpedTo.current !== p.replyTarget) {
+      const target = reply.current;
+      if (target) {
+        el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top;
+        jumpedTo.current = p.replyTarget;
+      }
+      return;
+    }
+    if (!p.replyTarget) jumpedTo.current = undefined;
+    el.scrollTop = el.scrollHeight;
+  }, [turns.length, pending.length, p.replyTarget, targetAvailable]);
 
   // Reading an agent reply advances the account's read position (D-5).
   useEffect(() => {
@@ -173,6 +187,7 @@ export function Chat(p: ChatProps) {
           return (
             <div
               key={t.id}
+              ref={t.id === p.replyTarget ? reply : undefined}
               class={mine ? 'turn turn--me' : 'turn'}
               data-seq={isIncomingReply(t) && t.seq !== null ? t.seq : undefined}
             >

@@ -517,6 +517,102 @@ test('draws the Server view: a chat reply row opens the chat without reporting a
   expect((await control(page, 'state')).opens).toBe(0);
 });
 
+test('Inbox mixes replies and messages in both orders and folds retractions at the bottom', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await control(page, 'standard-order');
+  const fixture = [
+    { title: 'Mixed older', rank: '000010', at: 100_000 },
+    { title: 'Mixed newer', rank: '000030', at: 300_000 },
+    { title: 'Mixed parent', rank: '000090', at: 50_000, chat: true },
+    { title: 'Withdrawn older', rank: '000005', at: 100_000, retracted: true },
+    { title: 'Withdrawn newer', rank: '000027', at: 300_000, retracted: true },
+  ];
+  for (const [index, item] of fixture.entries()) {
+    await control(page, 'send', {
+      chat: item.chat === true,
+      message: { sender_id: 'agent:mixed', message_id: `mixed-${index}`, title: item.title, message_type: 'request' },
+    });
+    if (item.retracted) await control(page, 'retract', { title: item.title });
+  }
+  const quote = 'This is the mixed chat reply.';
+  await control(page, 'reply', { sender_id: 'agent:mixed', message_id: 'mixed-2', text: quote });
+  let paginate = false;
+  let olderReads = 0;
+  await page.route(/\/v2\/inbox(?:\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const item of json.items) {
+      const match = fixture.find(({ title }) => title === item.message.title);
+      if (!match) continue;
+      item.rank.key = match.rank;
+      item.created_at_ms = match.at;
+      if (match.chat) item.chat.reply_rank_key = '000020';
+    }
+    await route.fulfill({ response, json });
+  });
+  await page.route(/\/v2\/items\/[^/]+\/entries(?:\?|$)/, async (route) => {
+    const url = new URL(route.request().url());
+    const before = url.searchParams.get('before');
+    if (paginate && before === 'later-1') url.searchParams.delete('before');
+    const response = await route.fetch({ url: url.href });
+    const json = await response.json();
+    const reply = json.entries.find((entry: { text?: string }) => entry.text === quote);
+    if (reply) {
+      reply.at_ms = 200_000;
+      // Later person turns put the selected agent reply above the bottom of Chat.
+      for (let index = 1; index <= 20; index++) {
+        json.entries.push({
+          ...reply,
+          entry_id: `later-${index}`,
+          position: reply.position + index,
+          at_ms: reply.at_ms + index,
+          author: 'person',
+          text: `Later note ${index}`,
+        });
+      }
+      if (paginate) {
+        if (before === 'later-1') olderReads++;
+        json.entries = before === 'later-1' ? [reply] : json.entries.filter((entry: { position: number }) => entry.position > reply.position);
+        json.older = before !== 'later-1';
+      }
+    }
+    await route.fulfill({ response, json });
+  });
+  await openInbox(page);
+  const list = page.getByRole('complementary', { name: 'Inbox' });
+  const mixed = list.getByTestId(/^(row|reply-row)$/).filter({ hasText: /Mixed older|Mixed newer|This is the mixed chat reply/ });
+  const disclosure = list.locator('details.retracted-group');
+  const summary = disclosure.locator('summary');
+  const withdrawn = disclosure.getByTestId('row');
+
+  await expect(mixed).toHaveText([/Mixed older/, /This is the mixed chat reply/, /Mixed newer/]);
+  await expect(list.locator('.rows > :last-child')).toHaveClass('retracted-group');
+  await expect(summary.locator('.retracted-count')).toHaveText('2');
+  await expect(withdrawn.first()).toBeHidden();
+  await summary.press('Enter');
+  await expect(withdrawn).toHaveText([/Withdrawn older/, /Withdrawn newer/]);
+  await expect(withdrawn.first()).toBeVisible();
+
+  await list.getByRole('button', { name: 'Sort: Priority' }).click();
+  await expect(mixed).toHaveText([/Mixed newer/, /This is the mixed chat reply/, /Mixed older/]);
+  await expect(withdrawn).toHaveText([/Withdrawn newer/, /Withdrawn older/]);
+  await summary.click();
+  await expect(withdrawn.first()).toBeHidden();
+
+  // In a fresh tab the projected reply can be older than the prefetched page.
+  paginate = true;
+  await openInbox(page);
+  const replyRow = list.getByTestId('reply-row').filter({ hasText: 'Mixed parent' });
+  await expect(replyRow).not.toContainText(quote);
+  expect(olderReads).toBe(0);
+  await replyRow.click();
+  const chat = page.getByRole('region', { name: 'Chat' });
+  await expect(chat.getByText(quote)).toBeInViewport();
+  await expect(chat.getByText('Later note 20', { exact: true })).not.toBeInViewport();
+  expect(olderReads).toBeGreaterThan(0);
+  expect((await control(page, 'state')).opens).toBe(0);
+});
+
 test('Replied loads older pages even when it starts empty and cannot scroll', async ({ page }) => {
   await control(page, 'bulk', { count: 25 });
   await control(page, 'answer-oldest');

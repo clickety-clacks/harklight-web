@@ -1141,6 +1141,21 @@ a.grow:hover .grow-l {
   padding-left: 10px;
   color: var(--fg);
 }
+.retracted-group > summary {
+  padding: 12px 16px;
+  cursor: pointer;
+}
+.retracted-group > summary:hover {
+  background: var(--hover);
+}
+.retracted-count {
+  margin-left: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .thread {
   border-bottom: var(--line-width) solid var(--line);
 }
