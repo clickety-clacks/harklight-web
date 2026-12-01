@@ -85,17 +85,35 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const layout = useLayout();
   const [page, setPage] = useState<Page>(() => pageFromPath(location.pathname));
   const [firstAgentEligible, setFirstAgentEligible] = useState(false);
+  const [firstAgentCsrf, setFirstAgentCsrf] = useState<string | null>(null);
+  const recordedFirstAgentActions = useRef(new Set<'opened' | 'dismissed'>());
+  const integratedConnect = integratedAgentSetup(config);
   const [firstAgentDismissed, setFirstAgentDismissed] = useState(false);
   const firstAgentSettings = config.accountUrl && config.componentsPath ? config.webSettingsPath : null;
   useEffect(() => {
     if (!firstAgentSettings) return;
     let live = true;
     void fetchWebSettings(firstAgentSettings).then((settings) => {
-      if (live) setFirstAgentEligible(settings?.first_agent_prompt === true);
+      if (!live) return;
+      setFirstAgentEligible(settings?.first_agent_prompt === true);
+      setFirstAgentCsrf(typeof settings?.first_agent_prompt_csrf_token === 'string'
+        ? settings.first_agent_prompt_csrf_token : null);
     });
     return () => { live = false; };
   }, [firstAgentSettings]);
-  const dismissFirstAgent = () => setFirstAgentDismissed(true);
+  const recordFirstAgentAction = useCallback((action: 'opened' | 'dismissed') => {
+    setFirstAgentDismissed(true);
+    if (!integratedConnect || !firstAgentCsrf || recordedFirstAgentActions.current.has(action)) return;
+    recordedFirstAgentActions.current.add(action);
+    void fetch('/account/first-agent-prompt', {
+      method: 'POST',
+      credentials: 'same-origin',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': firstAgentCsrf },
+      body: JSON.stringify({ action }),
+    }).catch(() => undefined);
+  }, [integratedConnect, firstAgentCsrf]);
+  const recordAgentSetupOpened = useCallback(() => recordFirstAgentAction('opened'), [recordFirstAgentAction]);
   const [restoredFyi] = useState(() => {
     const state = history.state as HistoryPane | null;
     return state?.fyi && state.selected ? state : null;
@@ -369,11 +387,27 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
 
   const imageUrl = useCallback((f: WireFile) => imageUrlFor(f, (id) => session.pictureBytes(id), s.pictureRetry), [session, s.pictureRetry]);
 
+  const openAgentSetup = (event: MouseEvent) => {
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (integratedConnect) {
+      event.preventDefault();
+      go('connect-agent', null, false);
+    } else {
+      setFirstAgentDismissed(true);
+    }
+  };
+  const backFromAgentSetup = (event: MouseEvent) => {
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    go('inbox', null, false);
+  };
+
   // A paused account keeps whatever the tab already holds readable; only when
   // nothing was ever loaded is there nothing to show but the notice.
   if (s.connection === 'inactive' && !s.loaded) return <AccountNotice config={config} />;
-  if (page === 'connect-agent' && integratedAgentSetup(config)) {
-    return <ConnectAgentPage contentPath={config.connectAgentContentPath} sessionEndedPath={config.sessionEndedPath} />;
+  if (page === 'connect-agent' && integratedConnect) {
+    return <ConnectAgentPage contentPath={config.connectAgentContentPath} sessionEndedPath={config.sessionEndedPath}
+      onReady={recordAgentSetupOpened} onBack={backFromAgentSetup} />;
   }
   if (page === 'settings') {
     return (
@@ -383,7 +417,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
         connection={s.connection}
         onBack={() => showFyi ? history.back() : go('inbox', selected, false)}
         onSignOut={() => session.stop()}
-        onConnectAgent={dismissFirstAgent}
+        onConnectAgent={openAgentSetup}
       />
     );
   }
@@ -523,7 +557,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   );
 
   const firstAgentPrompt = firstAgentEligible && !firstAgentDismissed && s.connection === 'connected' &&
-    tab === 'inbox' && !message && !showFyi && <FirstAgentDialog href={config.componentsPath} onDismiss={dismissFirstAgent} />;
+    tab === 'inbox' && !message && !showFyi && <FirstAgentDialog href={config.componentsPath} onOpen={openAgentSetup}
+      onDismiss={() => recordFirstAgentAction('dismissed')} />;
 
   const downloadBytes = (id: string) => session.downloadBytes?.(id);
   if (phone) {

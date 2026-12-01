@@ -39,7 +39,12 @@ function readSetup(value: unknown): Setup | null {
   return data as Setup;
 }
 
-export function ConnectAgentPage({ contentPath, sessionEndedPath }: { contentPath: string; sessionEndedPath: string }) {
+export function ConnectAgentPage({ contentPath, sessionEndedPath, onReady, onBack }: {
+  contentPath: string;
+  sessionEndedPath: string;
+  onReady: () => void;
+  onBack: (event: MouseEvent) => void;
+}) {
   const [setup, setSetup] = useState<Setup | null | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   const [copyStatus, setCopyStatus] = useState('');
@@ -59,6 +64,8 @@ export function ConnectAgentPage({ contentPath, sessionEndedPath }: { contentPat
     return () => request.abort();
   }, [contentPath, sessionEndedPath, attempt]);
 
+  useEffect(() => { if (setup) onReady(); }, [setup, onReady]);
+
   async function copyInstallCommand(command: string) {
     try {
       await navigator.clipboard.writeText(command);
@@ -71,7 +78,7 @@ export function ConnectAgentPage({ contentPath, sessionEndedPath }: { contentPat
   return (
     <div class="page">
       <header class="page-head">
-        <a class="icon-btn" href="/inbox" aria-label="Back to inbox"><Icon name="back" /></a>
+        <a class="icon-btn" href="/inbox" onClick={onBack} aria-label="Back to inbox"><Icon name="back" /></a>
         <h1 class="page-title">Connect an agent</h1>
       </header>
       <main class="page-main agent-setup">

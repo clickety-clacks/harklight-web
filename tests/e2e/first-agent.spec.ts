@@ -73,11 +73,19 @@ for (const viewport of [{ width: 390, height: 850 }, { width: 1280, height: 850 
     } }));
     let eligible = true;
     await page.route('**/account/web-settings.json', (route) =>
-      route.fulfill({ json: { first_agent_prompt: eligible } }));
-    const command = 'brew install example/tap/harklight-agent';
-    await page.route('**/api/connect-agent', (route) => {
+      route.fulfill({ json: { first_agent_prompt: eligible, first_agent_prompt_csrf_token: 'fixture-token' } }));
+    const actions: string[] = [];
+    await page.route('**/account/first-agent-prompt', (route) => {
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().headers()['x-csrftoken']).toBe('fixture-token');
+      const { action } = route.request().postDataJSON();
+      actions.push(action);
       eligible = false;
-      return route.fulfill({ json: {
+      return route.fulfill({ status: 204 });
+    });
+    const command = 'brew install example/tap/harklight-agent';
+    await page.route('**/api/connect-agent', (route) =>
+      route.fulfill({ json: {
         install_command: command,
         releases_url: 'https://example.com/releases',
         devices_url: '/devices',
@@ -86,19 +94,25 @@ for (const viewport of [{ width: 390, height: 850 }, { width: 1280, height: 850 
         enrollment_mode: 'agent_only',
         skills: [{ label: 'Hosted Agent guide', url: '/agent-skills/guide.md', version: '1.0' }],
         setup_links: [],
-      } });
-    });
+      } }));
     await page.goto('/inbox');
     await page.getByRole('dialog').getByRole('link', { name: 'Connect an agent' }).click();
     await expect(page).toHaveURL(/\/connect-agent$/);
     await expect(page.getByRole('heading', { name: 'Connect an agent', exact: true })).toBeVisible();
     await expect(page.getByText('Create Agent invitation', { exact: true })).toBeVisible();
+    await expect.poll(() => actions).toEqual(['opened']);
     await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Open Devices' })).toHaveAttribute('href', '/devices');
     await page.getByRole('button', { name: 'Copy install command' }).click();
     await expect(page.getByText('Copied', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
     await page.getByRole('link', { name: 'Back to inbox' }).click();
+    await expect(page).toHaveURL(/\/inbox$/);
+    await expect(page.getByTestId('row').first()).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const settings = page.waitForResponse('**/account/web-settings.json');
+    await page.reload();
+    await settings;
     await expect(page.getByTestId('row').first()).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.getByRole('button', { name: 'Settings' }).click();
@@ -107,3 +121,31 @@ for (const viewport of [{ width: 390, height: 850 }, { width: 1280, height: 850 
     await expect(page).toHaveURL(/\/connect-agent$/);
   });
 }
+
+test('failed integrated setup does not mark it opened and dismissal posts once', async ({ page }) => {
+  await page.request.post('/__fake/reset');
+  await page.route('**/app/config.json', (route) => route.fulfill({ json: {
+    flags: { webClient: true },
+    componentsPath: '/connect-agent',
+    connectAgentContentPath: '/api/connect-agent',
+  } }));
+  await page.route('**/account/web-settings.json', (route) =>
+    route.fulfill({ json: { first_agent_prompt: true, first_agent_prompt_csrf_token: 'fixture-token' } }));
+  await page.route('**/api/connect-agent', (route) => route.fulfill({ status: 503 }));
+  const actions: string[] = [];
+  await page.route('**/account/first-agent-prompt', (route) => {
+    actions.push(route.request().postDataJSON().action);
+    return route.fulfill({ status: 503 });
+  });
+  await page.goto('/inbox');
+  const prompt = page.getByRole('dialog', { name: 'Connect your first agent' });
+  await prompt.getByRole('link', { name: 'Connect an agent' }).click();
+  await expect(page.getByRole('alert')).toContainText('Agent setup couldn’t load.');
+  expect(actions).toEqual([]);
+  await page.getByRole('link', { name: 'Back to inbox' }).click();
+  await prompt.getByRole('button', { name: 'Not now' }).click();
+  await expect.poll(() => actions).toEqual(['dismissed']);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Back to inbox' }).click();
+  await expect(prompt).toHaveCount(0);
+});

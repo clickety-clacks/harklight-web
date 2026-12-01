@@ -16,6 +16,7 @@ const STATUS_TEXT: Record<ConnectionState, string> = {
 export async function fetchWebSettings(path: string | null, fetcher: typeof fetch = fetch): Promise<{
   admin_url?: unknown;
   first_agent_prompt?: unknown;
+  first_agent_prompt_csrf_token?: unknown;
 } | null> {
   if (!path) return null;
   try {
@@ -42,7 +43,7 @@ export function Settings(props: {
   displayName: string | null;
   connection: ConnectionState;
   onBack: () => void;
-  onConnectAgent?: () => void;
+  onConnectAgent?: (event: MouseEvent) => void;
   onSignOut: () => void | Promise<void>;
 }) {
   const { config, displayName, connection } = props;

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 
-export function FirstAgentDialog({ href, onDismiss }: { href: string; onDismiss: () => void }) {
+export function FirstAgentDialog({ href, onOpen, onDismiss }: { href: string; onOpen: (event: MouseEvent) => void; onDismiss: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -12,7 +12,7 @@ export function FirstAgentDialog({ href, onDismiss }: { href: string; onDismiss:
       onDismiss();
     }}>
       <h2 id="first-agent-title" class="dialog-title">Connect your first agent</h2>
-      <a class="btn btn--block" href={href} onClick={onDismiss}>Connect an agent</a>
+      <a class="btn btn--block" href={href} onClick={onOpen}>Connect an agent</a>
       <button type="button" class="btn btn--bordered btn--block" onClick={onDismiss}>Not now</button>
     </dialog>
   );
