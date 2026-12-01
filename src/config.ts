@@ -116,8 +116,31 @@ export function applyPreview(config: Config, hash: string, storage: Pick<Storage
   return { ...config, flags: { ...config.flags, webClient: true, answerForms: true, attachments: true, fyiInbox: true } };
 }
 
+const PROBE_ORIGIN = 'https://origin.invalid';
+// Characters a browser strips or rewrites while parsing a URL, plus backslash,
+// which it reads as a slash: a value carrying any of them is ambiguous.
+const AMBIGUOUS_URL = /[\u0000-\u0020\u007f\\]/;
+
+/** True only for a root-relative path that the browser resolves on this origin. */
+export function sameOriginPath(url: unknown): url is string {
+  if (typeof url !== 'string' || !url.startsWith('/') || AMBIGUOUS_URL.test(url)) return false;
+  try {
+    return new URL(url, PROBE_ORIGIN).origin === PROBE_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
+/** True only for an absolute https URL with nothing a browser would rewrite. */
+export function httpsUrl(url: unknown): url is string {
+  if (typeof url !== 'string' || AMBIGUOUS_URL.test(url)) return false;
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function integratedAgentSetup(config: Config): boolean {
-  const path = config.connectAgentContentPath;
-  return config.componentsPath === '/connect-agent' && path.startsWith('/') &&
-    !path.startsWith('//') && !path.includes('\\');
+  return config.componentsPath === '/connect-agent' && sameOriginPath(config.connectAgentContentPath);
 }

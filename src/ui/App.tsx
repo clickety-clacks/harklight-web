@@ -79,6 +79,25 @@ function pageFromPath(path: string): Page {
   return /\/settings\/?$/.test(path) ? 'settings' : 'inbox';
 }
 
+
+const FIRST_AGENT_SUPPRESSED_KEY = 'harklight.firstAgentPromptSuppressed';
+
+function firstAgentSuppressed(): boolean {
+  try {
+    return sessionStorage.getItem(FIRST_AGENT_SUPPRESSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function suppressFirstAgent() {
+  try {
+    sessionStorage.setItem(FIRST_AGENT_SUPPRESSED_KEY, '1');
+  } catch {
+    // Without storage the prompt stays away until this page is reloaded.
+  }
+}
+
 export function App(props: { config: Config; store: Store; session: ClientSession }) {
   const { config, store, session } = props;
   const s = useStore(store);
@@ -88,7 +107,13 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const [firstAgentCsrf, setFirstAgentCsrf] = useState<string | null>(null);
   const recordedFirstAgentActions = useRef(new Set<'opened' | 'dismissed'>());
   const integratedConnect = integratedAgentSetup(config);
-  const [firstAgentDismissed, setFirstAgentDismissed] = useState(false);
+  // Once the prompt is acted on it stays away for this browser session, even
+  // across a reload, in case the account could not record the action.
+  const [firstAgentDismissed, setFirstAgentDismissedState] = useState(() => firstAgentSuppressed());
+  const setFirstAgentDismissed = useCallback((value: true) => {
+    setFirstAgentDismissedState(value);
+    suppressFirstAgent();
+  }, []);
   const firstAgentSettings = config.accountUrl && config.componentsPath ? config.webSettingsPath : null;
   useEffect(() => {
     if (!firstAgentSettings) return;
@@ -387,10 +412,14 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
 
   const imageUrl = useCallback((f: WireFile) => imageUrlFor(f, (id) => session.pictureBytes(id), s.pictureRetry), [session, s.pictureRetry]);
 
+  // Setup reached from the Inbox returns by stepping back, so browser Back
+  // afterwards never reopens it; from anywhere else it is replaced by the Inbox.
+  const setupFromInbox = useRef(false);
   const openAgentSetup = (event: MouseEvent) => {
     if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (integratedConnect) {
       event.preventDefault();
+      setupFromInbox.current = page === 'inbox';
       go('connect-agent', null, false);
     } else {
       setFirstAgentDismissed(true);
@@ -399,7 +428,18 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const backFromAgentSetup = (event: MouseEvent) => {
     if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
-    go('inbox', null, false);
+    if (setupFromInbox.current) {
+      setupFromInbox.current = false;
+      history.back();
+      return;
+    }
+    history.replaceState({ selected: null, chat: false, tab: 'inbox' }, '', `${base}/inbox`);
+    setPage('inbox');
+    setShowFyi(false);
+    setSelected(null);
+    setChatWanted(false);
+    setViaReply(false);
+    setReplyTarget(undefined);
   };
 
   // A paused account keeps whatever the tab already holds readable; only when

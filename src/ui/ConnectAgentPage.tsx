@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Icon } from './Icon';
+import { httpsUrl, sameOriginPath } from '../config';
 
 interface SetupLink {
   label: string;
@@ -18,21 +19,17 @@ interface Setup {
   setup_links: SetupLink[];
 }
 
-function localPath(url: unknown): url is string {
-  return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') && !url.includes('\\');
-}
-
 function setupLink(link: unknown): link is SetupLink {
   const item = link as Partial<SetupLink> | null;
-  return typeof item?.label === 'string' && localPath(item.url) &&
+  return typeof item?.label === 'string' && sameOriginPath(item.url) &&
     (item.version == null || typeof item.version === 'string');
 }
 
 function readSetup(value: unknown): Setup | null {
   const data = value as Partial<Setup> | null;
   if (!data || typeof data.install_command !== 'string' || !data.install_command ||
-      typeof data.releases_url !== 'string' || !data.releases_url.startsWith('https://') ||
-      !localPath(data.devices_url) || typeof data.invitation_label !== 'string' ||
+      !httpsUrl(data.releases_url) ||
+      !sameOriginPath(data.devices_url) || typeof data.invitation_label !== 'string' ||
       typeof data.sender_prefix !== 'string' || !['agent_only', 'device_and_agent'].includes(data.enrollment_mode ?? '') ||
       !Array.isArray(data.skills) || !data.skills.every(setupLink) ||
       !Array.isArray(data.setup_links) || !data.setup_links.every(setupLink)) return null;

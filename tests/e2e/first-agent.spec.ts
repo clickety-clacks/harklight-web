@@ -147,5 +147,59 @@ test('failed integrated setup does not mark it opened and dismissal posts once',
   await expect.poll(() => actions).toEqual(['dismissed']);
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Back to inbox' }).click();
+  await expect(prompt).toHaveCount(0);  const settings = page.waitForResponse('**/account/web-settings.json');
+  await page.reload();
+  await settings;
+  await expect(page.getByTestId('row').first()).toBeVisible();
   await expect(prompt).toHaveCount(0);
 });
+
+for (const from of ['inbox', 'settings', 'direct'] as const) {
+  test(`Back to inbox from setup reached via ${from} never leaves setup behind browser Back`, async ({ page }) => {
+    await page.request.post('/__fake/reset');
+    await page.route('**/app/config.json', (route) => route.fulfill({ json: {
+      flags: { webClient: true },
+      componentsPath: '/connect-agent',
+      connectAgentContentPath: '/api/connect-agent',
+    } }));
+    await page.route('**/account/web-settings.json', (route) =>
+      route.fulfill({ json: { first_agent_prompt: from === 'inbox', first_agent_prompt_csrf_token: 'fixture-token' } }));
+    await page.route('**/account/first-agent-prompt', (route) => route.fulfill({ json: { ok: true } }));
+    let setupLoads = 0;
+    await page.route('**/api/connect-agent', (route) => {
+      setupLoads += 1;
+      return route.fulfill({ json: {
+        install_command: 'brew install example/agent',
+        releases_url: 'https://example.com/releases',
+        devices_url: '/devices',
+        invitation_label: 'Create Agent invitation',
+        sender_prefix: 'app:agent/',
+        enrollment_mode: 'agent_only',
+        skills: [],
+        setup_links: [],
+      } });
+    });
+    if (from === 'direct') {
+      await page.goto('/connect-agent');
+    } else {
+      await page.goto('/inbox');
+      await expect(page.getByTestId('row').first()).toBeVisible();
+      if (from === 'inbox') {
+        await page.getByRole('dialog', { name: 'Connect your first agent' }).getByRole('link', { name: 'Connect an agent' }).click();
+      } else {
+        await page.getByRole('button', { name: 'Settings' }).click();
+        await page.getByRole('link', { name: 'Connect an agent' }).click();
+      }
+    }
+    await expect(page.getByText('Create Agent invitation', { exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Back to inbox' }).click();
+    await expect(page).toHaveURL(/\/inbox$/);
+    await expect(page.getByTestId('row').first()).toBeVisible();
+    const loads = setupLoads;
+    await page.goBack();
+    await expect(page).not.toHaveURL(/\/connect-agent$/);
+    if (from === 'settings') await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    expect(setupLoads).toBe(loads);
+  });
+}
+
