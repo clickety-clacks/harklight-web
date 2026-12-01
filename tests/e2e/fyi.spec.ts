@@ -579,6 +579,18 @@ test('a Seen FYI whose chat reply is still in Inbox comes back with the tab', as
   await expect(title).toBeVisible();
 });
 
+test('an unread chat reply marks its row with a chat bubble, never a flag', async ({ page }) => {
+  await fake(page, 'reset');
+  await sendFyi(page, 'f-bubble', 'Bubble notice', null);
+  await page.route(/\/read-position$/, () => {}); // The reply stays unread.
+  await page.goto('/inbox#preview');
+  await fake(page, 'reply', { sender_id: 'agent:build', message_id: 'f-bubble', text: 'A reply to read' });
+  const marked = page.getByTestId('row').filter({ hasText: 'Unread chat reply' });
+  await expect(marked.first()).toBeVisible();
+  await expect(marked.first().locator('.chat-unread')).toBeVisible();
+  await expect(page.locator('.row-title .flag, .row-title .flag--unread')).toHaveCount(0);
+});
+
 test('Mark All Seen skips a FYI that is retracted while it runs', async ({ page }) => {
   await fake(page, 'reset');
   await sendFyi(page, 'f-a', 'First notice');

@@ -336,13 +336,14 @@
   color: var(--row-answered-ink);
   background: var(--row-answered-fill);
 }
-.row-title .flag,
+.row-title .chat-unread,
 .row-title .seen {
   width: 16px;
   height: 16px;
   margin-top: 3px;
 }
-.row-title .flag--unread {
+/* An unread chat reply is a chat bubble; flags mean priority and blockers only. */
+.row-title .chat-unread {
   color: var(--r-flag);
 }
 .row-title .seen {

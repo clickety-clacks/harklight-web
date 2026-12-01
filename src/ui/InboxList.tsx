@@ -195,7 +195,7 @@ function MessageRow(props: {
           <Icon name={rowIcon} />
         </span>
         <span class="t">{title(m)}</span>
-        {props.unread && <Icon name="flag-fill" class="flag flag--unread" />}
+        {props.unread && <Icon name="chat" class="chat-unread" />}
         {props.seen && <Icon name="check" class="seen" />}
         {props.submission === 'sending' && <span class="spinner row-spinner" role="img" aria-label="Sending" />}
         {props.submission === 'failed' && (
