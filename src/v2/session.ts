@@ -1,4 +1,4 @@
-import { answerForm, canReplyToChat, fyiSeen, isProgress, seenKeepsOpen, seenValue } from '../state/message';
+import { answerForm, canReplyToChat, fyiSeen, isProgress, seenKeepsOpen } from '../state/message';
 // The tab's session with Harklight Server over client API v2, behind the
 // store and the actions the UI calls:
 //
