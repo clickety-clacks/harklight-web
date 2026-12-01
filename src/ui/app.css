@@ -1332,18 +1332,29 @@ a.grow:hover .grow-l {
   overflow-wrap: anywhere;
   margin-top: 6px;
   -webkit-line-clamp: 4;
+  max-height: 5.84em;
   color: var(--digest-preview);
   font: 400 14px/1.46 var(--sans);
 }
 .fyi-importance {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font: 600 12px/1.4 var(--sans);
   margin-top: 6px;
 }
 .fyi-importance .icon {
   width: 16px;
   height: 16px;
 }
+
+.fyi-marker { display: inline-flex; align-items: center; gap: 5px; }
+.fyi-marker .icon { color: var(--amber); }
+.digest-paragraph, .digest-list { display: block; }
+.digest-paragraph + .digest-paragraph { margin-top: 0.35em; }
+.digest-list-item { display: flex; gap: 0.4em; }
+.digest-list-marker { flex: none; min-width: 1em; }
+.fyi-preview code { font-size: 0.92em; }
 
 .fyi-list {
   flex: 1;
