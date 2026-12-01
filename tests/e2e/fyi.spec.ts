@@ -187,7 +187,8 @@ test('Seen and Mark All Seen leave unfinished Progress open, so the agent can ke
   const writes = seenWrites(page);
   await openFyis(page);
   await page.getByRole('button', { name: 'Mark seen: Progress one' }).click();
-  await expect(article(page, 'Progress one')).toHaveCount(0);
+  await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
+  await expect(page.locator('button.fyi-seen:focus, #fyi-title:focus')).toHaveCount(1);
   expect(writes).toEqual(['p-one seen']);
   await page.getByRole('button', { name: 'Mark All Seen' }).click();
   await expect(page.getByRole('button', { name: 'Mark All Seen' })).toBeDisabled();
@@ -195,6 +196,13 @@ test('Seen and Mark All Seen leave unfinished Progress open, so the agent can ke
   expect(writes.filter((w) => w.startsWith('p-')).sort()).toEqual(['p-done answer', 'p-one seen', 'p-two seen']);
   // The agent can still update the unfinished ones, and only those.
   expect((await fake(page, 'revise', { title: 'Progress one', message: { progress: progressAt(40) } })).status()).toBe(200);
+  await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
+  expect((await fake(page, 'revise', { title: 'Progress one', message: { progress: progressAt(100) } })).status()).toBe(200);
+  await expect(article(page, 'Progress one')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to Inbox' }).click();
+  await tabTo(page, 'Replied');
+  await page.getByRole('button', { name: 'Open seen FYIs' }).click();
+  await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
   expect((await fake(page, 'revise', { title: 'Progress done', message: { progress: progressAt(100) } })).status()).toBe(409);
 });
 
@@ -273,7 +281,8 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
   await sendProgress(page, 'p-plain', 'No Seen action', 30, null);
   await openFyis(page);
   await page.getByRole('button', { name: 'Mark All Seen' }).click();
-  await expect(page.getByText('All FYIs are seen')).toBeVisible();
+  await expect(page.locator('.fyi-unseen')).toHaveText('0 unseen');
+  await expect(article(page, 'No Seen action').locator('.fyi-seen')).toHaveText('Seen');
   await fake(page, 'answer-elsewhere', { title: 'Answered elsewhere', text: 'From the phone' });
   await fake(page, 'retract', { title: 'Retracted later' });
   await page.goto('/inbox#preview');
@@ -286,12 +295,27 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
   await row('Answered elsewhere').click();
   await expect(page.getByTestId('answered')).toContainText('From the phone');
   await expect(page.getByTestId('seen-done')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Open seen FYIs' }).click();
+  await tabTo(page, 'Inbox');
+  await page.getByRole('button', { name: /Open FYIs/ }).click();
   await expect(article(page, 'Answered elsewhere')).toHaveCount(0);
   await expect(article(page, 'Retracted later')).toHaveCount(0);
   await article(page, 'No Seen action').getByRole('button', { name: 'No Seen action', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Reply' }).or(page.getByRole('textbox', { name: 'Reply' })).first()).toBeVisible();
   await expect(page.getByTestId('seen-done')).toHaveCount(0);
+});
+
+test('a substantive edit clears flag-only Progress Seen in the same tab', async ({ page }) => {
+  await fake(page, 'reset');
+  await sendProgress(page, 'p-plain', 'No Seen action', 30, null);
+  await openFyis(page);
+  const item = article(page, 'No Seen action');
+  await item.getByRole('button', { name: 'Mark seen: No Seen action' }).click();
+  await expect(item.locator('.fyi-seen')).toHaveText('Seen');
+  expect((await fake(page, 'revise', { title: 'No Seen action', message: { body: 'New request details' } })).ok()).toBe(true);
+  await expect(item.getByRole('button', { name: 'Mark seen: No Seen action' })).toBeVisible();
+  await item.getByRole('button', { name: 'No Seen action', exact: true }).click();
+  await expect(page.getByTestId('seen-done')).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: 'Reply' }).or(page.getByRole('textbox', { name: 'Reply' })).first()).toBeVisible();
 });
 
 const tabTo = (page: Page, name: 'Inbox' | 'Replied') => page.getByRole('tab', { name, exact: true }).click();
@@ -326,7 +350,7 @@ test('opening a FYI that offers Seen does not take it out of Inbox', async ({ pa
   await fake(page, 'reset');
   await page.goto('/inbox#preview');
   await expect(page.getByRole('button', { name: 'Open FYIs, 2 unseen' })).toBeVisible();
-  // Another client reports that the person opened it.
+  // Another client explicitly marks it Seen.
   const id = `it_${Buffer.from('agent:build\u0000quarterly').toString('base64url')}`;
   const res = await page.request.post(`/v2/items/${id}/seen`, { data: {}, headers: { 'idempotency-key': crypto.randomUUID(), origin: new URL(page.url()).origin } });
   expect(res.status()).toBe(200);
@@ -670,7 +694,7 @@ test('main Inbox and Replied remember independent orders and keep their details'
   await expect(detail('Newer request')).toBeVisible();
   await rows.filter({ hasText: 'Older request' }).click();
   await expect(detail('Older request')).toBeVisible();
-  await expect.poll(() => writes).toEqual(['sort-1 seen', 'sort-0 seen']);
+  expect(writes).toEqual([]);
   await sort.click();
 
   await tabTo(page, 'Replied');
@@ -815,7 +839,7 @@ test('review: Back from a Forward-revisited collapsed FYI Chat restores row focu
   await expect(row).toBeFocused();
 });
 
-test('opening an expired flag-only FYI from an ordinary row files it under Seen FYIs', async ({ page }) => {
+test('opening an expired flag-only FYI never marks it Seen', async ({ page }) => {
   await fake(page, 'reset');
   const title = 'Expired flag-only FYI';
   await sendFyi(page, 'expired-flag-only', title, null);
@@ -827,11 +851,8 @@ test('opening an expired flag-only FYI from an ordinary row files it under Seen 
   await expect(row).toContainText('Expired');
   await row.click();
   await expect(page.getByText('This message expired.')).toBeVisible();
-  await expect.poll(() => writes).toEqual(['expired-flag-only seen']);
-  await tabTo(page, 'Replied');
-  await page.getByRole('button', { name: 'Open seen FYIs' }).click();
-  await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
-  await expect(row).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await expect(row).toBeVisible();
 });
 
 test('Back after the first tab switch returns to Inbox', async ({ page }) => {

@@ -25,16 +25,16 @@ async function openInbox(page: Page) {
   await expect(page.getByTestId('row').first()).toBeVisible();
 }
 
-test('lists the inbox and opens a message, reporting the open', async ({ page }) => {
+test('lists the inbox and opens a message without marking it Seen', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openInbox(page);
   await expect(page.getByTestId('row')).toHaveCount(8);
   await openRow(page, 'Which hotel should I book for Lisbon?');
   await expect(page.getByRole('heading', { name: 'Which hotel should I book for Lisbon?' })).toBeVisible();
-  await expect.poll(async () => (await control(page, 'state')).opens).toBe(1);
   // Three columns at wide width: the chat is beside the message, not a modal.
   await expect(page.locator('.chat-col').getByText('I can hold either room until 6 PM today.')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect((await control(page, 'state')).opens).toBe(0);
 });
 
 test('copies the Server item ID from the message byline using the keyboard', async ({ page }) => {

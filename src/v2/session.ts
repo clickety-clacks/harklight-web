@@ -1,4 +1,4 @@
-import { answerForm, canReplyToChat, fyiSeen, isProgress, seenKeepsOpen, seenValue } from '../state/message';
+import { answerForm, canReplyToChat, fyiSeen, isProgress, seenKeepsOpen } from '../state/message';
 // The tab's session with Harklight Server over client API v2, behind the
 // store and the actions the UI calls:
 //
@@ -129,7 +129,6 @@ export class V2Session {
   private internalFaults = new Map<string, ApiError>();
   private requestErrors = new Map<string, ErrorDetails>();
   private failedEntryReads = new Set<string>();
-  private seenSent = new Set<string>();
   private readsInFlight = new Set<string>();
   /** Conversations read or being read: whole (`full`) or just the newest page, for a reply row. */
   private entriesGeneration = 0;
@@ -934,25 +933,6 @@ export class V2Session {
     void this.loadEntries(keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id }));
   }
 
-  /** Mark Seen when the person opens the item, and read its conversation. */
-  messageOpened(m: HeldMessage): void {
-    if (!m.v2 || this.stopped) return;
-    const key = keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id });
-    this.readConversation(m);
-    const id = `${key}\u0000${m.revision}`;
-    if (m.v2.seen || this.seenSent.has(id)) return;
-    this.seenSent.add(id);
-    const w: FrozenWrite = { type: 'v2', op: 'seen', method: 'POST', path: `/items/${seg(m.v2.item_id)}/seen`, body: m.v2.shared ? { request_revision: m.revision } : {}, key: newKey() };
-    void this.enqueue(key, async () => {
-      try {
-        const r = await this.write(w);
-        this.applyWrite(readWriteResult(r.body));
-      } catch (e) {
-        if (!(e instanceof ApiError) || e.retryable) this.seenSent.delete(id);
-      }
-    });
-  }
-
   /** Answer with a choice, typed text, a custom form's result, or Seen. */
   async answer(
     m: HeldMessage,
@@ -1058,7 +1038,7 @@ export class V2Session {
         this.applyWrite(readWriteResult(r.body));
         // Progress keeps its Seen on the item, which the agent may change again.
         const m = this.store.state.messages.get(key);
-        if (w.op === 'seen' && m && (m.v2?.shared?.answer_policy === null || (isProgress(m.payload) && seenValue(m.payload) !== null))) this.store.update((s) => void (s.answers.get(key)?.resend === w && s.answers.delete(key)));
+        if (w.op === 'seen' && m && (m.v2?.shared?.answer_policy === null || isProgress(m.payload))) this.store.update((s) => void (s.answers.get(key)?.resend === w && s.answers.delete(key)));
         else this.setAnswer(key, { state: 'accepted', resend: undefined }, w);
       } catch (e) {
         if (e instanceof Ended) return;

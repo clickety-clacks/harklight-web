@@ -28,7 +28,7 @@ test('uses /v2 for messaging with one EventSource and no WebSocket', async ({ pa
   await openInbox(page);
   await openRow(page, 'Which hotel should I book for Lisbon?');
   await expect(page.locator('.chat-col').getByText('I can hold either room until 6 PM today.')).toBeVisible();
-  await expect.poll(() => paths.includes('POST /v2/items/{id}/seen')).toBe(true);
+  expect(paths).not.toContain('POST /v2/items/{id}/seen');
   expect(sockets).toEqual([]);
   expect(paths.filter((p) => p === 'GET /v2/changes')).toHaveLength(1);
   const accountReads = ['GET /__fake/me', 'GET /api/profile', 'GET /account/web-settings.json'];
@@ -432,11 +432,9 @@ test('shared chat names speakers, shows Seen and the answer, and clears scope on
   });
   await openInbox(page);
   await expect(page.getByTestId('reply-row').filter({ hasText: 'Launch date' })).toContainText('2 new');
-  const seen = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/seen'));
   await expect(row(page, 'Launch date')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Replied' }).click();
   await openRow(page, 'Launch date');
-  expect((await seen).postDataJSON()).toEqual({ request_revision: 2 });
   await expect(page.getByLabel('Shared with')).toContainText('Dana · Seen');
   await expect(page.getByLabel('Shared with')).toContainText('Lee · Unseen');
   await expect(page.getByTestId('answered')).toContainText('Answered by Dana');
@@ -449,6 +447,7 @@ test('shared chat names speakers, shows Seen and the answer, and clears scope on
   expect((await downloaded).suggestedFilename()).toBe('schedule.txt');
   await expect(page.locator('.turn--me', { hasText: 'Checking the date' })).toContainText('You');
   await expect(page.getByTestId('reply-row').filter({ hasText: 'Launch date' })).toHaveCount(0);
+  expect(requests.some((r) => r.path.endsWith('/seen'))).toBe(false);
   expect(requests.find((r) => r.path === '/v2/me')?.feature).toBeUndefined();
   const firstFeed = requests.find((r) => r.sse && r.queryFeature === 'shared_messages');
   expect(firstFeed).toMatchObject({ queryFeature: 'shared_messages', queryToken: expect.any(String), feature: undefined, token: undefined });
