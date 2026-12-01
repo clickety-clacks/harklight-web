@@ -14,7 +14,8 @@ import { Chat, type ChatDraft } from './Chat';
 import { Detail, type AnswerChoice } from './Detail';
 import { FyiList, FyiSummary, fyiItems, type FyiListMemory } from './FyiList';
 import { InboxList } from './InboxList';
-import { Settings } from './Settings';
+import { fetchWebSettings, Settings } from './Settings';
+import { FirstAgentDialog } from './FirstAgentDialog';
 
 export type Layout = 'wide' | 'medium' | 'phone';
 
@@ -81,6 +82,18 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const s = useStore(store);
   const layout = useLayout();
   const [page, setPage] = useState<Page>(() => pageFromPath(location.pathname));
+  const [firstAgentEligible, setFirstAgentEligible] = useState(false);
+  const [firstAgentDismissed, setFirstAgentDismissed] = useState(false);
+  const firstAgentSettings = config.accountUrl && config.componentsPath ? config.webSettingsPath : null;
+  useEffect(() => {
+    if (!firstAgentSettings) return;
+    let live = true;
+    void fetchWebSettings(firstAgentSettings).then((settings) => {
+      if (live) setFirstAgentEligible(settings?.first_agent_prompt === true);
+    });
+    return () => { live = false; };
+  }, [firstAgentSettings]);
+  const dismissFirstAgent = () => setFirstAgentDismissed(true);
   const [restoredFyi] = useState(() => {
     const state = history.state as HistoryPane | null;
     return state?.fyi && state.selected ? state : null;
@@ -365,6 +378,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
         connection={s.connection}
         onBack={() => showFyi ? history.back() : go('inbox', selected, false)}
         onSignOut={() => session.stop()}
+        onConnectAgent={dismissFirstAgent}
       />
     );
   }
@@ -503,6 +517,9 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     </ChatModal>
   );
 
+  const firstAgentPrompt = firstAgentEligible && !firstAgentDismissed && s.connection === 'connected' &&
+    tab === 'inbox' && !message && !showFyi && <FirstAgentDialog href={config.componentsPath} onDismiss={dismissFirstAgent} />;
+
   const downloadBytes = (id: string) => session.downloadBytes?.(id);
   if (phone) {
     return (
@@ -512,6 +529,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
           {fyiList}
           {message ? detail : !fyiList && list}
           {modal}
+          {firstAgentPrompt}
         </div>
       </DownloadBytes.Provider>
     );
@@ -536,6 +554,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
         </div>
         {chatVisible && panel && <div class="chat-col">{chat}</div>}
         {modal}
+        {firstAgentPrompt}
       </div>
     </DownloadBytes.Provider>
   );
