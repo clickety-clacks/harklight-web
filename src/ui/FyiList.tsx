@@ -4,6 +4,7 @@ import { fyiTab, type ListOrder, type Tab } from '../state/inbox';
 import { body, fyiSeen, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
 import type { State } from '../state/store';
 import { compareCodePoints } from '../v2/model';
+import { DigestMarkdown, withoutDigestLabel } from './DigestMarkdown';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
 
@@ -28,16 +29,6 @@ const byPosted = (a: Item, b: Item) =>
 const priority = { now: 3, high: 2, normal: 1, low: 0 } as const;
 const level = (item: Item) => priority[item.message.v2?.level ?? 'normal'];
 
-function digestText(text: string) {
-  const clean = text.replace(/^(?:#+[ \t]+)?[*_]*(?:fyi[ \t]+digest|digest|highlights?|summary)[*_]*[ \t]*(?::[*_]*|(?=\n|$))\s*/i, '');
-  return clean.split(/(\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_)/g).map((part, i) => {
-    if (i % 2 === 0) return part;
-    return part.startsWith('**') || part.startsWith('__')
-      ? <strong key={i}>{part.slice(2, -2)}</strong>
-      : <em key={i}>{part.slice(1, -1)}</em>;
-  });
-}
-
 export function FyiSummary({ tab, items, incomplete, open }: { tab: Tab; items: Item[]; incomplete: boolean; open: () => void }) {
   const unseen = items.filter((item) => !item.seen).length;
   const latest = [...items].sort(byPosted)[0]?.message;
@@ -54,10 +45,10 @@ export function FyiSummary({ tab, items, incomplete, open }: { tab: Tab; items: 
         <span class="fyi-summary-title">{tab === 'replied' ? 'Seen FYIs' : <>FYI digest · <span class="fyi-count">{unseen}{incomplete ? '+' : ''} unseen</span></>}</span>
         {latest && <span id="fyi-digest-content">
           {(hasBlocker || importance) && <span class="fyi-importance">
-            {hasBlocker && <><Icon name="warn" /><span class="visually-hidden">Includes a blocker.</span></>}
-            {importance && <><Icon name={importance === 'High priority' ? 'flag-fill' : 'alert'} /><span class="visually-hidden">{importance}.</span></>}
+            {hasBlocker && <span class="fyi-marker"><Icon name="warn" /><span aria-hidden="true">Blocker</span><span class="visually-hidden">Includes a blocker.</span></span>}
+            {importance && <span class="fyi-marker"><Icon name="flag-fill" /><span aria-hidden="true">{importance}</span><span class="visually-hidden">Includes {importance}.</span></span>}
           </span>}
-          <span class="fyi-preview">{summary ? digestText(summary) : title(latest)}</span>
+          <span class="fyi-preview"><DigestMarkdown text={summary ? withoutDigestLabel(summary) : title(latest)} /></span>
         </span>}
       </span>
     </button>

@@ -877,3 +877,53 @@ test('Back after the first tab switch returns to Inbox', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Inbox' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Select a message')).toBeVisible();
 });
+
+for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as const) {
+  test(`digest markers and Markdown at ${width}px ${colorScheme}`, async ({ page }) => {
+    await page.request.post('/__fake/reset');
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme });
+    let mode: 'blocker-urgent' | 'high' | 'plain' | 'alarm' = 'blocker-urgent';
+    await page.route(/\/v2\/inbox(?:\?|$)/, async route => {
+      const response = await route.fetch(); const json = await response.json();
+      json.items = json.items.filter((item: any) => item.message.message_type === 'fyi' && !item.terminal).map((item: any, index: number) => ({
+        ...item, created_at_ms: index + 1,
+        message: { ...item.message, message_kind: mode === 'blocker-urgent' && index === 0 ? 'blocker' : 'success', alarm: mode === 'alarm',
+          body: '**FYI Digest:**\n- **Build shipped** with _fixes_\n- Read [the notes](https://example.com) and `status`',
+        },
+        rank: { ...item.rank, level: mode === 'blocker-urgent' ? 'now' : mode === 'high' ? 'high' : 'normal' },
+      }));
+      await route.fulfill({ response, json });
+    });
+    await page.goto('/inbox#preview');
+    const card = page.locator('.fyi-summary');
+    await expect(card).toContainText('FYI digest');
+    await expect(card.locator('.fyi-marker [aria-hidden=true]').filter({ hasText: 'Blocker' })).toBeVisible();
+    await expect(card).toHaveAccessibleDescription(/Includes a blocker.*Includes Urgent/);
+    await expect(card.locator('.fyi-importance .icon')).toHaveCount(2);
+    await expect(card.locator('[role=listitem]')).toHaveCount(2);
+    await expect(card.locator('strong')).toHaveText('Build shipped');
+    await expect(card.locator('em')).toHaveText('fixes');
+    await expect(card.locator('code')).toHaveText('status');
+    await expect(card.locator('a')).toHaveCount(0);
+    await expect(card.locator('.fyi-preview')).not.toContainText('Digest:');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const marker = await card.locator('.fyi-importance').boundingBox();
+    const preview = await card.locator('.fyi-preview').boundingBox();
+    expect(preview!.y).toBeGreaterThan(marker!.y);
+    const lineHeight = await card.locator('.fyi-preview').evaluate(el => parseFloat(getComputedStyle(el).lineHeight));
+    expect(preview!.height).toBeLessThanOrEqual(4 * lineHeight + 1);
+    await page.screenshot({ path: `../evidence/digest-parity-${width}-${colorScheme}.png`, fullPage: true });
+    await card.click();
+    await expect(page.getByRole('heading', { name: 'FYIs', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Mark All Seen' })).toBeVisible();
+    for (const next of ['high', 'plain', 'alarm'] as const) {
+      mode = next; await page.goto('/inbox');
+      if (mode === 'plain') await expect(card.locator('.fyi-importance')).toHaveCount(0);
+      else {
+        await expect(card.locator('.fyi-marker')).toHaveCount(1);
+        await expect(card).toHaveAccessibleDescription(new RegExp(`Includes ${mode === 'high' ? 'High priority' : 'Alarm'}`));
+      }
+    }
+  });
+}
