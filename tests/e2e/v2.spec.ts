@@ -54,7 +54,9 @@ test('the chat composer stays usable when answered, when the agent is not listen
   await expect(page.locator('.turn--me', { hasText: 'For when you are back' })).toBeVisible();
 
   await control(page, 'retract', { title: 'Which hotel should I book for Lisbon?' });
-  await expect(row(page, 'Which hotel should I book for Lisbon?').first()).toBeVisible();
+  // A retracted message stays listed, folded under the collapsed Retracted group.
+  await expect(page.locator('summary', { hasText: 'Retracted' }).locator('.retracted-count')).toHaveText('1');
+  await expect(row(page, 'Which hotel should I book for Lisbon?')).toHaveCount(1);
   await field.fill('After the retraction');
   await page.getByRole('button', { name: 'Send message' }).click();
   await expect(page.locator('.turn--me', { hasText: 'After the retraction' })).toBeVisible();
