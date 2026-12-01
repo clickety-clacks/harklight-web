@@ -2,7 +2,7 @@ import harklightNavy from '../brand/harklight-navy.svg?no-inline';
 import harklightMist from '../brand/harklight-mist.svg?no-inline';
 import { useEffect, useRef } from 'preact/hooks';
 import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
-import { body, friendlyTime, initials, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
+import { body, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
 
@@ -187,7 +187,7 @@ function MessageRow(props: {
         <span class="initials" aria-hidden="true">
           {initials(sender)}
         </span>
-        <span class="sender">{sender}</span>
+        <span class="sender">{sender}{isProcessNotice(m) && ' · Automated notice'}</span>
         <span class="time">{friendlyTime(postedAt(m))}</span>
       </span>
       <span class="row-title">

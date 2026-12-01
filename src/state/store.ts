@@ -2,6 +2,7 @@
 // The client API v2 session writes it; components only read it and call actions.
 
 import type { Ui1Limits } from '../ui1/validate';
+import { isProcessNotice } from './message';
 import type { ChatSend, ConnectionState, HeldMessage, Thread } from './types';
 import type { ServerView } from './view';
 import type { ErrorDetails } from '../v2/errorLog';
@@ -107,7 +108,7 @@ export class Store {
 
 /** Items with a conversation accept replies in every message state. */
 export function chatOpen(_t: Thread | undefined, m: HeldMessage | undefined): boolean {
-  return !!m?.chat;
+  return !!m?.chat && !isProcessNotice(m);
 }
 
 /** Unread chat: the Server's count of agent replies after the read position. */

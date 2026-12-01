@@ -7,11 +7,11 @@ import { integratedAgentSetup, type Config } from '../config';
 import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession } from '../client';
 import { fyiTab, onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
-import { answerForm, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
+import { answerForm, canReplyToChat, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
 import { chatOpen, hasUnread, type State, type Store } from '../state/store';
 import type { Json, WireFile } from '../state/types';
 import { imageUrlFor } from './images';
-import { Chat, type ChatDraft } from './Chat';
+import { Chat, SavedConversation, type ChatDraft } from './Chat';
 import { Detail, type AnswerChoice } from './Detail';
 import { FyiList, FyiSummary, fyiItems, type FyiListMemory } from './FyiList';
 import { InboxList } from './InboxList';
@@ -175,6 +175,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const [viaReply, setViaReply] = useState(false);
   const [replyTarget, setReplyTarget] = useState<string>();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const message = selected ? s.messages.get(selected) : undefined;
+  const oneWay = !!message && isProcessNotice(message);
 
   useEffect(() => {
     const on = () => {
@@ -237,8 +239,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   // Where there's room the panel is open by default, unless the person
   // closed it. This also opens it when a resize makes room.
   useEffect(() => {
-    if (panel && selected && !panelClosed && !chatWanted) setChatWanted(true);
-  }, [panel, selected, panelClosed, chatWanted]);
+    if (panel && message && !oneWay && !panelClosed && !chatWanted) setChatWanted(true);
+  }, [panel, message, oneWay, panelClosed, chatWanted]);
 
   // Narrowing below the room for the panel closes the chat; it opens over
   // the message only when the person asks for it there. A draft is kept.
@@ -338,8 +340,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     setChatWanted(false);
     setViaReply(false);
   };
-  const message = selected ? s.messages.get(selected) : undefined;
-  const chatVisible = !!message && chatWanted && !dropOnNarrow;
+  const chatVisible = !!message && !oneWay && chatWanted && !dropOnNarrow;
   const focusItem = message?.v2?.item_id;
   useEffect(() => {
     if (!config.flags.webClient || !s.loaded || page === 'connect-agent') return;
@@ -352,13 +353,13 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   useEffect(() => {
     if (!message || page !== 'inbox') return;
     if (viaReply) {
-      if (chatVisible) session.readConversation(message);
+      if (chatVisible || oneWay) session.readConversation(message);
       return;
     }
-    // In the FYI list, Seen is explicit even when opening the full message.
-    if (showFyi || (groupFyi && selected && fyiTab(s, selected) !== null)) session.readConversation(message);
+    // Opening an automated notice or an item in the FYI list only loads its history.
+    if (oneWay || showFyi || (groupFyi && selected && fyiTab(s, selected) !== null)) session.readConversation(message);
     else session.messageOpened(message);
-  }, [message?.sender_id, message?.message_id, message?.revision, page, s.connection, viaReply, viaReply && chatVisible, showFyi, groupFyi]);
+  }, [message?.sender_id, message?.message_id, message?.revision, page, s.connection, viaReply, viaReply && chatVisible, oneWay, showFyi, groupFyi]);
 
   useLayoutEffect(() => {
     if (page === 'inbox' && showFyi && message) document.querySelector<HTMLElement>('.detail .msg-title')?.focus();
@@ -411,6 +412,9 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const onEdit = () => selected && session.editFailedAnswer(selected);
 
   const imageUrl = useCallback((f: WireFile) => imageUrlFor(f, (id) => session.pictureBytes(id), s.pictureRetry), [session, s.pictureRetry]);
+  const onReplyVisible = (seq: number) => {
+    if (selected) session.markRead(selected, seq);
+  };
 
   // Setup reached from the Inbox returns by stepping back, so browser Back
   // afterwards never reopens it; from anywhere else it is replaced by the Inbox.
@@ -486,11 +490,16 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       }}
       replyText={(key, seq) => s.threads.get(key)?.turns.find((t) => t.seq === seq)?.text ?? null}
       onOpenReply={(r: ReplyRow) => {
+        const reply = r.message?.v2?.lastOriginReply ?? undefined;
+        if (r.message && isProcessNotice(r.message)) {
+          go('inbox', r.key, false, true, false, reply);
+          return;
+        }
         // The message first, then its chat over it, so closing the chat
         // returns to the message.
         setPanelClosed(false);
         go('inbox', r.key, false, true);
-        go('inbox', r.key, true, true, false, r.message?.v2?.lastOriginReply ?? undefined);
+        go('inbox', r.key, true, true, false, reply);
       }}
       morePages={s.morePages}
       unread={unread}
@@ -525,7 +534,9 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       position={index >= 0 ? { index: index + 1, total: rows.length } : null}
       local={s.answers.get(selected!)}
       unread={unread(selected!)}
-      chatButton={!panel || !chatVisible}
+      chatButton={!oneWay && (!panel || !chatVisible)}
+      savedHistory={oneWay && <SavedConversation thread={thread} sender={sender} replyTarget={replyTarget}
+        attachments={config.flags.attachments} fileHref={fileHref} onReplyVisible={onReplyVisible} />}
       phone={phone}
       attachments={config.flags.attachments}
       answerForms={config.flags.answerForms}
@@ -561,7 +572,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       available={s.chatAvailable}
       attachments={config.flags.attachments}
       uploadCap={s.fileLimits?.cap ?? null}
-      canSend={canWrite && chatOpen(thread, message) && message.v2?.shared?.chat_writable !== false}
+      canSend={canWrite && canReplyToChat(message)}
       paused={s.connection === 'inactive'}
       column={panel}
       draft={drafts.current.get(selected!) ?? { text: '', files: [] }}
@@ -579,7 +590,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       onRetry={(op) => session.retryChat(op)}
       onDiscard={(op) => session.discardChat(op)}
       onRemovePendingFile={session.removeChatFile ? (op, file) => session.removeChatFile?.(op, file) : undefined}
-      onReplyVisible={(seq) => session.markRead(selected!, seq)}
+      onReplyVisible={onReplyVisible}
       fileHref={fileHref}
     />
   );
