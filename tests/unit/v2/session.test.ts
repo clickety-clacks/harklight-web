@@ -957,3 +957,13 @@ describe('client API v2 session', () => {
     h.s.stop();
   });
 });
+
+it.each([true, false])('choice body includes a trimmed nonempty note only when capable: %s', async (capable) => {
+  await post('choice-notes', { on: capable });
+  const h = session(); h.s.start();
+  await until(() => h.store.state.connection === 'connected' && h.store.state.fileLimits !== null);
+  const m = h.store.state.messages.get(SURVEY)!;
+  await h.s.answer(m, 'Approve', 'Approve', { control: 'approve', note: '  With changes  ' });
+  expect((await fakeState()).answerFrames.at(-1).body).toEqual({ request_revision: 1, choice: 'approve', ...(capable ? { comment: 'With changes' } : {}) });
+  h.s.stop();
+});

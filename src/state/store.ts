@@ -27,6 +27,7 @@ export interface LocalAnswer {
   control: string;
   /** Typed text, kept so a failed reply can be retried as written. */
   text?: string;
+  note?: string;
   /** A custom form's draft, kept so a failed form shows what Retry sends. */
   draft?: unknown;
   reason?: string;
@@ -50,6 +51,7 @@ export interface State {
   /** The first inbox page has arrived. */
   loaded: boolean;
   chatAvailable: boolean;
+  choiceNotes: boolean;
   fileLimits: { inline: number; cap: number | null; ui1?: Ui1Limits } | null;
 }
 
@@ -68,6 +70,7 @@ export function initialState(): State {
     loaded: false,
     chatAvailable: true,
     fileLimits: null,
+    choiceNotes: false,
   };
 }
 

@@ -550,6 +550,7 @@ export class V2Session {
       this.store.update((s) => {
         // The answer-screen limits the Server publishes; the web's own generous set otherwise.
         const ui1 = parseUi1Limits(me.answerUiLimits);
+        s.choiceNotes = me.choiceNotes;
         s.fileLimits = { inline: me.inlineBudget, cap: me.uploadCap, ...(ui1 ? { ui1 } : {}) };
       });
       return me;
@@ -958,15 +959,18 @@ export class V2Session {
     m: HeldMessage,
     value: Json,
     label: string | null,
-    opts: { seen?: boolean; control: string; text?: string; draft?: unknown } = { control: 'choice' },
+    opts: { seen?: boolean; control: string; text?: string; note?: string; draft?: unknown } = { control: 'choice' },
   ): Promise<void> {
     const body: Record<string, unknown> = { request_revision: m.revision };
     // The Seen action's id is `seen` (state/message seenValue).
     if (opts.seen) body.choice = 'seen';
     else if (opts.control === 'form') body.result = value;
     else if (opts.text !== undefined) body.comment = opts.text;
-    else body.choice = opts.control;
-    await this.sendAnswer(m, body, { label, seen: opts.seen ?? false, noComment: false, control: opts.control, text: opts.text, draft: opts.draft });
+    else {
+      body.choice = opts.control;
+      if (this.store.state.choiceNotes && opts.note?.trim()) body.comment = opts.note.trim();
+    }
+    await this.sendAnswer(m, body, { label, seen: opts.seen ?? false, noComment: false, control: opts.control, text: opts.text, note: opts.note?.trim(), draft: opts.draft });
   }
 
   /** Seen on this message, as it is now, is its answer and ends it. */
@@ -1007,7 +1011,7 @@ export class V2Session {
   private async sendAnswer(
     m: HeldMessage,
     body: Record<string, unknown>,
-    what: { label: string | null; seen: boolean; noComment: boolean; control: string; text?: string; draft?: unknown },
+    what: { label: string | null; seen: boolean; noComment: boolean; control: string; text?: string; note?: string; draft?: unknown },
   ): Promise<void> {
     if (!m.v2 || m.v2.shared?.can_answer === false) return;
     const key = keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id });

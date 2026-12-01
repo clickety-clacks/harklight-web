@@ -135,3 +135,24 @@ describe('web client flag', () => {
   });
 
 });
+
+describe('choice notes normalization', () => {
+  const value = { id: 'yes', kind: 'value', label: 'Yes', value: true };
+  const text = { id: 'custom', kind: 'text', label: 'Explain why' };
+  const payload = (actions: JsonObject[]) => ({ message_type: 'request', answer_ui: { schema: 'attention-client.actions/1', actions } });
+  it('moves an existing text action last and calls it Other only when capable', () => {
+    const p = payload([text, value]);
+    expect(answerForm(p, undefined, true)).toMatchObject({ choiceNotes: true, choices: [value, { id: 'custom', kind: 'text', label: 'Other' }] });
+    expect(answerForm(p)).toMatchObject({ choices: [{ label: 'Explain why' }, { label: 'Yes' }] });
+  });
+  it('adds Other to stored choices without colliding with action ids; older servers retain Reply', () => {
+    const p = payload([{ ...value, id: 'reply' }]);
+    expect(answerForm(p, undefined, true)).toMatchObject({ choices: [{ id: 'reply' }, { id: '_reply', label: 'Other' }] });
+    expect(answerForm(p)).toMatchObject({ choices: [{ id: 'reply' }, { label: 'Reply' }] });
+  });
+  it('leaves open text questions, Seen and unavailable forms unchanged', () => {
+    for (const p of [payload([text]), { answer_ui: seen }, { answer_ui_unavailable: true }]) {
+      expect(answerForm(p as JsonObject, undefined, true)).toEqual(answerForm(p as JsonObject));
+    }
+  });
+});

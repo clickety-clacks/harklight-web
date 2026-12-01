@@ -38,6 +38,7 @@ export interface AnswerOutcome {
   value?: Json;
   /** kind choice (client API v2): the matched answer action. */
   choice?: { id: string; label: string };
+  note?: string;
 }
 
 export interface Terminal {
