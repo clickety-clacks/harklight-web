@@ -28,6 +28,7 @@ export interface DetailProps {
   position: { index: number; total: number } | null;
   local: LocalAnswer | undefined;
   unread: boolean;
+  dismissControl?: import('preact').ComponentChildren;
   /** Show the chat button in the bar (chat is not already on screen). */
   chatButton: boolean;
   savedHistory?: ComponentChildren;
@@ -184,6 +185,7 @@ export function Detail(p: DetailProps) {
           )}
         </div>
         <div class="bar-group">
+          {p.dismissControl}
           {p.chatButton && !p.phone && <ChatButton unread={p.unread} onChat={p.onChat} />}
           {open && formFrozen && (
             <button type="button" class="tool" onClick={p.onEdit}>

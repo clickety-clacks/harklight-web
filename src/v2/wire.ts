@@ -98,6 +98,7 @@ export interface Item {
   message: JsonObject;
   files: FileRef[];
   seen: boolean;
+  progress_dismissed?: boolean;
   as?: 'message' | 'knock';
   chat: {
     available: boolean;
@@ -388,6 +389,7 @@ export function readItem(v: unknown): Item | null {
     message: message as JsonObject,
     files: readFiles(o.files),
     seen: o.seen === true,
+    progress_dismissed: o.progress_dismissed === true,
     ...(o.as === 'message' || o.as === 'knock' ? { as: o.as } : {}),
     chat: {
       // A malformed shared projection cannot grant ordinary Chat access.
@@ -515,6 +517,7 @@ export function readBatchChange(v: unknown): Change | null {
 export interface Me {
   sharedMessages: boolean;
   choiceNotes: boolean;
+  progressDismissal: boolean;
   personId: string | null;
   paused: boolean;
   /** Per-file upload cap in bytes, or null for none. */
@@ -534,6 +537,7 @@ export function readMe(v: unknown): Me | null {
   return {
     sharedMessages: obj(o.features)?.shared_messages === true,
     choiceNotes: obj(o.features)?.choice_notes === true,
+    progressDismissal: obj(o.features)?.progress_dismissal === true,
     personId: id(obj(o.principal)?.person_id),
     paused: obj(o.account)?.state === 'paused',
     uploadCap: int(cap, 0),

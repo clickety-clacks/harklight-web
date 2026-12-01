@@ -1,12 +1,15 @@
 import harklightNavy from '../brand/harklight-navy.svg?no-inline';
 import harklightMist from '../brand/harklight-mist.svg?no-inline';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
 import { body, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
+import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
 
 export function InboxList(props: {
+  state: import('../state/store').State;
+  session: import('../client').ClientSession;
   tab: Tab;
   order: ListOrder;
   onOrder: (order: ListOrder) => void;
@@ -33,6 +36,16 @@ export function InboxList(props: {
   phone: boolean;
 }) {
   const list = useRef<HTMLDivElement>(null);
+  const dismissedFocus = useRef<{ row: HTMLElement; index: number } | null>(null);
+  useLayoutEffect(() => {
+    const previous = dismissedFocus.current;
+    if (!previous || previous.row.isConnected) return;
+    dismissedFocus.current = null;
+    if (document.activeElement !== document.body) return;
+    const next = list.current?.querySelectorAll<HTMLElement>('.row-with-actions')[previous.index];
+    (next?.querySelector<HTMLElement>('.progress-dismiss button:not(:disabled)') ?? next?.querySelector<HTMLElement>('[data-testid="row"]')
+      ?? list.current?.closest('aside')?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'))?.focus();
+  });
   // Load older pages while the list does not fill its column (an empty or
   // short tab cannot be scrolled to ask for more).
   useEffect(() => {
@@ -43,6 +56,12 @@ export function InboxList(props: {
     <MessageRow
       key={r.key}
       row={r}
+      onDismissFocus={(button) => {
+        const row = button.closest<HTMLElement>('.row-with-actions');
+        if (row && list.current) dismissedFocus.current = { row, index: [...list.current.querySelectorAll('.row-with-actions')].indexOf(row) };
+      }}
+      state={props.state}
+      session={props.session}
       selected={r.key === props.selected}
       unread={props.unread(r.key)}
       seen={props.seen(r.key)}
@@ -146,10 +165,13 @@ function TabButton(props: { tab: Tab; label: string; icon: string; current: Tab;
 
 function MessageRow(props: {
   row: Row;
+  onDismissFocus: (button: HTMLButtonElement) => void;
   selected: boolean;
   unread: boolean;
   seen: boolean;
   needsAnswer: boolean;
+  state: import('../state/store').State;
+  session: import('../client').ClientSession;
   tab: Tab;
   submission: 'sending' | 'failed' | null;
   onOpen: (key: string) => void;
@@ -176,39 +198,42 @@ function MessageRow(props: {
   else if (m.terminal?.state === 'expired') meta.push('Expired');
   else if (m.terminal?.state === 'cleared') meta.push('Cleared');
   return (
-    <button
-      type="button"
-      class={cls.join(' ')}
-      aria-current={props.selected ? 'true' : undefined}
-      onClick={() => props.onOpen(row.key)}
-      data-testid="row"
-    >
-      <span class="row-head">
-        <span class="initials" aria-hidden="true">
-          {initials(sender)}
-        </span>
-        <span class="sender">{sender}{isProcessNotice(m) && ' · Automated notice'}</span>
-        <span class="time">{friendlyTime(postedAt(m))}</span>
-      </span>
-      <span class="row-title">
-        <span class={tile ? `row-symbol row-tile row-tile--${tile}` : 'row-symbol'}>
-          <Icon name={rowIcon} />
-        </span>
-        <span class="t">{title(m)}</span>
-        {props.unread && <Icon name="chat" class="chat-unread" />}
-        {props.seen && <Icon name="check" class="seen" />}
-        {props.submission === 'sending' && <span class="spinner row-spinner" role="img" aria-label="Sending" />}
-        {props.submission === 'failed' && (
-          <span class="row-failed" role="img" aria-label="Couldn't send">
-            <Icon name="alert" />
+    <div class="row-with-actions">
+      <button
+        type="button"
+        class={cls.join(' ')}
+        aria-current={props.selected ? 'true' : undefined}
+        onClick={() => props.onOpen(row.key)}
+        data-testid="row"
+      >
+        <span class="row-head">
+          <span class="initials" aria-hidden="true">
+            {initials(sender)}
           </span>
-        )}
-        {props.unread && <span class="visually-hidden">Unread chat reply</span>}
-        {props.seen && <span class="visually-hidden">Seen</span>}
-      </span>
-      {meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span>}
-      {body(m) && <span class="row-body">{body(m)}</span>}
-    </button>
+          <span class="sender">{sender}{isProcessNotice(m) && ' · Automated notice'}</span>
+          <span class="time">{friendlyTime(postedAt(m))}</span>
+        </span>
+        <span class="row-title">
+          <span class={tile ? `row-symbol row-tile row-tile--${tile}` : 'row-symbol'}>
+            <Icon name={rowIcon} />
+          </span>
+          <span class="t">{title(m)}</span>
+          {props.unread && <Icon name="chat" class="chat-unread" />}
+          {props.seen && <Icon name="check" class="seen" />}
+          {props.submission === 'sending' && <span class="spinner row-spinner" role="img" aria-label="Sending" />}
+          {props.submission === 'failed' && (
+            <span class="row-failed" role="img" aria-label="Couldn't send">
+              <Icon name="alert" />
+            </span>
+          )}
+          {props.unread && <span class="visually-hidden">Unread chat reply</span>}
+          {props.seen && <span class="visually-hidden">Seen</span>}
+        </span>
+        {meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span>}
+        {body(m) && <span class="row-body">{body(m)}</span>}
+      </button>
+      <DismissProgress message={m} state={props.state} session={props.session} onFocus={props.onDismissFocus} />
+    </div>
   );
 }
 

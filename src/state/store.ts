@@ -35,6 +35,13 @@ export interface LocalAnswer {
   resend?: { type: string; [key: string]: unknown };
 }
 
+export interface Dismissal {
+  state: 'sending' | 'failed';
+  reason?: string;
+  /** Unknown outcomes retain exactly the original intent for replay. */
+  resend?: { type: string; [key: string]: unknown };
+}
+
 export interface State {
   connection: ConnectionState;
   internalError: ErrorDetails | null;
@@ -46,6 +53,8 @@ export interface State {
   view: ServerView | null;
   answers: Map<string, LocalAnswer>;
   chatSends: ChatSend[];
+  progressDismissal: boolean;
+  dismissals: Map<string, Dismissal>;
   /** True while older inbox pages remain on the Server. */
   morePages: boolean;
   /** The first inbox page has arrived. */
@@ -66,6 +75,8 @@ export function initialState(): State {
     view: null,
     answers: new Map(),
     chatSends: [],
+    progressDismissal: false,
+    dismissals: new Map(),
     morePages: false,
     loaded: false,
     chatAvailable: true,
@@ -93,6 +104,7 @@ export class Store {
       messages: new Map(this.state.messages),
       threads: new Map(this.state.threads),
       answers: new Map(this.state.answers),
+      dismissals: new Map(this.state.dismissals),
       chatSends: [...this.state.chatSends],
     };
     fn(next);

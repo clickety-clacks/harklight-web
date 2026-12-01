@@ -7,13 +7,14 @@ import { integratedAgentSetup, type Config } from '../config';
 import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession } from '../client';
 import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
-import { answerForm, canReplyToChat, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
+import { answerForm, canReplyToChat, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
 import { chatOpen, hasUnread, type State, type Store } from '../state/store';
 import type { Json, WireFile } from '../state/types';
 import { imageUrlFor } from './images';
 import { Chat, SavedConversation, type ChatDraft } from './Chat';
 import { Detail, type AnswerChoice } from './Detail';
 import { FyiList, FyiSummary, fyiItems, type FyiListMemory } from './FyiList';
+import { DismissProgress } from './DismissProgress';
 import { InboxList } from './InboxList';
 import { fetchWebSettings, Settings } from './Settings';
 import { FirstAgentDialog } from './FirstAgentDialog';
@@ -197,7 +198,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       // Beside the list, a step never brings back a message that has since left that tab.
       const sel = st?.selected ?? null;
       if (sel && !store.state.loaded) unchecked.current = sel;
-      if (sel && store.state.loaded && now.split && sel !== now.selected && !onTab(store.state, sel, to, now.groupFyi)) {
+      if (sel && store.state.loaded && now.split && sel !== now.selected && !progressDismissed(store.state.messages.get(sel)) && !onTab(store.state, sel, to, now.groupFyi)) {
         history.replaceState({ selected: null, chat: false, fyi: !!st?.fyi, tab: to }, '', location.href);
         setSelected(null);
         setChatWanted(false);
@@ -285,7 +286,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   useLayoutEffect(() => {
     const sel = unchecked.current;
     if (!s.loaded || !sel) return;
-    if (sel === selected && layout !== 'phone' && s.messages.has(sel) && !onTab(s, sel, tab, groupFyi)) {
+    if (sel === selected && layout !== 'phone' && s.messages.has(sel) && !progressDismissed(s.messages.get(sel)) && !onTab(s, sel, tab, groupFyi)) {
       history.replaceState({ selected: null, chat: false, fyi: showFyi, tab }, '', location.href);
       setSelected(null);
       setChatWanted(false);
@@ -473,6 +474,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
 
   const list = (
     <InboxList
+      state={s}
+      session={session}
       tab={tab}
       order={order}
       onOrder={(next) => setOrders((previous) => ({ ...previous, [tab]: next }))}
@@ -532,6 +535,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       message={message}
       position={index >= 0 ? { index: index + 1, total: rows.length } : null}
       local={s.answers.get(selected!)}
+      dismissControl={<DismissProgress message={message} state={s} session={session}
+        onRemoved={() => document.querySelector<HTMLElement>('.detail .msg-title')?.focus()} />}
       unread={unread(selected!)}
       chatButton={!oneWay && (!panel || !chatVisible)}
       savedHistory={oneWay && <SavedConversation thread={thread} sender={sender} replyTarget={replyTarget}
@@ -598,7 +603,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const banner = <ConnectionBanner state={s} config={config} onTryAgain={() => session.tryAgain()} />;
 
   const fyiList = groupFyi && showFyi && (
-    <FyiList tab={tab} items={fyis} incomplete={s.morePages} session={session} canWrite={canWrite}
+    <FyiList state={s} tab={tab} items={fyis} incomplete={s.morePages} session={session} canWrite={canWrite}
       memory={fyiMemory.current} active={!message} close={closeFyi} openMessage={(key) => go('inbox', key, false, false, true)} />
   );
 

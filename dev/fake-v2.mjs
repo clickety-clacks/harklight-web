@@ -256,6 +256,7 @@ function itemOf(w, m) {
     message: m.payload,
     files: (m.files ?? []).map((f) => fileRef(w, f)),
     seen: m.seenRevision === m.revision,
+    progress_dismissed: m.progressDismissed === true,
     as: 'knock',
     chat: {
       available: !!m.session_handle,
@@ -403,7 +404,7 @@ export async function serveV2(req, res, url, w, ctx) {
         answer_ui_limits: PUBLISHED_UI1_LIMITS,
         retention_days: 30,
       },
-      features: { choice_notes: w.choiceNotes === true, server_matched_push_routing: true, priority_level_editing: true,
+      features: { progress_dismissal: w.progressDismissal === true, choice_notes: w.choiceNotes === true, server_matched_push_routing: true, priority_level_editing: true,
         ...(w.sharedMessages !== undefined ? { shared_messages: w.sharedMessages } : {}) },
       ...(w.sharedViewer ? { principal: { kind: 'person', person_id: w.sharedViewer.id } } : {}),
     });
@@ -499,6 +500,15 @@ export async function serveV2(req, res, url, w, ctx) {
     return out;
   };
 
+  if (method === 'POST' && sub === '/dismiss') {
+    return idempotent(req, res, w, raw, () => {
+      if (!w.progressDismissal || item.payload.message_type !== 'fyi' || !('progress' in item.payload)) return [400, { error: 'unsupported', retryable: false }];
+      if (!Number.isSafeInteger(body.request_revision) || body.request_revision < 1) return [400, { error: 'invalid_field', retryable: false }];
+      if (body.request_revision !== item.revision) return [409, { error: 'stale_request', field: 'request_revision', retryable: false }];
+      item.progressDismissed = true;
+      return [200, done()];
+    });
+  }
   if (method === 'POST' && sub === '/seen') {
     return idempotent(req, res, w, raw, () => {
       if (item.shared) {
@@ -653,7 +663,11 @@ function idempotent(req, res, w, raw, run) {
   if (held) {
     if (held.digest !== digest) return fail(res, 409, 'idempotency_conflict');
     w.replays = (w.replays ?? 0) + 1;
-    return send(res, held.status, held.body, { 'idempotent-replayed': 'true' });
+    // Dismiss receipts confirm the original intent while returning today's item.
+    const current = req.url.endsWith('/dismiss') && held.status === 200
+      ? [...w.messages.values()].find((m) => itemIdOf(m) === held.body.item.item_id) : null;
+    const body = current ? { rev: v.rev, item: withRev(w, itemIdOf(current), itemOf(w, current)) } : held.body;
+    return send(res, held.status, body, { 'idempotent-replayed': 'true' });
   }
   const out = run();
   if (!out) return; // the handler answered itself
@@ -782,6 +796,9 @@ function changes(req, res, url, w) {
 export function v2Control(w, what, body) {
   const v = v2State(w);
   switch (what) {
+    case 'progress-dismissal':
+      w.progressDismissal = body.on === true;
+      return true;
     case 'change-shared-scope':
       v.continuations.clear();
       for (const f of [...v.feeds]) body.drop ? f.drop() : f.close('cursor_expired');

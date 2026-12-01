@@ -16,6 +16,7 @@ export interface ClientSession {
   loadMore(): Promise<boolean>;
   loadAllPages(): Promise<void>;
   markFyiSeen(m: HeldMessage): Promise<void>;
+  dismissProgress(m: HeldMessage): Promise<void>;
   readConversation(m: HeldMessage): void;
   answer(m: HeldMessage, value: Json, label: string | null, opts?: { seen?: boolean; control: string; text?: string; note?: string; draft?: unknown }): Promise<void>;
   noComment(m: HeldMessage): Promise<void>;

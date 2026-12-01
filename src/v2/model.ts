@@ -82,6 +82,7 @@ function toHeld(item: Item, personId: string | null): HeldMessage {
       createdAt: item.created_at_ms,
       score: item.rank.score ?? null,
       seen: item.seen,
+      progressDismissed: item.progress_dismissed === true,
       readPosition: item.chat.read_position ?? null,
       lastOriginReply: item.chat.last_origin_reply ?? null,
       availability: item.availability?.state ?? null,

@@ -9,6 +9,7 @@
 // Test controls (POST, JSON body) live under /__fake/.
 
 import { createServer } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
@@ -436,7 +437,16 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
         const progressOnly = 'progress' in (m.payload ?? {}) &&
           Object.keys(body.message ?? {}).every((field) => field === 'progress' || field === 'updated_at');
         const retainSeen = progressOnly && m.seenRevision === m.revision;
+        if ('progress' in (body.message ?? {})) {
+          const substance = (value) => {
+            if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+            const { updated_at, ...content } = value;
+            return content;
+          };
+          if (!isDeepStrictEqual(substance(body.message.progress), substance(m.payload.progress))) m.progressDismissed = false;
+        }
         m.payload = { ...m.payload, ...body.message };
+        if (m.payload.message_type !== 'fyi' || !('progress' in m.payload)) m.progressDismissed = false;
         m.revision += 1;
         if (retainSeen) m.seenRevision = m.revision;
         return json(res, 200, { ok: true });

@@ -550,6 +550,7 @@ export class V2Session {
         // The answer-screen limits the Server publishes; the web's own generous set otherwise.
         const ui1 = parseUi1Limits(me.answerUiLimits);
         s.choiceNotes = me.choiceNotes;
+        s.progressDismissal = me.progressDismissal;
         s.fileLimits = { inline: me.inlineBudget, cap: me.uploadCap, ...(ui1 ? { ui1 } : {}) };
       });
       return me;
@@ -865,8 +866,15 @@ export class V2Session {
     }
   }
 
+  private dismissWaiting = new Set<string>();
+
   /** The feed is open again: resend what had no response. */
   private flushWaiting(): void {
+    for (const key of [...this.dismissWaiting]) {
+      this.dismissWaiting.delete(key);
+      const a = this.store.state.dismissals.get(key);
+      if (a?.state === 'failed' && a.resend) void this.sendDismissal(key, a.resend as FrozenWrite);
+    }
     for (const op of [...this.chatWaiting]) {
       this.chatWaiting.delete(op);
       const c = this.store.state.chatSends.find((x) => x.op_id === op && x.state === 'sending');
@@ -881,6 +889,45 @@ export class V2Session {
   }
 
   // ---------- writes ----------
+
+  /** Dismissal has its own submission state: it never answers or marks Seen. */
+  async dismissProgress(m: HeldMessage): Promise<void> {
+    if (!m.v2 || !isProgress(m.payload) || !this.store.state.progressDismissal || !this.canWrite(this.store.state)) return;
+    const key = keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id });
+    const prior = this.store.state.dismissals.get(key);
+    if (prior?.state === 'sending') return;
+    const w = prior?.state === 'failed' && prior.resend ? prior.resend as FrozenWrite : {
+      type: 'v2' as const, op: 'dismiss', method: 'POST' as const,
+      path: `/items/${seg(m.v2.item_id)}/dismiss`, body: { request_revision: m.revision }, key: newKey(),
+    };
+    await this.sendDismissal(key, w);
+  }
+
+  private sendDismissal(key: string, w: FrozenWrite): Promise<void> {
+    this.store.update((s) => s.dismissals.set(key, { state: 'sending', resend: w }));
+    return this.enqueue(key, async () => {
+      try {
+        const response = await this.write(w);
+        this.applyWrite(readWriteResult(response.body));
+        this.store.update((s) => void s.dismissals.delete(key));
+      } catch (e) {
+        if (e instanceof Ended) return;
+        if (!(e instanceof NetworkError) && !(e instanceof ApiError)) throw e;
+        const stale = e instanceof ApiError && e.token === 'stale_request';
+        this.store.update((s) => s.dismissals.set(key, {
+          state: 'failed',
+          reason: stale ? 'stale_revision' : e instanceof NetworkError ? 'connection' : e.token,
+          ...(e instanceof NetworkError || (e instanceof ApiError && e.retryable) ? { resend: w } : {}),
+        }));
+        if (stale) await this.refreshItem(key);
+        if (e instanceof NetworkError && !this.autoResent.has(w.key)) {
+          this.autoResent.add(w.key);
+          this.dismissWaiting.add(key);
+          if (this.store.state.connection === 'connected') this.timer(() => this.flushWaiting(), BACKOFF_MS[0]);
+        }
+      }
+    });
+  }
 
   /** Run writes for one item in order; different items run in parallel. */
   private enqueue(key: string, fn: () => Promise<void>): Promise<void> {
