@@ -272,12 +272,13 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
         res.writeHead(303, { location: '/account/sign-out' });
         return res.end();
       }
+      if (p === '/account/web-settings.json') return json(res, 200, { admin_url: null });
       if (p.startsWith('/account/') || p === '/devices' || p === '/components') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         return res.end(`<!doctype html><title>${p}</title><p>Stand-in for ${p}</p>`);
       }
       if (p === '/v2' || p.startsWith('/v2/')) return serveV2(req, res, url, world, v2ctx);
-      const page = p === '/' || p === '/inbox' || p === '/settings';
+      const page = p === '/' || p === '/inbox' || p === '/settings' || p === '/connect-agent';
       if (viteServer) {
         if (page) req.url = '/app/';
         return viteServer.middlewares(req, res);

@@ -3,7 +3,8 @@ import heronNavy from '../brand/heron-navy.svg?no-inline';
 import heronMist from '../brand/heron-mist.svg?no-inline';
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { Config } from '../config';
+import { integratedAgentSetup, type Config } from '../config';
+import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession } from '../client';
 import { fyiTab, onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
 import { answerForm, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
@@ -14,7 +15,8 @@ import { Chat, type ChatDraft } from './Chat';
 import { Detail, type AnswerChoice } from './Detail';
 import { FyiList, FyiSummary, fyiItems, type FyiListMemory } from './FyiList';
 import { InboxList } from './InboxList';
-import { Settings } from './Settings';
+import { fetchWebSettings, Settings } from './Settings';
+import { FirstAgentDialog } from './FirstAgentDialog';
 
 export type Layout = 'wide' | 'medium' | 'phone';
 
@@ -58,7 +60,7 @@ function useLayout(): Layout {
   return layout;
 }
 
-type Page = 'inbox' | 'settings';
+type Page = 'inbox' | 'settings' | 'connect-agent';
 
 interface HistoryPane {
   selected?: string | null;
@@ -73,7 +75,27 @@ interface HistoryPane {
 }
 
 function pageFromPath(path: string): Page {
+  if (path === '/connect-agent') return 'connect-agent';
   return /\/settings\/?$/.test(path) ? 'settings' : 'inbox';
+}
+
+
+const FIRST_AGENT_SUPPRESSED_KEY = 'harklight.firstAgentPromptSuppressed';
+
+function firstAgentSuppressed(): boolean {
+  try {
+    return sessionStorage.getItem(FIRST_AGENT_SUPPRESSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function suppressFirstAgent() {
+  try {
+    sessionStorage.setItem(FIRST_AGENT_SUPPRESSED_KEY, '1');
+  } catch {
+    // Without storage the prompt stays away until this page is reloaded.
+  }
 }
 
 export function App(props: { config: Config; store: Store; session: ClientSession }) {
@@ -81,6 +103,42 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const s = useStore(store);
   const layout = useLayout();
   const [page, setPage] = useState<Page>(() => pageFromPath(location.pathname));
+  const [firstAgentEligible, setFirstAgentEligible] = useState(false);
+  const [firstAgentCsrf, setFirstAgentCsrf] = useState<string | null>(null);
+  const recordedFirstAgentActions = useRef(new Set<'opened' | 'dismissed'>());
+  const integratedConnect = integratedAgentSetup(config);
+  // Once the prompt is acted on it stays away for this browser session, even
+  // across a reload, in case the account could not record the action.
+  const [firstAgentDismissed, setFirstAgentDismissedState] = useState(() => firstAgentSuppressed());
+  const setFirstAgentDismissed = useCallback((value: true) => {
+    setFirstAgentDismissedState(value);
+    suppressFirstAgent();
+  }, []);
+  const firstAgentSettings = config.accountUrl && config.componentsPath ? config.webSettingsPath : null;
+  useEffect(() => {
+    if (!firstAgentSettings) return;
+    let live = true;
+    void fetchWebSettings(firstAgentSettings).then((settings) => {
+      if (!live) return;
+      setFirstAgentEligible(settings?.first_agent_prompt === true);
+      setFirstAgentCsrf(typeof settings?.first_agent_prompt_csrf_token === 'string'
+        ? settings.first_agent_prompt_csrf_token : null);
+    });
+    return () => { live = false; };
+  }, [firstAgentSettings]);
+  const recordFirstAgentAction = useCallback((action: 'opened' | 'dismissed') => {
+    setFirstAgentDismissed(true);
+    if (!integratedConnect || !firstAgentCsrf || recordedFirstAgentActions.current.has(action)) return;
+    recordedFirstAgentActions.current.add(action);
+    void fetch('/account/first-agent-prompt', {
+      method: 'POST',
+      credentials: 'same-origin',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': firstAgentCsrf },
+      body: JSON.stringify({ action }),
+    }).catch(() => undefined);
+  }, [integratedConnect, firstAgentCsrf]);
+  const recordAgentSetupOpened = useCallback(() => recordFirstAgentAction('opened'), [recordFirstAgentAction]);
   const [restoredFyi] = useState(() => {
     const state = history.state as HistoryPane | null;
     return state?.fyi && state.selected ? state : null;
@@ -161,7 +219,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     return () => window.removeEventListener('popstate', on);
   }, []);
 
-  const base = useMemo(() => location.pathname.replace(/\/(inbox|settings)\/?$/, ''), []);
+  const base = useMemo(() => location.pathname.replace(/\/(inbox|settings|connect-agent)\/?$/, ''), []);
   const go = (p: Page, sel: string | null, chat: boolean, fromReply = false, fyi = false, replyTarget?: string) => {
     const previous = history.state as HistoryPane | null;
     const fyiBack = p === 'inbox' && fyi && sel
@@ -284,7 +342,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const chatVisible = !!message && chatWanted && !dropOnNarrow;
   const focusItem = message?.v2?.item_id;
   useEffect(() => {
-    if (!config.flags.webClient || !s.loaded) return;
+    if (!config.flags.webClient || !s.loaded || page === 'connect-agent') return;
     if (page === 'settings') session.reportFocus?.({ screen: 'settings' });
     else if (focusItem) session.reportFocus?.({ screen: chatVisible ? 'chat' : 'message', item_id: focusItem });
     else session.reportFocus?.({ screen: 'inbox' });
@@ -354,9 +412,44 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
 
   const imageUrl = useCallback((f: WireFile) => imageUrlFor(f, (id) => session.pictureBytes(id), s.pictureRetry), [session, s.pictureRetry]);
 
+  // Setup reached from the Inbox returns by stepping back, so browser Back
+  // afterwards never reopens it; from anywhere else it is replaced by the Inbox.
+  const setupFromInbox = useRef(false);
+  const openAgentSetup = (event: MouseEvent) => {
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (integratedConnect) {
+      event.preventDefault();
+      setupFromInbox.current = page === 'inbox';
+      go('connect-agent', null, false);
+    } else {
+      setFirstAgentDismissed(true);
+    }
+  };
+  const backFromAgentSetup = (event: MouseEvent) => {
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    if (setupFromInbox.current) {
+      setupFromInbox.current = false;
+      history.back();
+      return;
+    }
+    history.replaceState({ selected: null, chat: false, tab: 'inbox' }, '', `${base}/inbox`);
+    setPage('inbox');
+    setTab('inbox');
+    setShowFyi(false);
+    setSelected(null);
+    setChatWanted(false);
+    setViaReply(false);
+    setReplyTarget(undefined);
+  };
+
   // A paused account keeps whatever the tab already holds readable; only when
   // nothing was ever loaded is there nothing to show but the notice.
   if (s.connection === 'inactive' && !s.loaded) return <AccountNotice config={config} />;
+  if (page === 'connect-agent' && integratedConnect) {
+    return <ConnectAgentPage contentPath={config.connectAgentContentPath} sessionEndedPath={config.sessionEndedPath}
+      onReady={recordAgentSetupOpened} onBack={backFromAgentSetup} />;
+  }
   if (page === 'settings') {
     return (
       <Settings
@@ -365,6 +458,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
         connection={s.connection}
         onBack={() => showFyi ? history.back() : go('inbox', selected, false)}
         onSignOut={() => session.stop()}
+        onConnectAgent={openAgentSetup}
       />
     );
   }
@@ -503,6 +597,10 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     </ChatModal>
   );
 
+  const firstAgentPrompt = firstAgentEligible && !firstAgentDismissed && s.connection === 'connected' &&
+    tab === 'inbox' && !message && !showFyi && <FirstAgentDialog href={config.componentsPath} onOpen={openAgentSetup}
+      onDismiss={() => recordFirstAgentAction('dismissed')} />;
+
   const downloadBytes = (id: string) => session.downloadBytes?.(id);
   if (phone) {
     return (
@@ -512,6 +610,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
           {fyiList}
           {message ? detail : !fyiList && list}
           {modal}
+          {firstAgentPrompt}
         </div>
       </DownloadBytes.Provider>
     );
@@ -536,6 +635,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
         </div>
         {chatVisible && panel && <div class="chat-col">{chat}</div>}
         {modal}
+        {firstAgentPrompt}
       </div>
     </DownloadBytes.Provider>
   );

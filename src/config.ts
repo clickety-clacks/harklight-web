@@ -37,6 +37,8 @@ export interface Config {
   billingUrl: string | null;
   /** The Server's Components page: how to connect an agent (E-1). */
   componentsPath: string;
+  /** Optional same-origin data endpoint for the integrated agent setup page. */
+  connectAgentContentPath: string;
   /** The Server's Devices page (E-1, E-3). */
   devicesPath: string;
   /** JSON read of the signed-in account's display name (E-1, contract Q2):
@@ -58,6 +60,7 @@ export const DEFAULT_CONFIG: Config = {
   accountUrl: '/account/',
   billingUrl: '/account/billing',
   componentsPath: '/components',
+  connectAgentContentPath: '',
   devicesPath: '/devices',
   accountInfoPath: '/api/profile',
   webSettingsPath: '/account/web-settings.json',
@@ -111,4 +114,35 @@ export function applyPreview(config: Config, hash: string, storage: Pick<Storage
   if (hash === '#preview-off') storage.removeItem(PREVIEW_KEY);
   if (storage.getItem(PREVIEW_KEY) !== '1') return config;
   return { ...config, flags: { ...config.flags, webClient: true, answerForms: true, attachments: true, fyiInbox: true } };
+}
+
+const PROBE_ORIGIN = 'https://origin.invalid';
+// Characters a browser strips or rewrites while parsing a URL, plus backslash,
+// which it reads as a slash: a value carrying any of them is ambiguous.
+const AMBIGUOUS_URL = /[\u0000-\u0020\u007f\\]/;
+
+/** True only for a root-relative path that the browser resolves on this origin. */
+export function sameOriginPath(url: unknown): url is string {
+  if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//') || AMBIGUOUS_URL.test(url)) return false;
+  // Resolve against the page that will use it; tests without a page use a stand-in.
+  const origin = typeof location === 'undefined' ? PROBE_ORIGIN : location.origin;
+  try {
+    return new URL(url, origin).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+/** True only for an absolute https URL with nothing a browser would rewrite. */
+export function httpsUrl(url: unknown): url is string {
+  if (typeof url !== 'string' || AMBIGUOUS_URL.test(url)) return false;
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function integratedAgentSetup(config: Config): boolean {
+  return config.componentsPath === '/connect-agent' && sameOriginPath(config.connectAgentContentPath);
 }

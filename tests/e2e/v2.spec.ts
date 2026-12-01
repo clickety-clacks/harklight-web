@@ -17,7 +17,7 @@ async function openInbox(page: Page) {
   await expect(page.getByTestId('row').first()).toBeVisible();
 }
 
-test('speaks only /v2: fetch reads and one EventSource, no WebSocket', async ({ page }) => {
+test('uses /v2 for messaging with one EventSource and no WebSocket', async ({ page }) => {
   const sockets: string[] = [];
   const paths: string[] = [];
   page.on('websocket', (ws) => sockets.push(ws.url()));
@@ -31,7 +31,8 @@ test('speaks only /v2: fetch reads and one EventSource, no WebSocket', async ({ 
   await expect.poll(() => paths.includes('POST /v2/items/{id}/seen')).toBe(true);
   expect(sockets).toEqual([]);
   expect(paths.filter((p) => p === 'GET /v2/changes')).toHaveLength(1);
-  expect(paths.every((p) => p.includes('/v2/') || p === 'GET /__fake/me' || p === 'GET /api/profile')).toBe(true);
+  const accountReads = ['GET /__fake/me', 'GET /api/profile', 'GET /account/web-settings.json'];
+  expect(paths.every((p) => p.includes('/v2/') || accountReads.includes(p))).toBe(true);
   expect((await control(page, 'state')).feeds).toBe(1);
 });
 
