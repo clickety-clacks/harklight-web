@@ -128,3 +128,18 @@ it.each([
   expect(root.textContent).toBe(expected);
   expect(root.querySelector('a')).toBeNull();
 });
+
+it.each([
+  ['[x](' + 'a'.repeat(8186) + ')' + '😀', 'x'],
+  ['a'.repeat(8191) + '😀', 'a'.repeat(8191)],
+  ['[x](' + 'a'.repeat(8185) + ')' + '😀', 'x😀'],
+])('keeps complete Unicode code points at the preview boundary (%#)', (text, expected) => {
+  render(<DigestMarkdown text={text} />, root);
+  const output = root.textContent!;
+  const hasLoneSurrogate = [...output].some((char) => {
+    const point = char.codePointAt(0)!;
+    return point >= 0xd800 && point <= 0xdfff;
+  });
+  expect(hasLoneSurrogate).toBe(false);
+  expect(output).toBe(expected);
+});

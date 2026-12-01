@@ -67,7 +67,11 @@ const listLine = (line: string) => /^\s*(?:([-+*])|([0-9]+)[.)])\s+(.+)$/.exec(l
 /** Phrasing elements keep the button valid while exposing paragraphs and lists. */
 export function DigestMarkdown({ text }: { text: string }) {
   // A four-line card needs only a bounded preview, before any Markdown work.
-  const lines = text.slice(0, 8192).replace(/\r\n?/g, '\n').split('\n');
+  let end = Math.min(text.length, 8192);
+  const last = text.charCodeAt(end - 1);
+  // A high surrogate at the cut would leave half of a Unicode code point.
+  if (last >= 0xd800 && last <= 0xdbff) end--;
+  const lines = text.slice(0, end).replace(/\r\n?/g, '\n').split('\n');
   const blocks: ComponentChildren[] = [];
   for (let i = 0; i < lines.length;) {
     if (!lines[i].trim()) { i++; continue; }
