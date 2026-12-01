@@ -1,7 +1,8 @@
 import { isIncomingReply, isOwnTurn } from '../v2/model';
+import type { Ref } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { captionOf, type Caption } from '../state/caption';
-import type { ChatSend, HeldMessage, PickedFile, Thread } from '../state/types';
+import type { ChatSend, HeldMessage, PickedFile, Thread, Turn } from '../state/types';
 import { formatSize } from './format';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
@@ -59,6 +60,56 @@ function TurnCaption({ caption }: { caption: Caption | null }) {
       {(caption.ok || caption.bad) && <Icon name={caption.ok ? 'check' : 'warn'} />}
       <span class="turn-st-text">{caption.text}</span>
     </span>
+  );
+}
+
+function isConversationTurn(turn: Turn): boolean {
+  return turn.kind === 'discussion' || turn.kind === 'reply';
+}
+
+function ConversationTurn(p: {
+  turn: Turn;
+  turns: Turn[];
+  sender: string;
+  availability: Thread['availability'];
+  attachments: boolean;
+  fileHref: ChatProps['fileHref'];
+  turnRef?: Ref<HTMLDivElement>;
+}) {
+  const { turn } = p;
+  const mine = isOwnTurn(turn);
+  return (
+    <div ref={p.turnRef} class={mine ? 'turn turn--me' : 'turn'}
+      data-seq={isIncomingReply(turn) && turn.seq !== null ? turn.seq : undefined}>
+      <span class="who">{mine ? 'You' : (turn.speaker?.display_name ?? p.sender)}</span>
+      <span class="turn-text">{turn.text}</span>
+      {turn.files.map((f, i) => (
+        <FileRow key={`${i}\u0000${f.name}`} file={f} download={p.attachments} fileHref={p.fileHref} />
+      ))}
+      {mine && <TurnCaption caption={captionOf(turn, p.turns, p.availability)} />}
+    </div>
+  );
+}
+
+export function SavedConversation(p: Pick<ChatProps, 'thread' | 'replyTarget' | 'sender' | 'attachments' | 'fileHref'>) {
+  const target = useRef<HTMLDivElement>(null);
+  const turns = p.thread?.turns ?? [];
+  const shown = turns.filter(isConversationTurn);
+  const targetAvailable = shown.some((turn) => turn.id === p.replyTarget);
+  useEffect(() => {
+    if (targetAvailable) target.current?.scrollIntoView({ block: 'nearest' });
+  }, [p.replyTarget, targetAvailable]);
+  if (!shown.length) return null;
+
+  return (
+    <section aria-label="Conversation history">
+      <h3>Conversation history</h3>
+      {shown.map((turn) => (
+        <ConversationTurn key={turn.id} turn={turn} turns={turns} sender={p.sender}
+          availability={p.thread?.availability ?? null} attachments={p.attachments}
+          fileHref={p.fileHref} turnRef={turn.id === p.replyTarget ? target : undefined} />
+      ))}
+    </section>
   );
 }
 
@@ -133,7 +184,7 @@ export function Chat(p: ChatProps) {
   const availability = p.message.v2?.availability ?? p.thread?.availability ?? null;
   const closed = p.message.v2?.shared?.chat_writable === false;
   const away = availability === 'not_listening' || availability === 'gone';
-  const shown = turns.filter((t) => t.kind === 'discussion' || t.kind === 'reply');
+  const shown = turns.filter(isConversationTurn);
   const empty = shown.length === 0 && pending.length === 0;
 
   const submit = () => {
@@ -182,24 +233,10 @@ export function Chat(p: ChatProps) {
             Ask {p.sender} about this message.
           </p>
         )}
-        {shown.map((t) => {
-          const mine = isOwnTurn(t);
-          return (
-            <div
-              key={t.id}
-              ref={t.id === p.replyTarget ? reply : undefined}
-              class={mine ? 'turn turn--me' : 'turn'}
-              data-seq={isIncomingReply(t) && t.seq !== null ? t.seq : undefined}
-            >
-              <span class="who">{mine ? 'You' : (t.speaker?.display_name ?? p.sender)}</span>
-              <span class="turn-text">{t.text}</span>
-              {t.files.map((f, i) => (
-                <FileRow key={`${i}\u0000${f.name}`} file={f} download={p.attachments} fileHref={p.fileHref} />
-              ))}
-              {mine && <TurnCaption caption={captionOf(t, turns, availability)} />}
-            </div>
-          );
-        })}
+        {shown.map((turn) => (
+          <ConversationTurn key={turn.id} turn={turn} turns={turns} sender={p.sender} availability={availability}
+            attachments={p.attachments} fileHref={p.fileHref} turnRef={turn.id === p.replyTarget ? reply : undefined} />
+        ))}
         {pending.map((s) => (
           <div key={s.op_id} class="turn turn--me">
             <span class="who">You</span>

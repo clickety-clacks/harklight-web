@@ -220,6 +220,14 @@ export const TYPE_ICON: Record<MessageType, string> = {
 };
 
 /** The sender's display name, else the short form of its id. */
+export function isProcessNotice(m: Pick<HeldMessage, 'payload'>): boolean {
+  return m.payload.sender_kind === 'process';
+}
+
+export function canReplyToChat(m: HeldMessage | undefined): boolean {
+  return !!m?.chat && !isProcessNotice(m) && m.v2?.shared?.chat_writable !== false;
+}
+
 export function senderLabel(m: { sender_id: string; payload: JsonObject }): string {
   const name = str(m.payload.display_name);
   if (name) return name;

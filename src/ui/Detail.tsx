@@ -1,4 +1,5 @@
 import type { Ui1Limits } from '../ui1/validate';
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import {
   answerForm,
@@ -29,6 +30,7 @@ export interface DetailProps {
   unread: boolean;
   /** Show the chat button in the bar (chat is not already on screen). */
   chatButton: boolean;
+  savedHistory?: ComponentChildren;
   phone: boolean;
   attachments: boolean;
   /** Draw custom answer forms (attention-client.ui/1). */
@@ -395,6 +397,7 @@ export function Detail(p: DetailProps) {
               />
             </div>
           )}
+          {p.savedHistory}
         </div>
       </div>
       {p.phone && p.chatButton && (

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { body, friendlyTime, initials, messageType, senderLabel, title, TYPE_ICON } from '../state/message';
+import { body, friendlyTime, initials, isProcessNotice, messageType, senderLabel, title, TYPE_ICON } from '../state/message';
 import type { HeldMessage } from '../state/types';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
@@ -28,7 +28,7 @@ export function MessageHeading({ message, timestamp }: {
       {heading}
       <div class="msg-head">
         <span class="initials" aria-hidden="true">{initials(sender)}</span>
-        <span>{sender}{timestamp !== null && ` · ${friendlyLong(timestamp)}`}</span>
+        <span>{sender}{isProcessNotice(message) && ' · Automated notice'}{timestamp !== null && ` · ${friendlyLong(timestamp)}`}</span>
         <CopyMessageId id={message.message_id} />
       </div>
     </>

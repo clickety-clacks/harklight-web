@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ClientSession } from '../client';
 import { fyiTab, type ListOrder, type Tab } from '../state/inbox';
-import { body, fyiSeen, friendlyTime, initials, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
+import { body, fyiSeen, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
 import type { State } from '../state/store';
 import { compareCodePoints } from '../v2/model';
 import { Icon } from './Icon';
@@ -166,7 +166,7 @@ export function FyiList(p: {
                   }}>
                   <span class="row-head">
                     <span class="initials" aria-hidden="true">{initials(senderLabel(message))}</span>
-                    <span class="sender">{senderLabel(message)}</span>
+                    <span class="sender">{senderLabel(message)}{isProcessNotice(message) && ' · Automated notice'}</span>
                     <time class="time">{friendlyTime(postedAt(message))}</time>
                   </span>
                   <span class="row-title">

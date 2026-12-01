@@ -1,4 +1,4 @@
-import { answerForm, fyiSeen, isProgress, seenKeepsOpen, seenValue } from '../state/message';
+import { answerForm, canReplyToChat, fyiSeen, isProgress, seenKeepsOpen, seenValue } from '../state/message';
 // The tab's session with Harklight Server over client API v2, behind the
 // store and the actions the UI calls:
 //
@@ -894,8 +894,11 @@ export class V2Session {
   }
 
   /** Send a frozen write, resending after 503 as Retry-After says. */
-  private async write(w: FrozenWrite, file?: { bytes: Blob; name: string }): Promise<Response2> {
+  private async write(w: FrozenWrite, file?: { bytes: Blob; name: string }, chatKey?: string): Promise<Response2> {
     for (let busy = 0; ; busy++) {
+      if (chatKey && !canReplyToChat(this.store.state.messages.get(chatKey))) {
+        throw new ApiError(400, 'unsupported', null, false, null, null);
+      }
       try {
         const generation = this.sharedMessages ? this.scopeGeneration : null;
         const response = await call(this.api, w.path, {
@@ -1096,8 +1099,9 @@ export class V2Session {
 
   /** Send a chat reply. Files go up first with POST /v2/files, then the reply names them. */
   async chat(m: HeldMessage, text: string, files: ChatSend['files']): Promise<void> {
-    if (!m.v2 || m.v2.shared?.chat_writable === false) return;
+    if (!m.v2) return;
     const key = keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id });
+    if (!canReplyToChat(this.store.state.messages.get(key))) return;
     const send: ChatSend = { op_id: newKey(), key, revision: m.revision, text, files, state: 'sending' };
     this.chatFiles.set(send.op_id, { keys: new Map(files.map((f) => [f.id, newKey()])), ids: new Map() });
     this.store.update((s) => {
@@ -1109,7 +1113,7 @@ export class V2Session {
 
   retryChat(opId: string): void {
     const c = this.store.state.chatSends.find((x) => x.op_id === opId);
-    if (!c) return;
+    if (!c || !canReplyToChat(this.store.state.messages.get(c.key))) return;
     this.updateSend(opId, { state: 'sending', reason: undefined });
     void this.sendReply({ ...c, state: 'sending' });
   }
@@ -1169,7 +1173,7 @@ export class V2Session {
           let k = files.keys.get(f.id);
           if (!k) files.keys.set(f.id, (k = newKey()));
           const up: FrozenWrite = { type: 'v2', op: 'file', method: 'POST', path: '/files', body: null, key: k };
-          const r = await this.write(up, { bytes: f.file, name: f.name });
+          const r = await this.write(up, { bytes: f.file, name: f.name }, send.key);
           const created = readFileCreated(r.body);
           if (!created) throw new ApiError(r.status, 'unknown', r.requestId, false, null, null);
           if (!this.chatFiles.has(send.op_id)) {
@@ -1181,7 +1185,7 @@ export class V2Session {
         const body: Record<string, unknown> = { text: send.text };
         if (send.files.length > 0) body.file_ids = send.files.map((f) => files.ids.get(f.id)!);
         const w: FrozenWrite = { type: 'v2', op: 'reply', method: 'POST', path: `/items/${seg(itemId)}/replies`, body, key: send.op_id };
-        const r = await this.write(w);
+        const r = await this.write(w, undefined, send.key);
         this.chatFiles.delete(send.op_id);
         this.store.update((s) => {
           s.chatSends = s.chatSends.filter((c) => c.op_id !== send.op_id);

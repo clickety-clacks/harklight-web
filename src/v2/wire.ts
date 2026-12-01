@@ -388,7 +388,8 @@ export function readItem(v: unknown): Item | null {
     seen: o.seen === true,
     ...(o.as === 'message' || o.as === 'knock' ? { as: o.as } : {}),
     chat: {
-      available: chat.available === true,
+      // A malformed shared projection cannot grant ordinary Chat access.
+      available: chat.available === true && (o.shared === undefined || shared !== undefined),
       started: chat.started === true,
       read_position: optId(chat.read_position),
       last_origin_reply: optId(chat.last_origin_reply),

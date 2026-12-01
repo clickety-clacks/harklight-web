@@ -701,16 +701,35 @@ describe('client API v2 session', () => {
     h.s.stop();
   });
 
-  it('a reply on an item with no conversation is refused as unsupported, shown, and never retried', async () => {
+  it('does not attempt a reply on an item with no conversation', async () => {
     const h = session();
     h.s.start();
     await until(() => h.store.state.connection === 'connected');
     const card = [...h.store.state.messages.values()].find((m) => m.payload.title === 'The hosting card expires next month')!;
     expect(card.chat).toBe(false);
     await h.s.chat(card, 'Hello?', []);
-    expect(h.store.state.chatSends[0]).toMatchObject({ state: 'closed', reason: 'unsupported' });
-    await new Promise((r) => setTimeout(r, 100));
-    expect(h.requests.filter((r) => r.url.endsWith('/replies'))).toHaveLength(1);
+    expect(h.store.state.chatSends).toEqual([]);
+    expect(h.requests.filter((r) => r.url.endsWith('/replies'))).toHaveLength(0);
+    h.s.stop();
+  });
+
+  it('does not attempt Chat or upload for a process even if an item advertises a conversation', async () => {
+    const h = session();
+    h.s.start();
+    await until(() => h.store.state.connection === 'connected');
+    await post('send', {
+      message: {
+        sender_id: 'sender:monitor', message_id: 'notice', title: 'Health notice',
+        display_name: 'Service monitor', sender_kind: 'process',
+      },
+    });
+    const key = keyFor('sender:monitor', 'notice');
+    await until(() => h.store.state.messages.has(key));
+    const card = h.store.state.messages.get(key)!;
+    expect(card.chat).toBe(true);
+    await h.s.chat(card, 'Hello?', [{ id: 'file', name: 'proof.txt', size: 1, file: new Blob(['a']) }]);
+    expect(h.store.state.chatSends).toEqual([]);
+    expect(h.requests.filter((r) => r.url.endsWith('/replies') || r.url.endsWith('/files'))).toHaveLength(0);
     h.s.stop();
   });
 

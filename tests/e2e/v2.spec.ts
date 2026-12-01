@@ -71,6 +71,54 @@ test('a message with only choices also takes a written answer', async ({ page })
   expect(frames.at(-1).body).toEqual({ request_revision: 1, comment: 'Cut question 9' });
 });
 
+test('an automated notice keeps its answer and saved history without opening Chat', async ({ page }) => {
+  const sender_id = 'sender:monitor';
+  const message_id = 'notice';
+  const title = 'Service health notice';
+  await control(page, 'send', {
+    chat: false,
+    message: {
+      sender_id, message_id, title, display_name: 'Service monitor', sender_kind: 'process',
+      message_type: 'request',
+      answer_ui: { schema: 'attention-client.actions/1', actions: [{ id: 'ok', label: 'Acknowledge', kind: 'value', value: 'ok' }] },
+    },
+  });
+  await control(page, 'reply', { sender_id, message_id, text: 'Previously saved entry' });
+  await openInbox(page);
+  await expect(row(page, title)).toContainText('Service monitor · Automated notice');
+  await page.getByTestId('reply-row').filter({ hasText: title }).click();
+  const history = page.getByRole('region', { name: 'Conversation history' });
+  await expect(history.getByText('Previously saved entry')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Chat', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Chat/ })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => {
+    const state = window.history.state;
+    window.history.pushState({ ...state, chat: true }, '', location.href);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+  });
+  await expect(history.getByText('Previously saved entry')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /^Chat/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Chat/ })).toHaveCount(0);
+  await page.getByRole('radio', { name: 'Acknowledge' }).click();
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.getByTestId('answered')).toContainText('Acknowledge');
+  expect((await control(page, 'state')).lastDiscussion).toBeNull();
+});
+
+test('a legacy sender with a process-like display name still has normal Chat', async ({ page }) => {
+  const title = 'Legacy route-enabled message';
+  await control(page, 'send', {
+    message: { sender_id: 'agent:example', message_id: 'legacy', title, display_name: 'Service monitor' },
+  });
+  await openInbox(page);
+  await expect(row(page, title)).not.toContainText('Automated notice');
+  await openRow(page, title);
+  await page.getByRole('textbox', { name: 'Write a message' }).fill('Reply on the existing route');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByText('Reply on the existing route')).toBeVisible();
+});
+
 test('a dropped feed resumes with Last-Event-ID and shows what changed meanwhile', async ({ page }) => {
   await openInbox(page);
   await control(page, 'send', { message: { sender_id: 'agent:news', message_id: 'n1', title: 'Before the drop' } });
