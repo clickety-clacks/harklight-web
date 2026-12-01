@@ -99,3 +99,32 @@ it('leaves fallback titles plain and strips body labels before counting preview 
   expect(root.querySelector('.fyi-preview')?.textContent).toBe('FirstSecondThirdFourth');
   expect(root.querySelectorAll('.fyi-preview br')).toHaveLength(3);
 });
+
+it('renders an unfinished escaped link quickly and literally', () => {
+  const input = '[label](' + String.fromCharCode(92).repeat(40) + 'x';
+  const start = performance.now();
+  render(<DigestMarkdown text={input} />, root);
+  expect(performance.now() - start).toBeLessThan(50);
+  expect(root.textContent).toBe(input);
+  expect(root.querySelector('a')).toBeNull();
+});
+
+it('rejects a long non-label prefix without backtracking', () => {
+  const input = 'Summary' + ' '.repeat(50000) + 'of project';
+  const start = performance.now();
+  expect(withoutDigestLabel(input)).toBe(input);
+  expect(performance.now() - start).toBeLessThan(50);
+});
+
+it.each([
+  ['[label](unfinished', '[label](unfinished'],
+  ['[label', '[label'],
+  ['[label] is text', '[label] is text'],
+  ['[label](url\\)still-open', '[label](url\\)still-open'],
+  ['[label](https://example.com/path(a)) after', 'label after'],
+  ['[**label**](url\\)escaped) after', 'label after'],
+])('handles complete and malformed links without dropping text: %s', (text, expected) => {
+  render(<DigestMarkdown text={text} />, root);
+  expect(root.textContent).toBe(expected);
+  expect(root.querySelector('a')).toBeNull();
+});

@@ -2,26 +2,63 @@ import type { ComponentChildren } from 'preact';
 
 /** Match the model-added label accepted by the native digest, keeping real highlights. */
 export function withoutDigestLabel(text: string): string {
-  const rest = text.replace(/^\s*(?:#+\s*)?[*_]*\s*(?:fyi\s*digest|digest|highlights?|summary)\s*[*_]*\s*(?::[*_]*|(?=\n))\s*/i, '');
-  return rest || text;
+  let i = 0;
+  const whitespace = () => { while (i < text.length && /\s/.test(text[i])) i++; };
+  const horizontal = () => { while (i < text.length && /[^\S\r\n]/.test(text[i])) i++; };
+  const markers = () => { while (text[i] === '*' || text[i] === '_') i++; };
+  whitespace();
+  while (text[i] === '#') i++;
+  whitespace(); markers(); whitespace();
+  const word = (value: string) => text.slice(i, i + value.length).toLowerCase() === value;
+  if (word('fyi')) { i += 3; whitespace(); if (!word('digest')) return text; i += 6; }
+  else if (word('digest')) i += 6;
+  else if (word('summary')) i += 7;
+  else if (word('highlight')) { i += 9; if (text[i]?.toLowerCase() === 's') i++; }
+  else return text;
+  horizontal(); markers(); horizontal();
+  if (text[i] === ':') { i++; markers(); }
+  else if (text[i] !== '\n' && text[i] !== '\r') return text;
+  whitespace();
+  return text.slice(i) || text;
 }
 
 /** A small inline Markdown subset. All unmatched content stays a text node. */
 function inline(text: string): ComponentChildren[] {
   const nodes: ComponentChildren[] = [];
-  const token = /\\([\\`*_\[\]()])|(`+)([^`]*?)\2|\[([^\]\n]+)\]\((?:\\.|[^)\n])*\)|(\*\*|__)(?=\S)([\s\S]*?\S)\5|(\*|_)(?=\S)([^\n]*?\S)\7/g;
-  let at = 0;
-  for (const m of text.matchAll(token)) {
-    nodes.push(text.slice(at, m.index));
+  const token = /\\([\\`*_\[\]()])|(`+)([^`]*?)\2|(\*\*|__)(?=\S)([\s\S]*?\S)\4|(\*|_)(?=\S)([^\n]*?\S)\6/y;
+  let plain = 0;
+  for (let i = 0; i < text.length;) {
+    if (text[i] === '[') {
+      const labelEnd = text.indexOf(']', i + 1);
+      if (labelEnd < 0) break;
+      if (text[labelEnd + 1] === '(') {
+        let end = labelEnd + 2;
+        let depth = 1;
+        // Each destination character is consumed once, including escaped ones.
+        while (end < text.length && depth) {
+          if (text[end] === '\\') { end += Math.min(2, text.length - end); continue; }
+          if (text[end] === '(') depth++;
+          else if (text[end] === ')') depth--;
+          end++;
+        }
+        // An unfinished link remains literal, including its destination.
+        if (depth) break;
+        nodes.push(text.slice(plain, i), ...inline(text.slice(i + 1, labelEnd)));
+        plain = i = end;
+        continue;
+      }
+    }
+    token.lastIndex = i;
+    const m = token.exec(text);
+    if (!m) { i++; continue; }
+    nodes.push(text.slice(plain, i));
     if (m[1]) nodes.push(m[1]);
     else if (m[2]) nodes.push(<code>{m[3]}</code>);
-    // Links are deliberately just their labels: the card is the only button.
-    else if (m[4]) nodes.push(...inline(m[4]));
-    else if (m[5]) nodes.push(<strong>{inline(m[6])}</strong>);
-    else nodes.push(<em>{inline(m[8])}</em>);
-    at = m.index + m[0].length;
+    else if (m[4]) nodes.push(<strong>{inline(m[5])}</strong>);
+    else nodes.push(<em>{inline(m[7])}</em>);
+    plain = i = token.lastIndex;
   }
-  nodes.push(text.slice(at));
+  nodes.push(text.slice(plain));
   return nodes;
 }
 
@@ -29,7 +66,8 @@ const listLine = (line: string) => /^\s*(?:([-+*])|([0-9]+)[.)])\s+(.+)$/.exec(l
 
 /** Phrasing elements keep the button valid while exposing paragraphs and lists. */
 export function DigestMarkdown({ text }: { text: string }) {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  // A four-line card needs only a bounded preview, before any Markdown work.
+  const lines = text.slice(0, 8192).replace(/\r\n?/g, '\n').split('\n');
   const blocks: ComponentChildren[] = [];
   for (let i = 0; i < lines.length;) {
     if (!lines[i].trim()) { i++; continue; }
