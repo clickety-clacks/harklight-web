@@ -86,9 +86,11 @@ test('an automated notice keeps its answer and saved history without opening Cha
   await control(page, 'reply', { sender_id, message_id, text: 'Previously saved entry' });
   await openInbox(page);
   await expect(row(page, title)).toContainText('Service monitor · Automated notice');
-  await page.getByTestId('reply-row').filter({ hasText: title }).click();
+  const replyRow = page.getByTestId('reply-row').filter({ hasText: title });
+  await replyRow.click();
   const history = page.getByRole('region', { name: 'Conversation history' });
   await expect(history.getByText('Previously saved entry')).toBeVisible();
+  await expect(replyRow).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Chat', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Chat/ })).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });

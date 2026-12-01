@@ -354,6 +354,9 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const onEdit = () => selected && session.editFailedAnswer(selected);
 
   const imageUrl = useCallback((f: WireFile) => imageUrlFor(f, (id) => session.pictureBytes(id), s.pictureRetry), [session, s.pictureRetry]);
+  const onReplyVisible = (seq: number) => {
+    if (selected) session.markRead(selected, seq);
+  };
 
   // A paused account keeps whatever the tab already holds readable; only when
   // nothing was ever loaded is there nothing to show but the notice.
@@ -439,7 +442,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       unread={unread(selected!)}
       chatButton={!oneWay && (!panel || !chatVisible)}
       savedHistory={oneWay && <SavedConversation thread={thread} sender={sender} replyTarget={replyTarget}
-        attachments={config.flags.attachments} fileHref={fileHref} />}
+        attachments={config.flags.attachments} fileHref={fileHref} onReplyVisible={onReplyVisible} />}
       phone={phone}
       attachments={config.flags.attachments}
       answerForms={config.flags.answerForms}
@@ -493,7 +496,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       onRetry={(op) => session.retryChat(op)}
       onDiscard={(op) => session.discardChat(op)}
       onRemovePendingFile={session.removeChatFile ? (op, file) => session.removeChatFile?.(op, file) : undefined}
-      onReplyVisible={(seq) => session.markRead(selected!, seq)}
+      onReplyVisible={onReplyVisible}
       fileHref={fileHref}
     />
   );

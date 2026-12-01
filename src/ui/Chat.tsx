@@ -91,7 +91,40 @@ function ConversationTurn(p: {
   );
 }
 
-export function SavedConversation(p: Pick<ChatProps, 'thread' | 'replyTarget' | 'sender' | 'attachments' | 'fileHref'>) {
+/** Reading an agent reply advances the account's read position (D-5). */
+function useReplyReadPosition(
+  content: { current: HTMLElement | null },
+  thread: Thread | undefined,
+  onReplyVisible: ChatProps['onReplyVisible'],
+  scrollRoot?: { current: HTMLElement | null },
+) {
+  const turns = thread?.turns;
+  useEffect(() => {
+    const el = content.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      for (const turn of turns ?? []) {
+        if (isIncomingReply(turn) && turn.seq !== null) onReplyVisible(turn.seq);
+      }
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const seq = Number((entry.target as HTMLElement).dataset.seq);
+          if (Number.isFinite(seq)) onReplyVisible(seq);
+        }
+      },
+      { root: scrollRoot?.current ?? null, threshold: 0.5 },
+    );
+    el.querySelectorAll<HTMLElement>('[data-seq]').forEach((node) => io.observe(node));
+    return () => io.disconnect();
+  }, [content, scrollRoot, turns, onReplyVisible]);
+}
+
+export function SavedConversation(p: Pick<ChatProps, 'thread' | 'replyTarget' | 'sender' | 'attachments' | 'fileHref' | 'onReplyVisible'>) {
+  const content = useRef<HTMLElement>(null);
   const target = useRef<HTMLDivElement>(null);
   const turns = p.thread?.turns ?? [];
   const shown = turns.filter(isConversationTurn);
@@ -99,10 +132,11 @@ export function SavedConversation(p: Pick<ChatProps, 'thread' | 'replyTarget' | 
   useEffect(() => {
     if (targetAvailable) target.current?.scrollIntoView({ block: 'nearest' });
   }, [p.replyTarget, targetAvailable]);
+  useReplyReadPosition(content, p.thread, p.onReplyVisible);
   if (!shown.length) return null;
 
   return (
-    <section aria-label="Conversation history">
+    <section ref={content} aria-label="Conversation history">
       <h3>Conversation history</h3>
       {shown.map((turn) => (
         <ConversationTurn key={turn.id} turn={turn} turns={turns} sender={p.sender}
@@ -160,26 +194,7 @@ export function Chat(p: ChatProps) {
     el.scrollTop = el.scrollHeight;
   }, [turns.length, pending.length, p.replyTarget, targetAvailable]);
 
-  // Reading an agent reply advances the account's read position (D-5).
-  useEffect(() => {
-    const el = list.current;
-    if (!el || typeof IntersectionObserver === 'undefined') {
-      for (const t of turns) if (isIncomingReply(t) && t.seq !== null) p.onReplyVisible(t.seq);
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (!e.isIntersecting) continue;
-          const seq = Number((e.target as HTMLElement).dataset.seq);
-          if (Number.isFinite(seq)) p.onReplyVisible(seq);
-        }
-      },
-      { root: el, threshold: 0.5 },
-    );
-    el.querySelectorAll<HTMLElement>('[data-seq]').forEach((n) => io.observe(n));
-    return () => io.disconnect();
-  }, [turns.length, p.onReplyVisible]);
+  useReplyReadPosition(list, p.thread, p.onReplyVisible, list);
 
   const availability = p.message.v2?.availability ?? p.thread?.availability ?? null;
   const closed = p.message.v2?.shared?.chat_writable === false;
