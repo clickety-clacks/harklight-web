@@ -84,3 +84,18 @@ it('keeps the Replied header and card action', () => {
   root.querySelector('button')!.click();
   expect(opened).toBe(true);
 });
+
+it('leaves fallback titles plain and strips body labels before counting preview lines', () => {
+  const s = initialState(); const model = new Model();
+  const wire = { item_id: 'title-only', sender: 'agent:fixture', request_revision: 1, rev: 1,
+    message: { message_type: 'fyi', title: '**Highlights:** a literal title' }, chat: { available: false }, rank: { key: 'a' } };
+  applyItem(s, model, readItem(wire)!);
+  const card = () => <FyiSummary tab="inbox" items={fyiItems(s, 'inbox')} incomplete={false} open={() => {}} />;
+  render(card(), root);
+  expect(root.querySelector('.fyi-preview')?.textContent).toBe('**Highlights:** a literal title');
+  expect(root.querySelector('strong')).toBeNull();
+  applyItem(s, model, readItem({ ...wire, rev: 2, message: { ...wire.message, body: 'FYI Digest:\nFirst\nSecond\nThird\nFourth' } })!);
+  render(card(), root);
+  expect(root.querySelector('.fyi-preview')?.textContent).toBe('FirstSecondThirdFourth');
+  expect(root.querySelectorAll('.fyi-preview br')).toHaveLength(3);
+});
