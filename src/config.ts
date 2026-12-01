@@ -123,9 +123,11 @@ const AMBIGUOUS_URL = /[\u0000-\u0020\u007f\\]/;
 
 /** True only for a root-relative path that the browser resolves on this origin. */
 export function sameOriginPath(url: unknown): url is string {
-  if (typeof url !== 'string' || !url.startsWith('/') || AMBIGUOUS_URL.test(url)) return false;
+  if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//') || AMBIGUOUS_URL.test(url)) return false;
+  // Resolve against the page that will use it; tests without a page use a stand-in.
+  const origin = typeof location === 'undefined' ? PROBE_ORIGIN : location.origin;
   try {
-    return new URL(url, PROBE_ORIGIN).origin === PROBE_ORIGIN;
+    return new URL(url, origin).origin === origin;
   } catch {
     return false;
   }

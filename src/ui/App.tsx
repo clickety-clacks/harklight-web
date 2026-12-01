@@ -435,6 +435,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     }
     history.replaceState({ selected: null, chat: false, tab: 'inbox' }, '', `${base}/inbox`);
     setPage('inbox');
+    setTab('inbox');
     setShowFyi(false);
     setSelected(null);
     setChatWanted(false);

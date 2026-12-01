@@ -187,6 +187,9 @@ for (const from of ['inbox', 'settings', 'direct'] as const) {
       if (from === 'inbox') {
         await page.getByRole('dialog', { name: 'Connect your first agent' }).getByRole('link', { name: 'Connect an agent' }).click();
       } else {
+        // Leave from Replied, so Back to inbox must also switch the list.
+        await page.getByRole('tab', { name: 'Replied' }).click();
+        await expect(page.getByRole('tab', { name: 'Replied' })).toHaveAttribute('aria-selected', 'true');
         await page.getByRole('button', { name: 'Settings' }).click();
         await page.getByRole('link', { name: 'Connect an agent' }).click();
       }
@@ -194,6 +197,7 @@ for (const from of ['inbox', 'settings', 'direct'] as const) {
     await expect(page.getByText('Create Agent invitation', { exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Back to inbox' }).click();
     await expect(page).toHaveURL(/\/inbox$/);
+    await expect(page.getByRole('tab', { name: 'Inbox' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('row').first()).toBeVisible();
     const loads = setupLoads;
     await page.goBack();
