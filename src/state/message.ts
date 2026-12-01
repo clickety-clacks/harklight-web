@@ -27,7 +27,7 @@ export type AnswerForm =
    * Server replaced it, or this client cannot show it): the person gets the
    * plain Reply and is told so.
    */
-  | { kind: 'choices'; choices: Choice[]; notShown?: boolean }
+  | { kind: 'choices'; choices: Choice[]; notShown?: boolean; choiceNotes?: boolean }
   /** A custom answer form (attention-client.ui/1) that passed the grammar,
    * with a plain written reply beside it where the Server takes one. */
   | { kind: 'ui1'; doc: JsonObject; reply?: Choice };
@@ -68,10 +68,16 @@ function plainReply(notShown: boolean): AnswerForm {
 export function answerForm(
   payload: JsonObject,
   forms?: { enabled: boolean; fileNames: string[]; limits?: Ui1Limits },
+  choiceNotes = false,
 ): AnswerForm {
   const form = baseForm(payload, forms);
   // Client API v2 takes a plain written answer on every answerable message,
   // including one with a custom screen, so it is always offered.
+  if (choiceNotes && form.kind === 'choices' && !form.notShown && !isFyi(payload) && form.choices.some((c) => c.kind === 'value')) {
+    const values = form.choices.filter((c) => c.kind === 'value');
+    const text = form.choices.find((c) => c.kind === 'text') ?? plainReplyChoice(form.choices);
+    return { ...form, choiceNotes: true, choices: [...values, { ...text, label: 'Other', suggested: false }] };
+  }
   if (form.kind === 'ui1') return { ...form, reply: plainReplyChoice([]) };
   if (form.kind === 'choices' && !form.choices.some((c) => c.kind === 'text')) {
     return { ...form, choices: [...form.choices, plainReplyChoice(form.choices)] };

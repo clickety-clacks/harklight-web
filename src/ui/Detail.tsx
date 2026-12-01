@@ -18,7 +18,7 @@ import { MessageContent, MessageHeading } from './MessageContent';
 import { Icon } from './Icon';
 
 export type AnswerChoice =
-  | { kind: 'value'; choice: Choice }
+  | { kind: 'value'; choice: Choice; note?: string }
   | { kind: 'text'; choice: Choice; text: string }
   | { kind: 'no_comment' }
   | { kind: 'ui1'; answer: unknown; summary: string; draft: Draft };
@@ -35,6 +35,7 @@ export interface DetailProps {
   attachments: boolean;
   /** Draw custom answer forms (attention-client.ui/1). */
   answerForms: boolean;
+  choiceNotes?: boolean;
   /** The custom-screen bounds the Server published, when it did. */
   ui1Limits?: Ui1Limits;
   imageUrl: (f: WireFile) => Promise<string | null>;
@@ -56,12 +57,13 @@ export interface DetailProps {
 export function Detail(p: DetailProps) {
   const m = p.message;
   const type = messageType(m.payload);
-  const form = answerForm(m.payload, { enabled: p.answerForms, fileNames: m.firstFiles.map((f) => f.name), limits: p.ui1Limits });
+  const form = answerForm(m.payload, { enabled: p.answerForms, fileNames: m.firstFiles.map((f) => f.name), limits: p.ui1Limits }, p.choiceNotes);
   // A failed or sending written answer reopens as it was sent, so its text
   // and its Retry survive leaving the message and coming back.
   const held = p.local && (p.local.state === 'failed' || p.local.state === 'sending') ? p.local : null;
-  const [picked, setPicked] = useState<string | null>(() => (held && held.text !== undefined ? held.control : null));
+  const [picked, setPicked] = useState<string | null>(() => (held && (held.text !== undefined || held.note !== undefined) ? held.control : null));
   const [text, setText] = useState(() => held?.text ?? '');
+  const [note, setNote] = useState(() => held?.note ?? '');
   const [draft, setDraft] = useState<Draft>(() => (held?.control === 'form' && held.draft ? (held.draft as Draft) : emptyDraft()));
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -108,6 +110,7 @@ export function Detail(p: DetailProps) {
   // answer.
   const replyFrozen = replyFailed && picked === control;
   const formFrozen = formFailed && picked !== 'no_comment';
+  const noteFrozen = failed && local?.note !== undefined && picked === control;
   const barRetry = replyFrozen || formFrozen;
   // A picked choice carries its own spinner and the checkmark is only disabled;
   // a written reply or a form has no control of its own, so the checkmark spins.
@@ -118,7 +121,7 @@ export function Detail(p: DetailProps) {
   const ready =
     picked === 'no_comment' ||
     form.kind === 'ui1' ||
-    (pickedChoice !== null && (pickedChoice.kind === 'value' || text.trim() !== ''));
+    (!noteFrozen && pickedChoice !== null && (pickedChoice.kind === 'value' || text.trim() !== ''));
 
   const commit = () => {
     // A locked failed answer goes out only through Retry, or as a new send after Edit.
@@ -132,7 +135,7 @@ export function Detail(p: DetailProps) {
       }
       setFormError(null);
       p.onAnswer({ kind: 'ui1', answer: c.answer, summary: summarize(form.doc, draft), draft });
-    } else if (pickedChoice?.kind === 'value') p.onAnswer({ kind: 'value', choice: pickedChoice });
+    } else if (pickedChoice?.kind === 'value') p.onAnswer({ kind: 'value', choice: pickedChoice, ...(form.kind === 'choices' && form.choiceNotes ? { note } : {}) });
     else if (pickedChoice) {
       // Read the field itself: a fast send can arrive before the re-render.
       const typed = document.querySelector<HTMLTextAreaElement>('.rc-pane')?.value ?? text;
@@ -244,6 +247,7 @@ export function Detail(p: DetailProps) {
           {answered && (
             <AnsweredCard
               by={m.terminal?.speaker?.display_name}
+              note={m.terminal?.outcome?.note ?? kept?.note}
               text={
                 m.terminal?.state === 'no_comment' || kept?.noComment
                   ? 'No comment'
@@ -255,6 +259,7 @@ export function Detail(p: DetailProps) {
             <AnsweredCard
               key={terminal.answer_id}
               by={terminal.speaker?.display_name}
+              note={terminal.answer?.note}
               text={terminal.answer?.label ?? terminal.answer?.text ?? (terminal.answer?.kind === 'no_comment' ? 'No comment' : 'Answered')}
             />
           ))}
@@ -302,17 +307,25 @@ export function Detail(p: DetailProps) {
                     onEdit={p.onEdit}
                   />
                 ) : (
-                  <ChoiceCard
-                    key={c.id}
-                    choice={c}
-                    on={picked === c.id}
-                    compact={writing}
-                    status={statusOf(c.id)}
-                    dim={sending && control !== c.id}
-                    disabled={!editable}
-                    onPick={() => setPicked(c.id)}
-                    onRetry={p.onRetry}
-                  />
+                  <div key={c.id}>
+                    <ChoiceCard
+                      choice={c}
+                      on={picked === c.id}
+                      compact={writing}
+                      status={statusOf(c.id)}
+                      dim={sending && control !== c.id}
+                      disabled={!editable}
+                      onPick={() => setPicked(c.id)}
+                      onRetry={p.onRetry}
+                    />
+                    {form.choiceNotes && picked === c.id && (
+                      <label class="choice-note">Add a note
+                        <textarea class="rc-pane" aria-label="Add a note" value={note} disabled={!editable}
+                          onInput={(e) => { if (failed) p.onEdit(); setNote(e.currentTarget.value); }} />
+                        {failed && control === c.id && <button type="button" class="tool tool--inline" onClick={p.onEdit}>Edit</button>}
+                      </label>
+                    )}
+                  </div>
                 ),
               )}
               <ChoiceCard
@@ -573,14 +586,14 @@ const REFUSAL_TEXT: Record<string, string> = {
 };
 
 /** A confirmed answer: the check and what was answered, with no heading. */
-function AnsweredCard(p: { text: string; by?: string }) {
+function AnsweredCard(p: { text: string; by?: string; note?: string }) {
   const text = p.by ? `Answered by ${p.by}${p.text === 'Answered' ? '' : ` · ${p.text}`}` : p.text;
   return (
     <div class="answered" data-testid="answered">
       <span class="an-check" role="img" aria-label="Answered">
         <Icon name="check" />
       </span>
-      <div class="an-text">{text}</div>
+      <div class="an-text">{text}{p.note && <div class="an-note">{p.note}</div>}</div>
     </div>
   );
 }

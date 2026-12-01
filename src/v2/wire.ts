@@ -25,6 +25,7 @@ export interface Answer {
   /** kind choice: the matched answer_ui action. */
   id?: string;
   label?: string;
+  note?: string;
 }
 
 /** The priority scale of Rank.level, Chat.reply_priority.level and Entry.priority.level. */
@@ -267,6 +268,7 @@ function readAnswer(v: unknown): Answer | undefined {
     ...('value' in o && o.value !== undefined ? { value: o.value as Json } : {}),
     ...(typeof o.id === 'string' ? { id: o.id } : {}),
     ...(typeof o.label === 'string' ? { label: o.label } : {}),
+    ...(o.kind === 'choice' && typeof o.note === 'string' ? { note: o.note } : {}),
   };
 }
 
@@ -512,6 +514,7 @@ export function readBatchChange(v: unknown): Change | null {
 /** What GET /v2/me says about this person's account and limits. */
 export interface Me {
   sharedMessages: boolean;
+  choiceNotes: boolean;
   personId: string | null;
   paused: boolean;
   /** Per-file upload cap in bytes, or null for none. */
@@ -530,6 +533,7 @@ export function readMe(v: unknown): Me | null {
   for (const [k, n] of Object.entries(ui ?? {})) if (int(n, 0) !== null) caps[k] = n as number;
   return {
     sharedMessages: obj(o.features)?.shared_messages === true,
+    choiceNotes: obj(o.features)?.choice_notes === true,
     personId: id(obj(o.principal)?.person_id),
     paused: obj(o.account)?.state === 'paused',
     uploadCap: int(cap, 0),

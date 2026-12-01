@@ -397,7 +397,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const onAnswer = (a: AnswerChoice) => {
     if (!message) return;
     if (a.kind === 'no_comment') void session.noComment(message);
-    else if (a.kind === 'value') void session.answer(message, a.choice.value as Json, a.choice.label, { control: a.choice.id });
+    else if (a.kind === 'value') void session.answer(message, a.choice.value as Json, a.choice.label, { control: a.choice.id, note: a.note });
     else if (a.kind === 'ui1') void session.answer(message, a.answer as Json, a.summary, { control: 'form', draft: a.draft });
     else void session.answer(message, a.text, a.text, { control: a.choice.id, text: a.text });
   };
@@ -539,6 +539,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       phone={phone}
       attachments={config.flags.attachments}
       answerForms={config.flags.answerForms}
+      choiceNotes={s.choiceNotes}
       ui1Limits={s.fileLimits?.ui1}
       imageUrl={imageUrl}
       canAct={canWrite}

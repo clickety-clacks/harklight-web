@@ -130,7 +130,7 @@ function terminalOf(w, m) {
         kind: o.kind,
         ...(typeof o.text === 'string' ? { text: o.text } : {}),
         ...((o.kind === 'default' || o.kind === 'result') && 'value' in o ? { value: o.value } : {}),
-        ...(o.kind === 'choice' ? { id: o.id, label: o.label } : {}),
+        ...(o.kind === 'choice' ? { id: o.id, label: o.label, ...(typeof o.note === 'string' ? { note: o.note } : {}) } : {}),
       }
     : null;
   return { state, at_ms, ...(answer ? { answer } : {}), by_this_person: state === 'answered' };
@@ -403,7 +403,7 @@ export async function serveV2(req, res, url, w, ctx) {
         answer_ui_limits: PUBLISHED_UI1_LIMITS,
         retention_days: 30,
       },
-      features: { server_matched_push_routing: true, priority_level_editing: true,
+      features: { choice_notes: w.choiceNotes === true, server_matched_push_routing: true, priority_level_editing: true,
         ...(w.sharedMessages !== undefined ? { shared_messages: w.sharedMessages } : {}) },
       ...(w.sharedViewer ? { principal: { kind: 'person', person_id: w.sharedViewer.id } } : {}),
     });
@@ -557,7 +557,7 @@ function answer(req, res, w, raw, body, item, k, ctx, done) {
   // What the request answers (answerFrames[].answer), for tests.
   const actions = Array.isArray(item.payload.answer_ui?.actions) ? item.payload.answer_ui.actions : [];
   const chosen = actions.find((x) => x.id === body.choice);
-  const answer = 'comment' in body ? body.comment : 'result' in body ? body.result : chosen ? (chosen.id === 'seen' && actions.length === 1 ? null : chosen.value) : null;
+  const answer = chosen ? (chosen.id === 'seen' && actions.length === 1 ? null : chosen.value) : 'comment' in body ? body.comment : 'result' in body ? body.result : null;
   // The client resends a 503 by itself, with the same key, twice before it
   // shows the failure (Retry-After 0 here). Those resends are kept apart from
   // the person's own sends, so tests count what the person did.
@@ -566,10 +566,12 @@ function answer(req, res, w, raw, body, item, k, ctx, done) {
   const auto = w.failAnswers && streak % 3 !== 0;
   const record = () => (auto ? (w.answerResends = w.answerResends ?? []) : (w.answerFrames = w.answerFrames ?? [])).push({ op_id: idemKey, answer, body });
   const run = () => {
+    const ui = item.payload.answer_ui;
+    const actions = ui && ui.schema === 'attention-client.actions/1' && Array.isArray(ui.actions) ? ui.actions : [];
     const extra = Object.keys(body).filter((x) => !['request_revision', 'choice', 'comment', 'result'].includes(x));
     // Presence counts: "result": null is a result whose value is null.
     const given = ['choice', 'comment', 'result'].filter((x) => x in body);
-    if (extra.length || !Number.isInteger(body.request_revision) || given.length > 1) return [400, { error: 'invalid_field', retryable: false }];
+    if (extra.length || !Number.isInteger(body.request_revision) || (given.length > 1 && !(w.choiceNotes && given.length === 2 && 'choice' in body && typeof body.comment === 'string' && actions.some((a) => a.id === body.choice && a.kind === 'value' && a.id !== 'seen')))) return [400, { error: 'invalid_field', retryable: false }];
     if (w.refuseAnswers) {
       const token = { closed: 'already_answered', retracted: 'already_retracted', stale_revision: 'stale_request' }[w.refuseAnswers] ?? w.refuseAnswers;
       return [409, { error: token, retryable: false }];
@@ -577,8 +579,6 @@ function answer(req, res, w, raw, body, item, k, ctx, done) {
     if (item.terminal?.terminal_reason === 'retracted') return [409, { error: 'already_retracted', retryable: false }];
     if (item.terminal) return [409, { error: 'already_answered', retryable: false }];
     if (body.request_revision !== item.revision) return [409, { error: 'stale_request', retryable: false }];
-    const ui = item.payload.answer_ui;
-    const actions = ui && ui.schema === 'attention-client.actions/1' && Array.isArray(ui.actions) ? ui.actions : [];
     let value;
     let chosen = null;
     let isResult = false;
@@ -610,7 +610,7 @@ function answer(req, res, w, raw, body, item, k, ctx, done) {
       ? { kind: 'result', value }
       : 'choice' in body
         ? chosen
-          ? { kind: 'choice', id: chosen.id, label: chosen.label }
+          ? { kind: 'choice', id: chosen.id, label: chosen.label, ...(body.comment?.trim() ? { note: body.comment.trim() } : {}) }
           : { kind: 'seen' }
         : text !== undefined
           ? { kind: 'reply', text }

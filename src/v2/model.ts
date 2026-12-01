@@ -47,6 +47,7 @@ function terminalOf(t: Terminal | null | undefined, rev: number): HeldTerminal |
         kind: t.answer.kind,
         text: t.answer.text,
         value: t.answer.value,
+        ...(t.answer.kind === 'choice' && t.answer.note !== undefined ? { note: t.answer.note } : {}),
         ...(t.answer.kind === 'choice' && t.answer.id !== undefined ? { choice: { id: t.answer.id, label: t.answer.label ?? t.answer.id } } : {}),
       }
     : null;

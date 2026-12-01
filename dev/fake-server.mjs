@@ -314,6 +314,9 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
         world = createWorld(body.now ?? Date.now(), forms);
         world.uploadCap = UPLOAD_CAP;
         return json(res, 200, { ok: true });
+      case 'choice-notes':
+        world.choiceNotes = body.on === true;
+        return json(res, 200, { ok: true });
       case 'standard-order':
         world.standardOrder = true;
         return json(res, 200, { ok: true });
@@ -356,6 +359,11 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
         return json(res, 200, { heldAnswers: world.held?.length ?? 0, lastAnswer: world.lastAnswer ?? null, lastDiscussion: world.lastDiscussion ?? null, opens: world.opens ?? 0, answerFrames: world.answerFrames ?? [], feeds: v2Feeds(world), feedOpens: world.feedOpens ?? [], v2Uploads: world.v2Uploads ?? [], replays: world.replays ?? 0, v2Rev: world.v2?.rev ?? 0, focusReports: world.focusReports ?? [] });
       case 'send': {
         const m = addMessage(world, { created_at: Date.now(), ...body.message }, { chat: body.chat });
+        if (body.shared) {
+          m.shared = body.shared;
+          m.answerSpeaker = world.sharedViewer;
+          syncV2(world);
+        }
         return json(res, 200, { ok: true, seq: m.acceptedSeq });
       }
       case 'reply': {
