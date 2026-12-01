@@ -298,8 +298,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       if (chatVisible || oneWay) session.readConversation(message);
       return;
     }
-    // In the FYI list, Seen is explicit even when opening the full message.
-    if (showFyi || (groupFyi && selected && fyiTab(s, selected) !== null)) session.readConversation(message);
+    // Opening an automated notice or an item in the FYI list only loads its history.
+    if (oneWay || showFyi || (groupFyi && selected && fyiTab(s, selected) !== null)) session.readConversation(message);
     else session.messageOpened(message);
   }, [message?.sender_id, message?.message_id, message?.revision, page, s.connection, viaReply, viaReply && chatVisible, oneWay, showFyi, groupFyi]);
 

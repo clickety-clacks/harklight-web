@@ -121,6 +121,29 @@ test('a legacy sender with a process-like display name still has normal Chat', a
   await expect(page.getByText('Reply on the existing route')).toBeVisible();
 });
 
+test('opening an automated request from its Inbox row does not mark it Seen', async ({ page }) => {
+  const title = 'Automated request';
+  await control(page, 'send', {
+    chat: false,
+    message: {
+      sender_id: 'sender:monitor', message_id: 'request', title, display_name: 'Service monitor',
+      sender_kind: 'process', message_type: 'request',
+    },
+  });
+  await openInbox(page);
+  const seenWrites: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/seen')) {
+      seenWrites.push(request.url());
+    }
+  });
+  const entries = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/entries'));
+  await openRow(page, title);
+  await entries;
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  expect(seenWrites).toEqual([]);
+});
+
 test('a dropped feed resumes with Last-Event-ID and shows what changed meanwhile', async ({ page }) => {
   await openInbox(page);
   await control(page, 'send', { message: { sender_id: 'agent:news', message_id: 'n1', title: 'Before the drop' } });
