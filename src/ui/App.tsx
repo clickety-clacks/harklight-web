@@ -3,7 +3,8 @@ import heronNavy from '../brand/heron-navy.svg?no-inline';
 import heronMist from '../brand/heron-mist.svg?no-inline';
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { Config } from '../config';
+import { integratedAgentSetup, type Config } from '../config';
+import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession } from '../client';
 import { fyiTab, onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
 import { answerForm, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
@@ -59,7 +60,7 @@ function useLayout(): Layout {
   return layout;
 }
 
-type Page = 'inbox' | 'settings';
+type Page = 'inbox' | 'settings' | 'connect-agent';
 
 interface HistoryPane {
   selected?: string | null;
@@ -74,6 +75,7 @@ interface HistoryPane {
 }
 
 function pageFromPath(path: string): Page {
+  if (path === '/connect-agent') return 'connect-agent';
   return /\/settings\/?$/.test(path) ? 'settings' : 'inbox';
 }
 
@@ -174,7 +176,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     return () => window.removeEventListener('popstate', on);
   }, []);
 
-  const base = useMemo(() => location.pathname.replace(/\/(inbox|settings)\/?$/, ''), []);
+  const base = useMemo(() => location.pathname.replace(/\/(inbox|settings|connect-agent)\/?$/, ''), []);
   const go = (p: Page, sel: string | null, chat: boolean, fromReply = false, fyi = false, replyTarget?: string) => {
     const previous = history.state as HistoryPane | null;
     const fyiBack = p === 'inbox' && fyi && sel
@@ -297,7 +299,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const chatVisible = !!message && chatWanted && !dropOnNarrow;
   const focusItem = message?.v2?.item_id;
   useEffect(() => {
-    if (!config.flags.webClient || !s.loaded) return;
+    if (!config.flags.webClient || !s.loaded || page === 'connect-agent') return;
     if (page === 'settings') session.reportFocus?.({ screen: 'settings' });
     else if (focusItem) session.reportFocus?.({ screen: chatVisible ? 'chat' : 'message', item_id: focusItem });
     else session.reportFocus?.({ screen: 'inbox' });
@@ -370,6 +372,9 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   // A paused account keeps whatever the tab already holds readable; only when
   // nothing was ever loaded is there nothing to show but the notice.
   if (s.connection === 'inactive' && !s.loaded) return <AccountNotice config={config} />;
+  if (page === 'connect-agent' && integratedAgentSetup(config)) {
+    return <ConnectAgentPage contentPath={config.connectAgentContentPath} sessionEndedPath={config.sessionEndedPath} />;
+  }
   if (page === 'settings') {
     return (
       <Settings

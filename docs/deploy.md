@@ -66,7 +66,8 @@ the control that leads there.
 | `sessionEndedPath` | `/devices` (a Server page that sends a signed-out browser to hosted sign-in) |
 | `accountUrl` | `/account/` |
 | `billingUrl` | `/account/billing`; `null`, empty or an empty `accountUrl` hides the Plan and billing row |
-| `componentsPath` | `/components` |
+| `componentsPath` | `/components`. Set to `/connect-agent` for the integrated setup route. |
+| `connectAgentContentPath` | Empty. Set to the same-origin authenticated setup data endpoint when enabling `/connect-agent`. |
 | `devicesPath` | `/devices` |
 | `accountInfoPath` | `/api/profile` |
 | `webSettingsPath` | `/account/web-settings.json`; `null`, empty or an empty `accountUrl` skips it (a self-hosted Server has no hosted account) |

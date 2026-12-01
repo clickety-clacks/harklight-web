@@ -37,6 +37,8 @@ export interface Config {
   billingUrl: string | null;
   /** The Server's Components page: how to connect an agent (E-1). */
   componentsPath: string;
+  /** Optional same-origin data endpoint for the integrated agent setup page. */
+  connectAgentContentPath: string;
   /** The Server's Devices page (E-1, E-3). */
   devicesPath: string;
   /** JSON read of the signed-in account's display name (E-1, contract Q2):
@@ -58,6 +60,7 @@ export const DEFAULT_CONFIG: Config = {
   accountUrl: '/account/',
   billingUrl: '/account/billing',
   componentsPath: '/components',
+  connectAgentContentPath: '',
   devicesPath: '/devices',
   accountInfoPath: '/api/profile',
   webSettingsPath: '/account/web-settings.json',
@@ -111,4 +114,10 @@ export function applyPreview(config: Config, hash: string, storage: Pick<Storage
   if (hash === '#preview-off') storage.removeItem(PREVIEW_KEY);
   if (storage.getItem(PREVIEW_KEY) !== '1') return config;
   return { ...config, flags: { ...config.flags, webClient: true, answerForms: true, attachments: true, fyiInbox: true } };
+}
+
+export function integratedAgentSetup(config: Config): boolean {
+  const path = config.connectAgentContentPath;
+  return config.componentsPath === '/connect-agent' && path.startsWith('/') &&
+    !path.startsWith('//') && !path.includes('\\');
 }

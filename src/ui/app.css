@@ -1495,3 +1495,16 @@ span.fyi-seen {
   list-style: none;
   font-size: 0.85em;
 }
+
+.agent-setup pre {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.agent-setup li + li {
+  margin-top: 8px;
+}
+.agent-setup [role="status"]:not(:empty) {
+  margin-inline-start: 8px;
+}

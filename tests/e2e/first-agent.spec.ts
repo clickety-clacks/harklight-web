@@ -59,3 +59,51 @@ for (const eligible of [false, undefined]) {
     await expect(page.getByRole('dialog', { name: 'Connect your first agent' })).toHaveCount(0);
   });
 }
+
+for (const viewport of [{ width: 390, height: 850 }, { width: 1280, height: 850 }]) {
+  test(`integrated setup keeps the signed-in shell at ${viewport.width}px`, async ({ page, context }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ colorScheme: viewport.width === 390 ? 'dark' : 'light' });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.request.post('/__fake/reset');
+    await page.route('**/app/config.json', (route) => route.fulfill({ json: {
+      flags: { webClient: true },
+      componentsPath: '/connect-agent',
+      connectAgentContentPath: '/api/connect-agent',
+    } }));
+    let eligible = true;
+    await page.route('**/account/web-settings.json', (route) =>
+      route.fulfill({ json: { first_agent_prompt: eligible } }));
+    const command = 'brew install example/tap/harklight-agent';
+    await page.route('**/api/connect-agent', (route) => {
+      eligible = false;
+      return route.fulfill({ json: {
+        install_command: command,
+        releases_url: 'https://example.com/releases',
+        devices_url: '/devices',
+        invitation_label: 'Create Agent invitation',
+        sender_prefix: 'app:agent/',
+        enrollment_mode: 'agent_only',
+        skills: [{ label: 'Hosted Agent guide', url: '/agent-skills/guide.md', version: '1.0' }],
+        setup_links: [],
+      } });
+    });
+    await page.goto('/inbox');
+    await page.getByRole('dialog').getByRole('link', { name: 'Connect an agent' }).click();
+    await expect(page).toHaveURL(/\/connect-agent$/);
+    await expect(page.getByRole('heading', { name: 'Connect an agent', exact: true })).toBeVisible();
+    await expect(page.getByText('Create Agent invitation', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Open Devices' })).toHaveAttribute('href', '/devices');
+    await page.getByRole('button', { name: 'Copy install command' }).click();
+    await expect(page.getByText('Copied', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+    await page.getByRole('link', { name: 'Back to inbox' }).click();
+    await expect(page.getByTestId('row').first()).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await page.getByRole('link', { name: 'Connect an agent' }).click();
+    await expect(page).toHaveURL(/\/connect-agent$/);
+  });
+}
