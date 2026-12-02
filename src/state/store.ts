@@ -87,6 +87,31 @@ export function initialState(): State {
 
 type Listener = () => void;
 
+/** A transaction-local Map: reads share the source; the first write copies it.
+ * Only the native source or copy escapes into published state. Values remain
+ * immutable: callers replace a changed message/thread/answer, never edit it.
+ */
+function draftMap<K, V>(source: Map<K, V>) {
+  let copy: Map<K, V> | undefined;
+  const writable = () => copy ??= new Map(source);
+  const draft: Map<K, V> = new Proxy(source, {
+    get(_target, property) {
+      if (property === 'set') return (key: K, value: V) => {
+        if (!(copy ?? source).has(key) || (copy ?? source).get(key) !== value) writable().set(key, value);
+        return draft;
+      };
+      if (property === 'delete') return (key: K) => (copy ?? source).has(key) ? writable().delete(key) : false;
+      if (property === 'clear') return () => { if ((copy ?? source).size) writable().clear(); };
+      if (property === 'forEach') return (visit: (value: V, key: K, map: Map<K, V>) => void, context?: unknown) =>
+        (copy ?? source).forEach((value, key) => visit.call(context, value, key, draft));
+      const current = copy ?? source;
+      const value = Reflect.get(current, property, current);
+      return typeof value === 'function' ? value.bind(current) : value;
+    },
+  });
+  return { draft, finish: () => copy ?? source };
+}
+
 export class Store {
   state: State = initialState();
   private listeners = new Set<Listener>();
@@ -99,15 +124,25 @@ export class Store {
 
   /** Replace the state object so readers see a change, and notify once per tick. */
   update(fn: (s: State) => void): void {
+    const messages = draftMap(this.state.messages);
+    const threads = draftMap(this.state.threads);
+    const answers = draftMap(this.state.answers);
+    const dismissals = draftMap(this.state.dismissals);
     const next: State = {
       ...this.state,
-      messages: new Map(this.state.messages),
-      threads: new Map(this.state.threads),
-      answers: new Map(this.state.answers),
-      dismissals: new Map(this.state.dismissals),
+      messages: messages.draft,
+      threads: threads.draft,
+      answers: answers.draft,
+      dismissals: dismissals.draft,
       chatSends: [...this.state.chatSends],
     };
     fn(next);
+    if (next.messages === messages.draft) next.messages = messages.finish();
+    if (next.threads === threads.draft) next.threads = threads.finish();
+    if (next.answers === answers.draft) next.answers = answers.finish();
+    if (next.dismissals === dismissals.draft) next.dismissals = dismissals.finish();
+    if (next.chatSends.length === this.state.chatSends.length &&
+      next.chatSends.every((send, i) => send === this.state.chatSends[i])) next.chatSends = this.state.chatSends;
     this.state = next;
     if (!this.scheduled) {
       this.scheduled = true;

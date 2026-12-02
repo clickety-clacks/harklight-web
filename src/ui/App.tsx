@@ -268,9 +268,9 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
 
   const groupFyi = !!config.flags.fyiInbox;
   current.current = { tab, selected, split: layout !== 'phone', groupFyi };
-  const fyis = useMemo(() => groupFyi ? fyiItems(s, tab) : [], [s, groupFyi, tab]);
+  const fyis = useMemo(() => groupFyi ? fyiItems(s, tab) : [], [s.messages, s.answers, groupFyi, tab]);
   const order = orders[tab];
-  const listEntries = useMemo(() => entriesFor(s, tab, groupFyi, order), [s, tab, groupFyi, order]);
+  const listEntries = useMemo(() => entriesFor(s, tab, groupFyi, order), [s.messages, s.answers, s.view, s.threads, tab, groupFyi, order]);
   const rows = useMemo(() => messageRows(listEntries), [listEntries]);
   useEffect(() => {
     if (groupFyi && s.loaded && page === 'inbox') void session.loadAllPages();
