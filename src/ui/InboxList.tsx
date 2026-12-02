@@ -1,34 +1,18 @@
 import harklightNavy from '../brand/harklight-navy.svg?no-inline';
 import harklightMist from '../brand/harklight-mist.svg?no-inline';
 import { memo } from 'preact/compat';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
 import { body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
+import { useDateKey } from './listHooks';
 
-/** Memoized rows still refresh their friendly date labels at local midnight. */
-function useDateKey() {
-  const [day, setDay] = useState(() => new Date().toDateString());
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = () => {
-      clearTimeout(timer);
-      const now = new Date();
-      setDay(now.toDateString());
-      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-      timer = setTimeout(refresh, midnight.getTime() - now.getTime());
-    };
-    refresh();
-    document.addEventListener('visibilitychange', refresh);
-    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refresh); };
-  }, []);
-  return day;
-}
-
-export function InboxList(props: {
-  state: import('../state/store').State;
+export const InboxList = memo(function InboxList(props: {
+  dismissals: import('../state/store').State['dismissals'];
+  progressDismissal: boolean;
+  canWrite: boolean;
   session: import('../client').ClientSession;
   tab: Tab;
   order: ListOrder;
@@ -91,7 +75,7 @@ export function InboxList(props: {
         unread={props.unread(r.key)} seen={props.seen(r.key)} needsAnswer={props.needsAnswer(r.key)}
         tab={props.tab} submission={props.submission(r.key)} onOpen={openMessage}
       />
-      {isProgress(r.message.payload) && <DismissProgress message={r.message} state={props.state} session={props.session} onFocus={onDismissFocus} />}
+      {isProgress(r.message.payload) && <DismissProgress message={r.message} enabled={props.progressDismissal} canWrite={props.canWrite} submission={props.dismissals.get(r.key)} session={props.session} onFocus={onDismissFocus} />}
     </div>
   );
   const tabs = (
@@ -167,7 +151,7 @@ export function InboxList(props: {
       {props.phone && tabs}
     </aside>
   );
-}
+});
 
 function TabButton(props: { tab: Tab; label: string; icon: string; current: Tab; onTab: (t: Tab) => void }) {
   const on = props.tab === props.current;

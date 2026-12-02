@@ -1,13 +1,15 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { memo } from 'preact/compat';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ClientSession } from '../client';
 import { fyiTab, type ListOrder, type Tab } from '../state/inbox';
 import { body, fyiSeen, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
-import type { State } from '../state/store';
+import type { Dismissal, State } from '../state/store';
 import { compareCodePoints } from '../v2/model';
 import { DigestMarkdown, withoutDigestLabel } from './DigestMarkdown';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
+import { useDateKey, useEvent } from './listHooks';
 
 /** One tab's FYIs: Inbox's are not marked Seen, Replied's are. */
 export function fyiItems(state: State, tab: Tab) {
@@ -24,13 +26,30 @@ export function fyiItems(state: State, tab: Tab) {
   });
 }
 
+/** Per-mounted-list selector. An unrelated message can change the messages
+ * Map without changing any FYI record; keep that output stable for readers.
+ * Compare every output field so added metadata cannot silently become stale.
+ */
+export function createFyiSelector() {
+  let previous: ReturnType<typeof fyiItems> = [];
+  return (state: State, tab: Tab) => {
+    const next = fyiItems(state, tab);
+    if (next.length === previous.length && next.every((item, i) => {
+      const keys = Object.keys(item) as (keyof typeof item)[];
+      return keys.length === Object.keys(previous[i]).length && keys.every(key => item[key] === previous[i][key]);
+    })) return previous;
+    previous = next;
+    return next;
+  };
+}
+
 type Item = ReturnType<typeof fyiItems>[number];
 const byPosted = (a: Item, b: Item) =>
   (postedAt(b.message) ?? -Infinity) - (postedAt(a.message) ?? -Infinity) || compareCodePoints(a.key, b.key);
 const priority = { now: 3, high: 2, normal: 1, low: 0 } as const;
 const level = (item: Item) => priority[item.message.v2?.level ?? 'normal'];
 
-export function FyiSummary({ tab, items, incomplete, open }: { tab: Tab; items: Item[]; incomplete: boolean; open: () => void }) {
+export const FyiSummary = memo(function FyiSummary({ tab, items, incomplete, open }: { tab: Tab; items: Item[]; incomplete: boolean; open: () => void }) {
   const unseen = items.filter((item) => !item.seen).length;
   const latest = [...items].sort(byPosted)[0]?.message;
   const summary = latest ? body(latest).trim() : '';
@@ -54,16 +73,17 @@ export function FyiSummary({ tab, items, incomplete, open }: { tab: Tab; items: 
       </span>
     </button>
   );
-}
+});
 
 export interface FyiListMemory {
   order: ListOrder;
   opener: { tab: Tab; key: string; scrollTop: number } | null;
 }
 
-export function FyiList(p: {
+export const FyiList = memo(function FyiList(p: {
   tab: Tab;
-  state: State;
+  dismissals: State['dismissals'];
+  progressDismissal: boolean;
   items: Item[];
   incomplete: boolean;
   session: ClientSession;
@@ -73,6 +93,7 @@ export function FyiList(p: {
   close: () => void;
   openMessage: (key: string) => void;
 }) {
+  const dateKey = useDateKey();
   const [order, setOrder] = useState(p.memory.order);
   const [loading, setLoading] = useState(false);
   const [marking, setMarking] = useState(false);
@@ -94,11 +115,18 @@ export function FyiList(p: {
     // When Seen removed the row, the heading is the next stable focus target.
     (opener ?? heading.current)?.focus({ preventScroll: true });
   }, [p.active]);
-  const items = [...p.items].sort(order === 'posted' ? byPosted :
-    (a, b) => level(b) - level(a) || (b.message.v2?.score ?? 0) - (a.message.v2?.score ?? 0) || byPosted(a, b));
-  const unseen = p.tab === 'inbox' ? items.filter((item) => !item.seen) : [];
+  const items = useMemo(() => [...p.items].sort(order === 'posted' ? byPosted :
+    (a, b) => level(b) - level(a) || (b.message.v2?.score ?? 0) - (a.message.v2?.score ?? 0) || byPosted(a, b)), [p.items, order]);
+  const unseen = useMemo(() => p.tab === 'inbox' ? items.filter((item) => !item.seen) : [], [items, p.tab]);
   // When a Seen button disappears, move focus to the next Seen button or the heading.
   const focused = useRef<{ key: string; index: number; dismiss?: boolean } | null>(null);
+  const open = useEvent((key: string) => {
+    focused.current = null;
+    p.memory.opener = { tab: p.tab, key, scrollTop: list.current?.scrollTop ?? 0 };
+    p.openMessage(key);
+  });
+  const onSeenFocus = useEvent((key: string) => { focused.current = { key, index: unseen.findIndex(item => item.key === key) }; });
+  const onDismissFocus = useEvent((key: string) => { focused.current = { key, index: items.findIndex(item => item.key === key), dismiss: true }; });
   useLayoutEffect(() => {
     const was = focused.current;
     if (!p.active || !was || (was.dismiss ? items : unseen).some((item) => item.key === was.key)) return;
@@ -149,47 +177,55 @@ export function FyiList(p: {
       </button>}
       {!items.length && !p.incomplete && <p class="fyi-empty">{p.tab === 'inbox' ? 'All FYIs are seen' : 'No seen FYIs yet'}</p>}
       <ul class="fyi-entries">
-        {items.map(({ key, message, seen, sending, failed }) => (
-          <li key={key}>
-            <article class={`fyi-item type-${messageType(message.payload)}`}>
-              <div class="fyi-item-heading">
-                <button type="button" class="fyi-open" aria-label={title(message)} data-fyi-key={key}
-                  onClick={() => {
-                    focused.current = null;
-                    p.memory.opener = { tab: p.tab, key, scrollTop: list.current?.scrollTop ?? 0 };
-                    p.openMessage(key);
-                  }}>
-                  <span class="row-head">
-                    <span class="initials" aria-hidden="true">{initials(senderLabel(message))}</span>
-                    <span class="sender">{senderLabel(message)}{isProcessNotice(message) && ' · Automated notice'}</span>
-                    <time class="time">{friendlyTime(postedAt(message))}</time>
-                  </span>
-                  <span class="row-title">
-                    <span class="row-symbol"><Icon name={TYPE_ICON[messageType(message.payload)]} /></span>
-                    <span class="t">{title(message)}</span>
-                  </span>
-                  {(message.v2?.level === 'now' || message.v2?.level === 'high') && (
-                    <span class="row-meta">{message.v2.level === 'now' ? 'Urgent' : 'High priority'}</span>
-                  )}
-                  {body(message) && <span class="row-body">{body(message)}</span>}
-                </button>
-                <div class="fyi-row-actions">
-                  <DismissProgress message={message} state={p.state} session={p.session}
-                    onFocus={() => (focused.current = { key, index: items.findIndex((item) => item.key === key), dismiss: true })} />
-                  {seen ? <span class="fyi-seen">Seen</span> : (
-                    <button class="btn btn--bordered fyi-seen" type="button" aria-label={`Mark seen: ${title(message)}`} disabled={!p.canWrite || marking || sending}
-                      onFocus={() => (focused.current = { key, index: unseen.findIndex((item) => item.key === key) })} onClick={() => void p.session.markFyiSeen(message)}>
-                      <Icon name="row-check" />
-                      {sending ? 'Marking…' : failed ? 'Retry Seen' : 'Seen'}
-                    </button>
-                  )}
-                </div>
-              </div>
-              {failed && !seen && <p role="status">Could not mark this FYI seen.</p>}
-            </article>
-          </li>
-        ))}
+        {items.map(item => <FyiRow {...item} key={item.key} messageKey={item.key} dateKey={dateKey}
+          canWrite={p.canWrite} marking={marking} session={p.session}
+          progressDismissal={p.progressDismissal} dismissal={p.dismissals.get(item.key)}
+          onOpen={open} onSeenFocus={onSeenFocus} onDismissFocus={onDismissFocus} />)}
       </ul>
     </main>
   );
-}
+});
+
+const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
+  messageKey: string; dateKey: string; canWrite: boolean; marking: boolean; session: ClientSession;
+  progressDismissal: boolean; dismissal: Dismissal | undefined;
+  onOpen: (key: string) => void; onSeenFocus: (key: string) => void; onDismissFocus: (key: string) => void;
+}) {
+  const { messageKey: key, message, seen, sending, failed } = p;
+  return (
+    <li>
+      <article class={`fyi-item type-${messageType(message.payload)}`}>
+        <div class="fyi-item-heading">
+          <button type="button" class="fyi-open" aria-label={title(message)} data-fyi-key={key}
+            onClick={() => p.onOpen(key)}>
+            <span class="row-head">
+              <span class="initials" aria-hidden="true">{initials(senderLabel(message))}</span>
+              <span class="sender">{senderLabel(message)}{isProcessNotice(message) && ' · Automated notice'}</span>
+              <time class="time">{friendlyTime(postedAt(message))}</time>
+            </span>
+            <span class="row-title">
+              <span class="row-symbol"><Icon name={TYPE_ICON[messageType(message.payload)]} /></span>
+              <span class="t">{title(message)}</span>
+            </span>
+            {(message.v2?.level === 'now' || message.v2?.level === 'high') && (
+              <span class="row-meta">{message.v2.level === 'now' ? 'Urgent' : 'High priority'}</span>
+            )}
+            {body(message) && <span class="row-body">{body(message)}</span>}
+          </button>
+          <div class="fyi-row-actions">
+            <DismissProgress message={message} enabled={p.progressDismissal} canWrite={p.canWrite} submission={p.dismissal} session={p.session}
+              onFocus={() => p.onDismissFocus(key)} />
+            {seen ? <span class="fyi-seen">Seen</span> : (
+              <button class="btn btn--bordered fyi-seen" type="button" aria-label={`Mark seen: ${title(message)}`} disabled={!p.canWrite || p.marking || sending}
+                onFocus={() => p.onSeenFocus(key)} onClick={() => void p.session.markFyiSeen(message)}>
+                <Icon name="row-check" />
+                {sending ? 'Marking…' : failed ? 'Retry Seen' : 'Seen'}
+              </button>
+            )}
+          </div>
+        </div>
+        {failed && !seen && <p role="status">Could not mark this FYI seen.</p>}
+      </article>
+    </li>
+  );
+});

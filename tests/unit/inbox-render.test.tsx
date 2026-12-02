@@ -13,6 +13,32 @@ const item = (id: string, rev = 1): Item => ({ item_id: id, rev, sender: 'exampl
   terminal: null, rank: { key: id } });
 
 describe('Inbox rendering', () => {
+  it('updates only the affected Progress dismissal in the ordinary list', async () => {
+    const store = new Store(); const model = new Model();
+    store.update(s => { for (let i = 0; i < 10; i++) applyItem(s, model, {
+      ...item(`progress-${i}`), message: { title: `Progress ${i}`, message_type: 'fyi', progress: null },
+    }); s.view = viewOf(s); });
+    const el = document.createElement('div'); document.body.append(el);
+    const session = { dismissProgress: async () => {} } as any;
+    let canWrite = true; let calls = 0;
+    const internal = options as typeof options & { __r?: (v: any) => void }; const previous = internal.__r;
+    internal.__r = v => { if (v.type?.name === 'DismissProgress') calls++; previous?.(v); };
+    const draw = () => render(<InboxList dismissals={store.state.dismissals} progressDismissal canWrite={canWrite}
+      session={session} tab="inbox" order="priority" onOrder={() => {}} entries={entries(store.state, 'inbox')}
+      selected={null} expanded={new Set()} onToggleThread={() => {}} replyText={() => null} onOpenReply={() => {}}
+      morePages={false} unread={() => false} seen={() => false} needsAnswer={() => false} submission={() => null}
+      loaded onTab={() => {}} onOpen={() => {}} onSettings={() => {}} onNearEnd={() => {}} phone={false} />, el);
+    try {
+      await act(draw); expect(calls).toBe(10); calls = 0;
+      store.update(s => { s.displayName = 'Changed profile'; }); await act(draw); expect(calls).toBe(0);
+      store.update(s => { s.dismissals.set(model.keyFor('progress-3')!, { state: 'sending' }); });
+      await act(draw); expect(calls).toBe(1); calls = 0;
+      expect(el.querySelector<HTMLButtonElement>('[aria-label="Dismiss: Progress 3"]')?.disabled).toBe(true);
+      canWrite = false; await act(draw); expect(calls).toBe(10);
+      expect([...el.querySelectorAll<HTMLButtonElement>('.progress-dismiss button')].every(b => b.disabled)).toBe(true);
+    } finally { internal.__r = previous; render(null, el); el.remove(); }
+  });
+
   it('updates every reply-row field and invokes the latest reply action', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date(2026, 11, 2, 23, 59, 59));
     const store = new Store(); const model = new Model();
@@ -22,7 +48,7 @@ describe('Inbox rendering', () => {
       openAt: 1, postedAt: 0, unseen: 1, priority: null, historical: false, history: false };
     let quote = 'Original quote'; const opened: string[] = [];
     const el = document.createElement('div'); document.body.append(el);
-    const draw = (label: string) => render(<InboxList state={store.state} session={{ canWrite: () => true } as any}
+    const draw = (label: string) => render(<InboxList dismissals={store.state.dismissals} progressDismissal={store.state.progressDismissal} canWrite={true} session={{ canWrite: () => true } as any}
       tab="inbox" order="priority" onOrder={() => {}} entries={[row]} selected={null} expanded={new Set()}
       onToggleThread={() => {}} replyText={() => quote} onOpenReply={r => opened.push(`${label}:${r.openAt}`)}
       morePages={false} unread={() => false} seen={() => false} needsAnswer={() => true} submission={() => null}
@@ -60,7 +86,7 @@ describe('Inbox rendering', () => {
         type: 'reply', key: e.key, message: e.message, conversationSeq: 1, openAt: 1, postedAt: 0,
         unseen: 1, priority: null, historical: false, history: false,
       }));
-      return render(<InboxList state={store.state}
+      return render(<InboxList dismissals={store.state.dismissals} progressDismissal={store.state.progressDismissal} canWrite={true}
       session={{ canWrite: () => true } as any} tab="inbox" order="priority" onOrder={() => {}}
       entries={[...projected, ...replies]} selected={selected} expanded={new Set()} onToggleThread={() => {}}
       replyText={() => null} onOpenReply={() => {}} morePages={false} unread={key => status && key === model.keyFor('item-3')} seen={key => status && key === model.keyFor('item-3')}
