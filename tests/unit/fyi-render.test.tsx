@@ -35,8 +35,9 @@ describe('FYI and Progress render boundaries', () => {
     const update = async (fn: Parameters<Store['update']>[0]) => { counts = {}; await act(() => store.update(fn)); };
     try {
       await act(() => render(<App config={config} store={store} session={session} />, el));
+      await act(() => (el.querySelector('.progress-more') as HTMLButtonElement).click());
       await act(() => (el.querySelector('.fyi-summary') as HTMLButtonElement).click());
-      expect(el.querySelectorAll('.fyi-open').length).toBeGreaterThan(20);
+      expect(el.querySelectorAll('.fyi-open').length).toBe(20);
       await update(s => { s.displayName = 'Updated profile'; });
       for (const name of ['InboxList', 'FyiList', 'FyiSummary', 'FyiRow', 'DismissProgress']) expect(counts[name] ?? 0, name).toBe(0);
 
@@ -44,13 +45,14 @@ describe('FYI and Progress render boundaries', () => {
       for (const name of ['FyiList', 'FyiSummary', 'FyiRow', 'DismissProgress']) expect(counts[name] ?? 0, name).toBe(0);
 
       await update(s => { applyItem(s, model, item('fyi-3', false, 2)); s.view = viewOf(s); });
-      expect(counts.FyiRow).toBe(1); expect(counts.DismissProgress).toBe(1); expect(counts.FyiSummary).toBe(1);
+      expect(counts.FyiRow).toBe(1); expect(counts.DismissProgress ?? 0).toBe(0); expect(counts.FyiSummary).toBe(1);
       expect(el.querySelector('[aria-label="fyi-3-2"]')).not.toBeNull();
 
       await update(s => { s.answers.set(model.keyFor('fyi-3')!, { state: 'sending', label: null, seen: true, noComment: false, control: 'seen' }); });
       expect(counts.FyiRow).toBe(1); expect(el.querySelector('[aria-label="Mark seen: fyi-3-2"]')?.textContent).toContain('Marking');
       await update(s => { s.dismissals.set(model.keyFor('progress-4')!, { state: 'sending' }); });
-      expect(counts.FyiRow).toBe(1); expect(counts.DismissProgress).toBe(1);
+      expect(counts.FyiRow ?? 0).toBe(0); expect(counts.DismissProgress).toBe(1);
+      expect(counts.MessageRow ?? 0).toBe(0);
       expect(el.querySelector<HTMLButtonElement>('[aria-label="Dismiss: progress-4-1"]')?.disabled).toBe(true);
 
       await update(s => { s.connection = 'failed'; });

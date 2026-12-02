@@ -10,7 +10,7 @@ async function setup(page: Page, enabled = true) {
 }
 async function openList(page: Page) {
   await page.goto('/inbox#preview');
-  await page.getByRole('button', { name: /^Open FYIs/ }).click();
+  await expect(page.locator('.progress-row').first()).toBeVisible();
 }
 const dismiss = (page: Page) => page.getByRole('button', { name: `Dismiss: ${title}`, exact: true });
 
@@ -125,6 +125,7 @@ test('completed Progress is dismissible; ordinary messages are not', async ({ pa
   await control(page, 'revise', { title, message: { progress: progress(100) } });
   await control(page, 'expire', { title });
   await page.goto('/inbox#preview');
+  await page.getByRole('tab', { name: 'Replied', exact: true }).click();
   const row = page.getByTestId('row').filter({ hasText: title });
   await expect(row).toBeVisible();
   await expect(page.getByRole('button', { name: 'Dismiss: Quarterly report is ready', exact: true })).toHaveCount(0);
@@ -153,7 +154,7 @@ for (const width of [390, 1280]) {
     await openList(page);
     await dismiss(page).click();
     await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Back to Inbox' }).click();
+    // Progress reply rows stay in the Inbox beside the section.
     const reply = page.getByTestId('reply-row').filter({ hasText: title });
     await expect(reply).toBeVisible();
     await expect(reply).toContainText('An existing reply');
@@ -203,7 +204,7 @@ for (const width of [390, 1280]) {
       await route.fulfill({ response, json });
     });
     await openList(page);
-    const controls = page.locator('.fyi-entries .progress-dismiss button');
+    const controls = page.locator('.progress-section .progress-dismiss button');
     await expect(controls).toHaveCount(2);
     await controls.first().focus();
     await page.keyboard.press('Enter');
@@ -211,7 +212,7 @@ for (const width of [390, 1280]) {
     await expect(controls.first()).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(controls).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'FYIs', exact: true })).toBeFocused();
+    await expect(page.getByRole('tab', { name: 'Inbox', exact: true })).toBeFocused();
     await setup(page); await openList(page);
     await page.getByRole('button', { name: title, exact: true }).click();
     const detailDismiss = page.locator('.detail').getByRole('button', { name: `Dismiss: ${title}`, exact: true });

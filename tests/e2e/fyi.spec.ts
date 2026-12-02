@@ -179,29 +179,29 @@ async function openFyis(page: Page): Promise<void> {
   await page.getByRole('button', { name: /Open FYIs/ }).click();
 }
 
-test('Seen and Mark All Seen leave unfinished Progress open, so the agent can keep updating it', async ({ page }) => {
+test('explicit Progress Seen stays independent of Mark All FYIs', async ({ page }) => {
   await fake(page, 'reset');
   await sendProgress(page, 'p-one', 'Progress one', 30);
   await sendProgress(page, 'p-two', 'Progress two', 60);
   await sendProgress(page, 'p-done', 'Progress done', 100);
   const writes = seenWrites(page);
-  await openFyis(page);
+  await page.goto('/inbox#preview');
   await page.getByRole('button', { name: 'Mark seen: Progress one' }).click();
   await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
-  await expect(page.locator('button.fyi-seen:focus, #fyi-title:focus')).toHaveCount(1);
   expect(writes).toEqual(['p-one seen']);
+  await page.getByRole('button', { name: /Open FYIs/ }).click();
   await page.getByRole('button', { name: 'Mark All Seen' }).click();
   await expect(page.getByRole('button', { name: 'Mark All Seen' })).toBeDisabled();
-  await expect(page.locator('.fyi-unseen')).toHaveText('0 unseen');
+  expect(writes.filter((w) => w.startsWith('p-'))).toEqual(['p-one seen']);
+  await page.getByRole('button', { name: 'Back to Inbox' }).click();
+  await page.getByRole('button', { name: 'Mark seen: Progress two' }).click();
+  await page.getByRole('button', { name: 'Mark seen: Progress done' }).click();
   expect(writes.filter((w) => w.startsWith('p-')).sort()).toEqual(['p-done answer', 'p-one seen', 'p-two seen']);
-  // The agent can still update the unfinished ones, and only those.
   expect((await fake(page, 'revise', { title: 'Progress one', message: { progress: progressAt(40) } })).status()).toBe(200);
   await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
   expect((await fake(page, 'revise', { title: 'Progress one', message: { progress: progressAt(100) } })).status()).toBe(200);
   await expect(article(page, 'Progress one')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back to Inbox' }).click();
   await tabTo(page, 'Replied');
-  await page.getByRole('button', { name: 'Open seen FYIs' }).click();
   await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
   expect((await fake(page, 'revise', { title: 'Progress done', message: { progress: progressAt(100) } })).status()).toBe(409);
 });
@@ -210,7 +210,8 @@ test('Seen on the message itself leaves unfinished Progress open', async ({ page
   await fake(page, 'reset');
   await sendProgress(page, 'p-one', 'Progress one', 30);
   const writes = seenWrites(page);
-  await openFyis(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/inbox#preview');
   await article(page, 'Progress one').getByRole('button', { name: 'Progress one', exact: true }).click();
   expect(writes).toEqual([]);
   await page.locator('button.seen-under').click();
@@ -229,7 +230,6 @@ test('finished Progress that is already marked Seen offers nothing on its own pa
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.reload();
   await page.getByRole('tab', { name: 'Replied', exact: true }).click();
-  await page.getByRole('button', { name: 'Open seen FYIs' }).click();
   await article(page, 'Progress done').getByRole('button', { name: 'Progress done', exact: true }).click();
   await expect(page.getByTestId('seen-done')).toBeVisible();
   await expect(page.locator('button.seen-under')).toHaveCount(0);
@@ -241,7 +241,8 @@ test('a Seen that failed while Progress was unfinished is sent as the answer onc
   await sendProgress(page, 'p-one', 'Progress one', 30);
   const writes = seenWrites(page);
   await page.route(/\/seen$/, (route) => route.fulfill({ status: 400, json: { error: 'invalid_field', retryable: false } }));
-  await openFyis(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/inbox#preview');
   await page.getByRole('button', { name: 'Mark seen: Progress one' }).click();
   await expect(article(page, 'Progress one').getByText('Retry Seen')).toBeVisible();
   await fake(page, 'revise', { title: 'Progress one', message: { progress: progressAt(100), body: 'Finished now' } });
@@ -264,7 +265,8 @@ test('a Seen whose response was lost is resent as it was, never as an answer, af
     await fake(page, 'revise', { title: 'Progress one', message: { progress: progressAt(100), body: 'Finished now' } });
     await route.abort('connectionreset');
   });
-  await openFyis(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/inbox#preview');
   await page.getByRole('button', { name: 'Mark seen: Progress one' }).click();
   await expect.poll(() => keys.length, { timeout: 15000 }).toBe(2);
   await expect(article(page, 'Progress one')).toContainText('Finished now');
@@ -279,9 +281,9 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
   await sendProgress(page, 'p-ans', 'Answered elsewhere', 30);
   await sendProgress(page, 'p-ret', 'Retracted later', 30);
   await sendProgress(page, 'p-plain', 'No Seen action', 30, null);
-  await openFyis(page);
-  await page.getByRole('button', { name: 'Mark All Seen' }).click();
-  await expect(page.locator('.fyi-unseen')).toHaveText('0 unseen');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/inbox#preview');
+  await page.getByRole('button', { name: 'Mark seen: No Seen action' }).click();
   await expect(article(page, 'No Seen action').locator('.fyi-seen')).toHaveText('Seen');
   await fake(page, 'answer-elsewhere', { title: 'Answered elsewhere', text: 'From the phone' });
   await fake(page, 'retract', { title: 'Retracted later' });
@@ -296,7 +298,6 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
   await expect(page.getByTestId('answered')).toContainText('From the phone');
   await expect(page.getByTestId('seen-done')).toHaveCount(0);
   await tabTo(page, 'Inbox');
-  await page.getByRole('button', { name: /Open FYIs/ }).click();
   await expect(article(page, 'Answered elsewhere')).toHaveCount(0);
   await expect(article(page, 'Retracted later')).toHaveCount(0);
   await article(page, 'No Seen action').getByRole('button', { name: 'No Seen action', exact: true }).click();
@@ -307,7 +308,8 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
 test('a substantive edit clears flag-only Progress Seen in the same tab', async ({ page }) => {
   await fake(page, 'reset');
   await sendProgress(page, 'p-plain', 'No Seen action', 30, null);
-  await openFyis(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/inbox#preview');
   const item = article(page, 'No Seen action');
   await item.getByRole('button', { name: 'Mark seen: No Seen action' }).click();
   await expect(item.locator('.fyi-seen')).toHaveText('Seen');

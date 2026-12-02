@@ -3,10 +3,9 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ClientSession } from '../client';
 import { fyiTab, type ListOrder, type Tab } from '../state/inbox';
 import { body, fyiSeen, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
-import type { Dismissal, State } from '../state/store';
+import type { State } from '../state/store';
 import { compareCodePoints } from '../v2/model';
 import { DigestMarkdown, withoutDigestLabel } from './DigestMarkdown';
-import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
 import { useDateKey, useEvent } from './listHooks';
@@ -44,13 +43,14 @@ export function createFyiSelector() {
 }
 
 type Item = ReturnType<typeof fyiItems>[number];
+export function fyiSeenSnapshot(items: Item[]): Item[] { return items.filter(item => !item.seen); }
 const byPosted = (a: Item, b: Item) =>
   (postedAt(b.message) ?? -Infinity) - (postedAt(a.message) ?? -Infinity) || compareCodePoints(a.key, b.key);
 const priority = { now: 3, high: 2, normal: 1, low: 0 } as const;
 const level = (item: Item) => priority[item.message.v2?.level ?? 'normal'];
 
 export const FyiSummary = memo(function FyiSummary({ tab, items, incomplete, open }: { tab: Tab; items: Item[]; incomplete: boolean; open: () => void }) {
-  const unseen = items.filter((item) => !item.seen).length;
+  const unseen = fyiSeenSnapshot(items).length;
   const latest = [...items].sort(byPosted)[0]?.message;
   const summary = latest ? body(latest).trim() : '';
   const hasBlocker = items.some(({ message }) => messageType(message.payload) === 'warn');
@@ -82,8 +82,6 @@ export interface FyiListMemory {
 
 export const FyiList = memo(function FyiList(p: {
   tab: Tab;
-  dismissals: State['dismissals'];
-  progressDismissal: boolean;
   items: Item[];
   incomplete: boolean;
   session: ClientSession;
@@ -117,25 +115,21 @@ export const FyiList = memo(function FyiList(p: {
   }, [p.active]);
   const items = useMemo(() => [...p.items].sort(order === 'posted' ? byPosted :
     (a, b) => level(b) - level(a) || (b.message.v2?.score ?? 0) - (a.message.v2?.score ?? 0) || byPosted(a, b)), [p.items, order]);
-  const unseen = useMemo(() => p.tab === 'inbox' ? items.filter((item) => !item.seen) : [], [items, p.tab]);
+  const unseen = useMemo(() => p.tab === 'inbox' ? fyiSeenSnapshot(items) : [], [items, p.tab]);
   // When a Seen button disappears, move focus to the next Seen button or the heading.
-  const focused = useRef<{ key: string; index: number; dismiss?: boolean } | null>(null);
+  const focused = useRef<{ key: string; index: number } | null>(null);
   const open = useEvent((key: string) => {
     focused.current = null;
     p.memory.opener = { tab: p.tab, key, scrollTop: list.current?.scrollTop ?? 0 };
     p.openMessage(key);
   });
   const onSeenFocus = useEvent((key: string) => { focused.current = { key, index: unseen.findIndex(item => item.key === key) }; });
-  const onDismissFocus = useEvent((key: string) => { focused.current = { key, index: items.findIndex(item => item.key === key), dismiss: true }; });
   useLayoutEffect(() => {
     const was = focused.current;
-    if (!p.active || !was || (was.dismiss ? items : unseen).some((item) => item.key === was.key)) return;
+    if (!p.active || !was || unseen.some((item) => item.key === was.key)) return;
     focused.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
-    const row = list.current?.querySelectorAll<HTMLElement>('.fyi-open')[was.index];
-    const next = was.dismiss
-      ? row?.closest('article')?.querySelector<HTMLElement>('.progress-dismiss button:not(:disabled)') ?? row
-      : list.current?.querySelectorAll<HTMLElement>('button.fyi-seen:not(:disabled)')[was.index];
+    const next = list.current?.querySelectorAll<HTMLElement>('button.fyi-seen:not(:disabled)')[was.index];
     (next ?? heading.current)?.focus();
   });
   const markAll = async () => {
@@ -179,8 +173,7 @@ export const FyiList = memo(function FyiList(p: {
       <ul class="fyi-entries">
         {items.map(item => <FyiRow {...item} key={item.key} messageKey={item.key} dateKey={dateKey}
           canWrite={p.canWrite} marking={marking} session={p.session}
-          progressDismissal={p.progressDismissal} dismissal={p.dismissals.get(item.key)}
-          onOpen={open} onSeenFocus={onSeenFocus} onDismissFocus={onDismissFocus} />)}
+          onOpen={open} onSeenFocus={onSeenFocus} />)}
       </ul>
     </main>
   );
@@ -188,8 +181,7 @@ export const FyiList = memo(function FyiList(p: {
 
 const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
   messageKey: string; dateKey: string; canWrite: boolean; marking: boolean; session: ClientSession;
-  progressDismissal: boolean; dismissal: Dismissal | undefined;
-  onOpen: (key: string) => void; onSeenFocus: (key: string) => void; onDismissFocus: (key: string) => void;
+  onOpen: (key: string) => void; onSeenFocus: (key: string) => void;
 }) {
   const { messageKey: key, message, seen, sending, failed } = p;
   return (
@@ -213,8 +205,6 @@ const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
             {body(message) && <span class="row-body">{body(message)}</span>}
           </button>
           <div class="fyi-row-actions">
-            <DismissProgress message={message} enabled={p.progressDismissal} canWrite={p.canWrite} submission={p.dismissal} session={p.session}
-              onFocus={() => p.onDismissFocus(key)} />
             {seen ? <span class="fyi-seen">Seen</span> : (
               <button class="btn btn--bordered fyi-seen" type="button" aria-label={`Mark seen: ${title(message)}`} disabled={!p.canWrite || p.marking || sending}
                 onFocus={() => p.onSeenFocus(key)} onClick={() => void p.session.markFyiSeen(message)}>
