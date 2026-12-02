@@ -110,7 +110,7 @@ export const InboxList = memo(function InboxList(props: {
           </button>
         </div>
       </div>
-      {!props.phone && tabs}
+      {tabs}
       <div
         class="rows"
         ref={list}
@@ -165,7 +165,6 @@ export const InboxList = memo(function InboxList(props: {
       </div>
       <div role="tabpanel" hidden id={`${id}-panel-${props.tab === 'inbox' ? 'replied' : 'inbox'}`}
         aria-labelledby={`${id}-tab-${props.tab === 'inbox' ? 'replied' : 'inbox'}`} />
-      {props.phone && tabs}
     </aside>
   );
 });
