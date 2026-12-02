@@ -1,7 +1,7 @@
 import harklightNavy from '../brand/harklight-navy.svg?no-inline';
 import harklightMist from '../brand/harklight-mist.svg?no-inline';
 import { memo } from 'preact/compat';
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
 import { body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
 import { DismissProgress } from './DismissProgress';
@@ -39,6 +39,7 @@ export const InboxList = memo(function InboxList(props: {
   onNearEnd: () => void;
   phone: boolean;
 }) {
+  const id = useId();
   const dateKey = useDateKey();
   // Event handlers stay stable for memoized rows, but always use this render's
   // navigation functions (including the current tab and browser history).
@@ -79,9 +80,20 @@ export const InboxList = memo(function InboxList(props: {
     </div>
   );
   const tabs = (
-    <div class={props.phone ? 'tabbar' : 'seg'} role="tablist" aria-label="Messages">
-      <TabButton tab="inbox" label="Inbox" icon="mail" current={props.tab} onTab={props.onTab} />
-      <TabButton tab="replied" label="Replied" icon="mail-open" current={props.tab} onTab={props.onTab} />
+    <div class={props.phone ? 'tabbar' : 'seg'} role="tablist" aria-label="Messages" onKeyDown={(event) => {
+      const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+      const index = buttons.indexOf(event.target as HTMLButtonElement);
+      if (index < 0) return;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+        : event.key === 'ArrowRight' ? (index + 1) % buttons.length
+        : event.key === 'ArrowLeft' ? (index + buttons.length - 1) % buttons.length : null;
+      if (next === null) return;
+      event.preventDefault();
+      buttons[next].focus();
+      buttons[next].click();
+    }}>
+      <TabButton id={id} tab="inbox" label="Inbox" icon="mail" current={props.tab} onTab={props.onTab} />
+      <TabButton id={id} tab="replied" label="Replied" icon="mail-open" current={props.tab} onTab={props.onTab} />
     </div>
   );
   return (
@@ -103,6 +115,9 @@ export const InboxList = memo(function InboxList(props: {
         class="rows"
         ref={list}
         role="tabpanel"
+        id={`${id}-panel-${props.tab}`}
+        aria-labelledby={`${id}-tab-${props.tab}`}
+        tabIndex={0}
         onScroll={(e) => {
           const el = e.currentTarget as HTMLElement;
           if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) props.onNearEnd();
@@ -148,17 +163,22 @@ export const InboxList = memo(function InboxList(props: {
           <p class="rows-empty">{props.tab === 'inbox' ? 'No messages' : 'Nothing replied yet'}</p>
         )}
       </div>
+      <div role="tabpanel" hidden id={`${id}-panel-${props.tab === 'inbox' ? 'replied' : 'inbox'}`}
+        aria-labelledby={`${id}-tab-${props.tab === 'inbox' ? 'replied' : 'inbox'}`} />
       {props.phone && tabs}
     </aside>
   );
 });
 
-function TabButton(props: { tab: Tab; label: string; icon: string; current: Tab; onTab: (t: Tab) => void }) {
+function TabButton(props: { id: string; tab: Tab; label: string; icon: string; current: Tab; onTab: (t: Tab) => void }) {
   const on = props.tab === props.current;
   return (
     <button
       type="button"
       role="tab"
+      id={`${props.id}-tab-${props.tab}`}
+      aria-controls={`${props.id}-panel-${props.tab}`}
+      tabIndex={on ? 0 : -1}
       aria-selected={on}
       class={on ? 'on' : undefined}
       onClick={() => props.onTab(props.tab)}

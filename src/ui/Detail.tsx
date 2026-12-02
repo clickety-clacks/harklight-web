@@ -1,3 +1,4 @@
+import { AnswerRadioGroup } from './AnswerRadioGroup';
 import type { Ui1Limits } from '../ui1/validate';
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
@@ -291,7 +292,7 @@ export function Detail(p: DetailProps) {
             <p class="msg-note">The custom answer screen for this message is not shown here. You can reply in plain text.</p>
           )}
           {open && form.kind === 'choices' && (
-            <div class="choices" role="radiogroup" aria-label="Answer">
+            <AnswerRadioGroup label="Answer">
               {choices.map((c) =>
                 c.kind === 'text' ? (
                   <ReplyCard
@@ -340,7 +341,7 @@ export function Detail(p: DetailProps) {
                 onPick={() => setPicked('no_comment')}
                 onRetry={p.onRetry}
               />
-            </div>
+            </AnswerRadioGroup>
           )}
           {open && form.kind === 'ui1' && (
             <div class="u-form">
@@ -362,7 +363,7 @@ export function Detail(p: DetailProps) {
                   imageUrl: p.imageUrl,
                 }}
               />
-              <div class="choices" role="radiogroup" aria-label={form.reply ? 'Other answers' : 'No comment'}>
+              <AnswerRadioGroup label={form.reply ? 'Other answers' : 'No comment'}>
                 {form.reply && (
                   <ReplyCard
                     choice={form.reply}
@@ -394,7 +395,7 @@ export function Detail(p: DetailProps) {
                     setDraft({ ...draft, selected: {} });
                   }}
                 />
-              </div>
+              </AnswerRadioGroup>
               {formError && (
                 <p class="msg-note msg-note--bad" role="alert">
                   {formError}
