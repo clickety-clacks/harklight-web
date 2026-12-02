@@ -15,10 +15,10 @@ describe('chatTime', () => {
     const fiveDays = at(2026, 10, 27);
     expect(chatTime(fiveDays, now)).toBe(`${new Date(fiveDays).toLocaleDateString(undefined, { weekday: 'long' })}, ${time(fiveDays)}`);
     const older = at(2026, 10, 20);
-    expect(chatTime(older, now)).toBe(`${new Date(older).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time(older)}`);
+    expect(chatTime(older, now)).toBe(`${new Date(older).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}, ${time(older)}`);
   });
 
-  it('adds the year only for another year, and is empty without a time', () => {
+  it('always includes the year on older dates, and is empty without a time', () => {
     const lastYear = at(2025, 11, 30);
     expect(chatTime(lastYear, now)).toContain(new Date(lastYear).toLocaleDateString(undefined, { year: 'numeric' }));
     expect(chatTime(null, now)).toBe('');
