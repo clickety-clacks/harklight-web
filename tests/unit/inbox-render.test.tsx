@@ -13,10 +13,10 @@ const item = (id: string, rev = 1): Item => ({ item_id: id, rev, sender: 'exampl
   terminal: null, rank: { key: id } });
 
 describe('Inbox rendering', () => {
-  it('updates only the affected Progress dismissal in the ordinary list', async () => {
+  it.each(['inbox', 'replied'] as const)('updates only the affected Progress dismissal in %s', async tab => {
     const store = new Store(); const model = new Model();
     store.update(s => { for (let i = 0; i < 10; i++) applyItem(s, model, {
-      ...item(`progress-${i}`), message: { title: `Progress ${i}`, message_type: 'fyi', progress: null },
+      ...item(`progress-${i}`), terminal: tab === 'replied' ? { state: 'expired', at_ms: 1 } : null, message: { title: `Progress ${i}`, message_type: 'fyi', progress: null },
     }); s.view = viewOf(s); });
     const el = document.createElement('div'); document.body.append(el);
     const session = { dismissProgress: async () => {} } as any;
@@ -24,12 +24,14 @@ describe('Inbox rendering', () => {
     const internal = options as typeof options & { __r?: (v: any) => void }; const previous = internal.__r;
     internal.__r = v => { if (v.type?.name === 'DismissProgress') calls++; previous?.(v); };
     const draw = () => render(<InboxList dismissals={store.state.dismissals} progressDismissal canWrite={canWrite}
-      session={session} tab="inbox" order="priority" onOrder={() => {}} entries={entries(store.state, 'inbox')}
+      session={session} tab={tab} order="priority" onOrder={() => {}} entries={entries(store.state, tab)}
       selected={null} expanded={new Set()} onToggleThread={() => {}} replyText={() => null} onOpenReply={() => {}}
       morePages={false} unread={() => false} seen={() => false} needsAnswer={() => false} submission={() => null}
       loaded onTab={() => {}} onOpen={() => {}} onSettings={() => {}} onNearEnd={() => {}} phone={false} />, el);
     try {
-      await act(draw); expect(calls).toBe(10); calls = 0;
+      await act(draw);
+      if (tab === 'inbox') await act(() => (el.querySelector('.progress-more') as HTMLButtonElement).click());
+      expect(calls).toBe(10); calls = 0;
       store.update(s => { s.displayName = 'Changed profile'; }); await act(draw); expect(calls).toBe(0);
       store.update(s => { s.dismissals.set(model.keyFor('progress-3')!, { state: 'sending' }); });
       await act(draw); expect(calls).toBe(1); calls = 0;

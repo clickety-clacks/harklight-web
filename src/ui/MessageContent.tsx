@@ -1,7 +1,8 @@
 import { useDateBoundary } from './useDateBoundary';
 import { useEffect, useState } from 'preact/hooks';
-import { body, chatTime, initials, isProcessNotice, messageType, senderLabel, title, TYPE_ICON } from '../state/message';
+import { body, chatTime, initials, isProcessNotice, isProgress, messageType, senderLabel, title, TYPE_ICON } from '../state/message';
 import type { HeldMessage } from '../state/types';
+import { ProgressPreview } from './ProgressPreview';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 
@@ -61,6 +62,7 @@ export function MessageContent(p: { message: HeldMessage; attachments: boolean; 
   const text = body(p.message);
   return (
     <>
+      {isProgress(p.message.payload) && <ProgressPreview message={p.message} />}
       {text && <p class="msg-body">{text}</p>}
       {p.message.files.length > 0 && (
         <div class="files">

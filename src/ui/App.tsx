@@ -618,7 +618,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const banner = <ConnectionBanner state={s} config={config} onTryAgain={() => session.tryAgain()} />;
 
   const fyiList = groupFyi && showFyi && (
-    <FyiList dismissals={s.dismissals} progressDismissal={s.progressDismissal} tab={tab} items={fyis} incomplete={s.morePages} session={session} canWrite={canWrite}
+    <FyiList tab={tab} items={fyis} incomplete={s.morePages} session={session} canWrite={canWrite}
       memory={fyiMemory.current} active={!message} close={closeFyiList} openMessage={openFyiMessage} />
   );
 
