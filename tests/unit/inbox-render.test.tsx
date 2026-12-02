@@ -1,6 +1,7 @@
-import { options, render } from 'preact';
+import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { describe, expect, it, vi } from 'vitest';
+import { trackRenders } from '../helpers/render-counts';
 import { InboxList } from '../../src/ui/InboxList';
 import { entries, type ReplyRow } from '../../src/state/inbox';
 import { Store } from '../../src/state/store';
@@ -20,23 +21,22 @@ describe('Inbox rendering', () => {
     }); s.view = viewOf(s); });
     const el = document.createElement('div'); document.body.append(el);
     const session = { dismissProgress: async () => {} } as any;
-    let canWrite = true; let calls = 0;
-    const internal = options as typeof options & { __r?: (v: any) => void }; const previous = internal.__r;
-    internal.__r = v => { if (v.type?.name === 'DismissProgress') calls++; previous?.(v); };
+    let canWrite = true;
+    const renders = trackRenders();
     const draw = () => render(<InboxList dismissals={store.state.dismissals} progressDismissal canWrite={canWrite}
       session={session} tab="inbox" order="priority" onOrder={() => {}} entries={entries(store.state, 'inbox')}
       selected={null} expanded={new Set()} onToggleThread={() => {}} replyText={() => null} onOpenReply={() => {}}
       morePages={false} unread={() => false} seen={() => false} needsAnswer={() => false} submission={() => null}
       loaded onTab={() => {}} onOpen={() => {}} onSettings={() => {}} onNearEnd={() => {}} phone={false} />, el);
     try {
-      await act(draw); expect(calls).toBe(10); calls = 0;
-      store.update(s => { s.displayName = 'Changed profile'; }); await act(draw); expect(calls).toBe(0);
+      await act(draw); expect(renders.count('DismissProgress')).toBe(10); renders.reset();
+      store.update(s => { s.displayName = 'Changed profile'; }); await act(draw); expect(renders.count('DismissProgress')).toBe(0);
       store.update(s => { s.dismissals.set(model.keyFor('progress-3')!, { state: 'sending' }); });
-      await act(draw); expect(calls).toBe(1); calls = 0;
+      await act(draw); expect(renders.count('DismissProgress')).toBe(1); renders.reset();
       expect(el.querySelector<HTMLButtonElement>('[aria-label="Dismiss: Progress 3"]')?.disabled).toBe(true);
-      canWrite = false; await act(draw); expect(calls).toBe(10);
+      canWrite = false; await act(draw); expect(renders.count('DismissProgress')).toBe(10);
       expect([...el.querySelectorAll<HTMLButtonElement>('.progress-dismiss button')].every(b => b.disabled)).toBe(true);
-    } finally { internal.__r = previous; render(null, el); el.remove(); }
+    } finally { renders.stop(); render(null, el); el.remove(); }
   });
 
   it('updates every reply-row field and invokes the latest reply action', async () => {
@@ -75,11 +75,9 @@ describe('Inbox rendering', () => {
     const store = new Store(); const model = new Model();
     store.update(s => { for (let i = 0; i < 20; i++) applyItem(s, model, item(`item-${i}`)); s.view = viewOf(s); });
     const el = document.createElement('div'); document.body.append(el);
-    const seen: string[] = []; let calls = 0; let replyCalls = 0;
+    const seen: string[] = [];
     let status = false;
-    const internal = options as typeof options & { __r?: (v: any) => void };
-    const previous = internal.__r;
-    internal.__r = v => { if (v.type?.name === 'MessageRow') calls++; if (v.type?.name === 'ReplyRowView') replyCalls++; previous?.(v); };
+    const renders = trackRenders();
     const draw = (selected: string | null = null, label = 'first') => {
       const projected = entries(store.state, 'inbox');
       const replies: ReplyRow[] = projected.filter(e => e.type === 'message').map(e => ({
@@ -94,16 +92,16 @@ describe('Inbox rendering', () => {
       onSettings={() => {}} onNearEnd={() => {}} phone={false} />, el);
     };
     try {
-      await act(() => draw()); expect(calls).toBe(20); expect(replyCalls).toBe(20); calls = 0; replyCalls = 0;
+      await act(() => draw()); expect(renders.count('MessageRow')).toBe(20); expect(renders.count('ReplyRowView')).toBe(20); renders.reset();
       store.update(s => { applyItem(s, model, item('item-3', 2)); s.view = viewOf(s); });
-      await act(() => draw()); expect(el.textContent).toContain('item-3-2'); expect(calls).toBe(1); expect(replyCalls).toBe(1); calls = 0; replyCalls = 0;
+      await act(() => draw()); expect(el.textContent).toContain('item-3-2'); expect(renders.count('MessageRow')).toBe(1); expect(renders.count('ReplyRowView')).toBe(1); renders.reset();
       const key = model.keyFor('item-3')!;
-      await act(() => draw(key, 'latest')); expect(calls).toBe(1); expect(replyCalls).toBe(0);
+      await act(() => draw(key, 'latest')); expect(renders.count('MessageRow')).toBe(1); expect(renders.count('ReplyRowView')).toBe(0);
       (el.querySelector('[aria-current=true]') as HTMLButtonElement).click(); expect(seen).toEqual([`latest:${key}`]);
-      calls = 0; status = true; await act(() => draw(key)); expect(calls).toBe(1);
+      renders.reset(); status = true; await act(() => draw(key)); expect(renders.count('MessageRow')).toBe(1);
       const selectedRow = el.querySelector('[aria-current=true]')!;
       expect(selectedRow.textContent).toContain('Unread chat reply'); expect(selectedRow.textContent).toContain('Seen');
       expect(selectedRow.querySelector('[aria-label="Couldn\'t send"]')).not.toBeNull();
-    } finally { internal.__r = previous; render(null, el); el.remove(); }
+    } finally { renders.stop(); render(null, el); el.remove(); }
   });
 });

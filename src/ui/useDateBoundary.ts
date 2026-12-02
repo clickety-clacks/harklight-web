@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { refreshDateFormats } from '../state/date-format';
+import { checkDateFormatEnvironment, refreshDateFormats } from '../state/date-format';
 
 // All mounted date panes share one clock and preference invalidation. A pane
 // subscribes independently so sibling panes and saved history also refresh.
@@ -10,13 +10,21 @@ function schedule(): void {
   clearTimeout(timer);
   const now = new Date();
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  timer = setTimeout(refresh, midnight.getTime() - now.getTime());
+  timer = setTimeout(boundary, midnight.getTime() - now.getTime());
 }
-function refresh(): void {
-  refreshDateFormats();
+function boundary(): void {
+  // The system zone or locale can change without a focus/resume event.
+  checkDateFormatEnvironment();
+  updateLabels();
+}
+function updateLabels(): void {
   tick++;
   for (const listener of listeners) listener();
   schedule();
+}
+function refresh(): void {
+  refreshDateFormats();
+  updateLabels();
 }
 function visible(): void {
   if (document.visibilityState === 'visible') refresh();

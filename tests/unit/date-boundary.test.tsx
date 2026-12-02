@@ -36,6 +36,37 @@ it('shares one clock across siblings and keeps it until the last consumer unmoun
   act(() => render(null, el));
   expect(vi.getTimerCount()).toBe(0);
 });
+it('retains formatters at midnight and rebuilds them for a changed system zone on resume', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 0, 1, 23, 59, 59));
+  refreshDateFormats();
+  const Original = Intl.DateTimeFormat;
+  // Model the system's default Intl zone changing while the page sleeps.
+  // Explicit formatter zones still win; browser tests cover actual zone changes.
+  let zone = 'UTC';
+  const setup = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (locales, options) {
+    return new Original(locales ?? 'en-US', { ...options, timeZone: options?.timeZone ?? zone });
+  });
+  try {
+    act(() => render(<Label />, el));
+    expect(el.textContent).toContain('Today,');
+    expect(setup).toHaveBeenCalledTimes(2);
+    setup.mockClear();
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(el.textContent).toContain('Yesterday,');
+    expect(setup.mock.calls.filter(args => args.length === 0)).toHaveLength(1);
+    expect(setup.mock.calls.filter(args => args.length > 0)).toHaveLength(0);
+    const beforeResume = el.textContent;
+    setup.mockClear();
+    zone = 'Pacific/Honolulu';
+    act(() => { window.dispatchEvent(new Event('pageshow')); });
+    const expectedTime = new Original('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone })
+      .format(new Date(2026, 0, 1, 23, 59));
+    expect(el.textContent).toBe(`Yesterday, ${expectedTime}`);
+    expect(el.textContent).not.toBe(beforeResume);
+    expect(setup).toHaveBeenCalledTimes(2);
+  } finally { setup.mockRestore(); }
+});
 it('preserves the six-day cutoff, year edge, future dates and missing times', () => {
   const now = new Date(2026, 0, 2, 12);
   for (const days of [0, 1, 2, 6, 7, -1, 370]) {
