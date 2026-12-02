@@ -1,17 +1,24 @@
+import { useDateKey } from './listHooks';
+import { memo } from 'preact/compat';
 import { formatDate } from '../state/date-format';
-import { progressSnapshot } from '../state/progress';
+import { progressPresentation, progressSnapshot } from '../state/progress';
 import type { HeldMessage } from '../state/types';
-const stageLabel = (stage: string) => ({ spec_writing: 'Spec writing', coding: 'Coding', review: 'Review' }[stage] ?? stage);
+const timeOptions = { hour: 'numeric', minute: '2-digit' } as const;
 
-export function ProgressPreview({ message }: { message: HeldMessage }) {
+export const ProgressPreview = memo(function ProgressPreview({ message }: { message: HeldMessage }) {
+  useDateKey();
   const snapshot = progressSnapshot(message.payload);
   if (!snapshot) return <span class="row-body">Progress unavailable</span>;
-  const label = stageLabel(snapshot.stage).trim();
+  const { label, segments, key } = progressPresentation(snapshot);
+  const date = new Date(snapshot.updatedAt);
   return <span class="progress-preview">
     <span class="progress-bar" role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={100}
       aria-valuenow={snapshot.percent} aria-valuetext={`${snapshot.percent}%${label ? ` · ${label}` : ''}`}>
-      {snapshot.segments.map((segment, index) => <span key={index} class={`progress-segment stage-${['spec_writing', 'coding', 'review'].includes(segment.stage) ? segment.stage : 'other'}`} style={{ width: `${segment.width}%` }} />)}
+      {segments.map((segment, index) => <span key={index} class={`progress-segment phase-${segment.color}`} style={{ width: `${segment.width}%` }} />)}
     </span>
-    <span class="progress-caption"><span>{snapshot.percent}%{label && ` · ${label}`}</span><time dateTime={new Date(snapshot.updatedAt).toISOString()}>{formatDate(new Date(snapshot.updatedAt), { hour: 'numeric', minute: '2-digit' })}</time></span>
+    <span class="progress-caption"><span>{snapshot.percent}%{label && ` · ${label}`}</span><time dateTime={date.toISOString()}>{formatDate(date, timeOptions)}</time></span>
+    {key.length > 0 && <span class="progress-key" role="list" aria-label="Progress phases">
+      {key.map(phase => <span key={phase.phase} role="listitem"><span class={`progress-swatch phase-${phase.color}`} aria-hidden="true" />{phase.label}</span>)}
+    </span>}
   </span>;
-}
+});
