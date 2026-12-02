@@ -49,23 +49,30 @@ describe('Inbox rendering', () => {
     const store = new Store(); const model = new Model();
     store.update(s => { for (let i = 0; i < 20; i++) applyItem(s, model, item(`item-${i}`)); s.view = viewOf(s); });
     const el = document.createElement('div'); document.body.append(el);
-    const seen: string[] = []; let calls = 0;
+    const seen: string[] = []; let calls = 0; let replyCalls = 0;
     let status = false;
     const internal = options as typeof options & { __r?: (v: any) => void };
     const previous = internal.__r;
-    internal.__r = v => { if (v.type?.name === 'MessageRow') calls++; previous?.(v); };
-    const draw = (selected: string | null = null, label = 'first') => render(<InboxList state={store.state}
+    internal.__r = v => { if (v.type?.name === 'MessageRow') calls++; if (v.type?.name === 'ReplyRowView') replyCalls++; previous?.(v); };
+    const draw = (selected: string | null = null, label = 'first') => {
+      const projected = entries(store.state, 'inbox');
+      const replies: ReplyRow[] = projected.filter(e => e.type === 'message').map(e => ({
+        type: 'reply', key: e.key, message: e.message, conversationSeq: 1, openAt: 1, postedAt: 0,
+        unseen: 1, priority: null, historical: false, history: false,
+      }));
+      return render(<InboxList state={store.state}
       session={{ canWrite: () => true } as any} tab="inbox" order="priority" onOrder={() => {}}
-      entries={entries(store.state, 'inbox')} selected={selected} expanded={new Set()} onToggleThread={() => {}}
+      entries={[...projected, ...replies]} selected={selected} expanded={new Set()} onToggleThread={() => {}}
       replyText={() => null} onOpenReply={() => {}} morePages={false} unread={key => status && key === model.keyFor('item-3')} seen={key => status && key === model.keyFor('item-3')}
       needsAnswer={() => true} submission={key => status && key === model.keyFor('item-3') ? 'failed' : null} loaded onTab={() => {}} onOpen={key => seen.push(`${label}:${key}`)}
       onSettings={() => {}} onNearEnd={() => {}} phone={false} />, el);
+    };
     try {
-      await act(() => draw()); expect(calls).toBe(20); calls = 0;
+      await act(() => draw()); expect(calls).toBe(20); expect(replyCalls).toBe(20); calls = 0; replyCalls = 0;
       store.update(s => { applyItem(s, model, item('item-3', 2)); s.view = viewOf(s); });
-      await act(() => draw()); expect(el.textContent).toContain('item-3-2'); expect(calls).toBe(1); calls = 0;
+      await act(() => draw()); expect(el.textContent).toContain('item-3-2'); expect(calls).toBe(1); expect(replyCalls).toBe(1); calls = 0; replyCalls = 0;
       const key = model.keyFor('item-3')!;
-      await act(() => draw(key, 'latest')); expect(calls).toBe(1);
+      await act(() => draw(key, 'latest')); expect(calls).toBe(1); expect(replyCalls).toBe(0);
       (el.querySelector('[aria-current=true]') as HTMLButtonElement).click(); expect(seen).toEqual([`latest:${key}`]);
       calls = 0; status = true; await act(() => draw(key)); expect(calls).toBe(1);
       const selectedRow = el.querySelector('[aria-current=true]')!;
