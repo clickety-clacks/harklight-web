@@ -74,7 +74,7 @@ export function answerForm(
   const form = baseForm(payload, forms);
   // Client API v2 takes a plain written answer on every answerable message,
   // including one with a custom screen, so it is always offered.
-  if (choiceNotes && form.kind === 'choices' && !form.notShown && !isFyi(payload) && form.choices.some((c) => c.kind === 'value')) {
+  if (choiceNotes && form.kind === 'choices' && !form.notShown && !isFyi(payload) && !supportsProgressWrites(payload) && form.choices.some((c) => c.kind === 'value')) {
     const values = form.choices.filter((c) => c.kind === 'value');
     const text = form.choices.find((c) => c.kind === 'text') ?? plainReplyChoice(form.choices);
     return { ...form, choiceNotes: true, choices: [...values, { ...text, label: 'Other', suggested: false }] };
@@ -144,19 +144,25 @@ function baseForm(payload: JsonObject, forms?: { enabled: boolean; fileNames: st
 
 export { sameJson } from './json';
 
-/**
- * The five message types of the design. The wire has `message_type` (request
- * or fyi) and `message_kind` (blocker or success). A request asks for an
- * answer; a blocker request is an error. A read-only message is information,
- * a success is done and a blocker is a warning.
- */
-export function isFyi(payload: JsonObject): boolean {
-  return payload.message_type === 'fyi' || (payload.message_type !== 'request' && seenValue(payload) !== null);
+export type MessageKind = 'request' | 'fyi' | 'progress';
+
+/** Semantic classification. Replace this derivation here when Server kind lands. */
+export function messageKind(payload: JsonObject): MessageKind {
+  if ('progress' in payload) return 'progress';
+  return payload.message_type === 'fyi' || (payload.message_type !== 'request' && seenValue(payload) !== null) ? 'fyi' : 'request';
 }
 
-/** An FYI the agent keeps updating. The Server's own test: it has `progress`, readable or not. */
+export function isFyi(payload: JsonObject): boolean {
+  return messageKind(payload) === 'fyi';
+}
+
 export function isProgress(payload: JsonObject): boolean {
-  return payload.message_type === 'fyi' && 'progress' in payload;
+  return messageKind(payload) === 'progress';
+}
+
+/** Temporary wire eligibility, independent of the semantic Progress kind. */
+export function supportsProgressWrites(payload: JsonObject): boolean {
+  return isProgress(payload) && payload.message_type === 'fyi';
 }
 
 export function progressDismissed(m: HeldMessage | undefined): boolean {
@@ -189,7 +195,7 @@ export function progressFinished(payload: JsonObject): boolean {
  * without one.
  */
 export function seenKeepsOpen(m: { payload: JsonObject; terminal: unknown; v2?: HeldMessage['v2'] }): boolean {
-  return !m.terminal && (m.v2?.shared?.answer_policy === null || (isProgress(m.payload) && seenValue(m.payload) !== null && !progressFinished(m.payload)));
+  return !m.terminal && (m.v2?.shared?.answer_policy === null || (supportsProgressWrites(m.payload) && seenValue(m.payload) !== null && !progressFinished(m.payload)));
 }
 
 /**
@@ -203,17 +209,18 @@ export function fyiSeen(m: HeldMessage): boolean {
   if (m.terminal?.outcome?.kind === 'seen') return true;
   const t = m.terminal;
   if (t && (t.retracted || (t.state !== 'cleared' && t.state !== 'expired'))) return false;
-  return !!m.v2?.seen && (m.v2?.shared?.answer_policy === null || seenValue(m.payload) === null || isProgress(m.payload));
+  return !!m.v2?.seen && (m.v2?.shared?.answer_policy === null || seenValue(m.payload) === null || supportsProgressWrites(m.payload));
 }
 
 /** Progress the person has marked Seen without ending it, finished since or not: nothing is left to mark. */
 export function seenWithoutAnswer(m: HeldMessage): boolean {
-  return !m.terminal && (m.v2?.shared?.answer_policy === null || (isProgress(m.payload) && seenValue(m.payload) !== null)) && !!m.v2?.seen;
+  return !m.terminal && (m.v2?.shared?.answer_policy === null || (supportsProgressWrites(m.payload) && seenValue(m.payload) !== null)) && !!m.v2?.seen;
 }
 
 export function messageType(payload: JsonObject): MessageType {
   const kind = payload.message_kind;
-  if (isFyi(payload)) {
+  // Visual tone is separate from semantic kind; keep the existing row design.
+  if (isFyi(payload) || supportsProgressWrites(payload)) {
     if (kind === 'success') return 'done';
     if (kind === 'blocker') return 'warn';
     return 'info';

@@ -1,4 +1,4 @@
-import { answerForm, canReplyToChat, fyiSeen, isProgress, seenKeepsOpen } from '../state/message';
+import { answerForm, canReplyToChat, fyiSeen, supportsProgressWrites, seenKeepsOpen } from '../state/message';
 // The tab's session with Harklight Server over client API v2, behind the
 // store and the actions the UI calls:
 //
@@ -892,7 +892,7 @@ export class V2Session {
 
   /** Dismissal has its own submission state: it never answers or marks Seen. */
   async dismissProgress(m: HeldMessage): Promise<void> {
-    if (!m.v2 || !isProgress(m.payload) || !this.store.state.progressDismissal || !this.canWrite(this.store.state)) return;
+    if (!m.v2 || !supportsProgressWrites(m.payload) || !this.store.state.progressDismissal || !this.canWrite(this.store.state)) return;
     const key = keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id });
     const prior = this.store.state.dismissals.get(key);
     if (prior?.state === 'sending') return;
@@ -1089,7 +1089,7 @@ export class V2Session {
         this.applyWrite(readWriteResult(r.body));
         // Progress keeps its Seen on the item, which the agent may change again.
         const m = this.store.state.messages.get(key);
-        if (w.op === 'seen' && m && (m.v2?.shared?.answer_policy === null || isProgress(m.payload))) this.store.update((s) => void (s.answers.get(key)?.resend === w && s.answers.delete(key)));
+        if (w.op === 'seen' && m && (m.v2?.shared?.answer_policy === null || supportsProgressWrites(m.payload))) this.store.update((s) => void (s.answers.get(key)?.resend === w && s.answers.delete(key)));
         else this.setAnswer(key, { state: 'accepted', resend: undefined }, w);
       } catch (e) {
         if (e instanceof Ended) return;

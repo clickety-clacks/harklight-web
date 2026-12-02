@@ -4,6 +4,8 @@
 // Without a view it falls back to open messages first, newest first.
 
 import { belongsToReplied, fyiSeen, progressDismissed, isFyi, isProgress, postedAt, progressFinished, senderLabel, type Priority } from './message';
+import { progressSnapshot } from './progress';
+import { compareCodePoints } from '../v2/model';
 import type { State } from './store';
 import type { HeldMessage } from './types';
 import { keyOf } from './types';
@@ -53,7 +55,9 @@ interface RetractedGroup {
   members: MessageRow[];
 }
 
-export type Entry = MessageRow | ReplyRow | Heading | ThreadGroup | RetractedGroup;
+export interface ProgressGroup { type: 'progress'; members: MessageRow[] }
+
+export type Entry = MessageRow | ReplyRow | Heading | ThreadGroup | RetractedGroup | ProgressGroup;
 
 /** Kept for code that only needs message rows. */
 export type Row = MessageRow;
@@ -79,7 +83,6 @@ export function inReplied(s: State, key: string): boolean {
 export function fyiTab(s: State, key: string): Tab | null {
   const m = s.messages.get(key);
   if (!m || !visible(m) || !isFyi(m.payload)) return null;
-  if (!m.terminal && isProgress(m.payload) && !progressFinished(m.payload)) return 'inbox';
   if (fyiSeen(m)) return 'replied';
   return m.terminal || inReplied(s, key) ? null : 'inbox';
 }
@@ -88,7 +91,7 @@ export function fyiTab(s: State, key: string): Tab | null {
 export function onTab(s: State, key: string, tab: Tab, groupFyi: boolean): boolean {
   if (groupFyi && fyiTab(s, key) === tab) return true;
   return entries(s, tab, groupFyi).some((e) =>
-    e.type === 'thread' || e.type === 'retracted'
+    e.type === 'thread' || e.type === 'retracted' || e.type === 'progress'
       ? e.members.some((m) => m.key === key)
       : e.type !== 'heading' && e.key === key,
   );
@@ -111,6 +114,19 @@ function rowDetails(s: State) {
   return { priority, thread };
 }
 
+/** Progress history is separate from FYIs, including malformed markers. */
+export function progressTab(m: HeldMessage): Tab | null {
+  if (!isProgress(m.payload) || !visible(m) || m.terminal?.retracted) return null;
+  return m.terminal || (progressFinished(m.payload) && fyiSeen(m)) ? 'replied' : 'inbox';
+}
+
+export function progressRows(s: State, tab: Tab): MessageRow[] {
+  const sc = rowDetails(s);
+  return [...s.messages].filter(([, m]) => progressTab(m) === tab)
+    .sort(([ka, a], [kb, b]) => (progressSnapshot(b.payload)?.updatedAt ?? -Infinity) - (progressSnapshot(a.payload)?.updatedAt ?? -Infinity) || compareCodePoints(ka, kb))
+    .map(([key, m]) => messageRow(s, key, m, sc, tab === 'replied'));
+}
+
 /** Every row of a tab, flattened: the messages the detail can step through. */
 export function rows(s: State, tab: Tab, groupFyi = false): MessageRow[] {
   return messageRows(entries(s, tab, groupFyi));
@@ -120,7 +136,7 @@ export function messageRows(list: Entry[]): MessageRow[] {
   const out: MessageRow[] = [];
   for (const e of list) {
     if (e.type === 'message') out.push(e);
-    if (e.type === 'thread' || e.type === 'retracted') out.push(...e.members);
+    if (e.type === 'thread' || e.type === 'retracted' || e.type === 'progress') out.push(...e.members);
   }
   return out;
 }
@@ -130,7 +146,9 @@ export function entries(s: State, tab: Tab, groupFyi = false, order: ListOrder =
   const priority = items
     ? fromListItems(s, tab, items, s.view!.freeOrder && tab === 'inbox', groupFyi)
     : fallback(s, tab, groupFyi);
+  const progress = progressRows(s, tab);
   const ordered = order === 'priority' ? priority : byDate(priority);
+  if (progress.length) ordered.unshift({ type: 'progress', members: progress });
   if (tab !== 'inbox') return ordered;
   const current: Entry[] = [];
   const retracted: MessageRow[] = [];
@@ -148,7 +166,7 @@ function byDate(priority: Entry[]): Entry[] {
   const chronological = [];
   for (const entry of priority) {
     if (entry.type === 'heading') continue;
-    if (entry.type === 'thread' || entry.type === 'retracted') {
+    if (entry.type === 'thread' || entry.type === 'retracted' || entry.type === 'progress') {
       for (const row of entry.members) chronological.push({ row, at: postedAt(row.message) });
     } else {
       const at = entry.type === 'message' ? postedAt(entry.message) : entry.postedAt;
@@ -182,7 +200,7 @@ function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean
   for (const it of items) {
     if (it.kind === 'message') {
       const m = s.messages.get(it.key);
-      if (!m || !visible(m) || (groupFyi && fyiTab(s, it.key) !== null)) continue;
+      if (!m || !visible(m) || (isProgress(m.payload) && !m.terminal?.retracted) || (groupFyi && fyiTab(s, it.key) !== null)) continue;
       // Shared settlements and FYIs answered some other way belong to Replied,
       // even when the Server's free-order Inbox includes resolved items.
       if (tab === 'inbox' && (m.v2?.shared || (groupFyi && isFyi(m.payload))) && inReplied(s, it.key)) continue;
@@ -287,7 +305,7 @@ function fallback(s: State, tab: Tab, groupFyi: boolean): Entry[] {
   const out: MessageRow[] = [];
   for (const m of s.messages.values()) {
     const key = keyOf(m);
-    if (!visible(m) || (groupFyi && fyiTab(s, key) !== null)) continue;
+    if (!visible(m) || (isProgress(m.payload) && !m.terminal?.retracted) || (groupFyi && fyiTab(s, key) !== null)) continue;
     if ((tab === 'replied') !== inReplied(s, key)) continue;
     out.push(messageRow(s, key, m, sc, false));
   }
