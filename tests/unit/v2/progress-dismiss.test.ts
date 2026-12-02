@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { entries } from '../../../src/state/inbox';
+import { entries, progressRows } from '../../../src/state/inbox';
 import { hasUnread, initialState } from '../../../src/state/store';
 import { applyItem, Model, viewOf } from '../../../src/v2/model';
 import { readItem, readMe } from '../../../src/v2/wire';
@@ -36,7 +36,8 @@ it('filters Progress items while retaining reply rows, unread and detail; a newe
   expect(s.messages.get(key)?.revision).toBe(3);
   applyItem(s, model, readItem({ ...raw, rev: 2, request_revision: 4, progress_dismissed: false })!);
   s.view = viewOf(s);
-  expect(fyiItems(s, 'inbox')).toHaveLength(1);
+  expect(fyiItems(s, 'inbox')).toHaveLength(0);
+  expect(progressRows(s, 'inbox')).toHaveLength(1);
   expect(s.messages.size).toBe(1);
   expect(hasUnread(s, key)).toBe(true);
 });

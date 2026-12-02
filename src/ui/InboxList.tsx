@@ -1,9 +1,10 @@
 import harklightNavy from '../brand/harklight-navy.svg?no-inline';
 import harklightMist from '../brand/harklight-mist.svg?no-inline';
 import { memo } from 'preact/compat';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'preact/hooks';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
-import { body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
+import { body, friendlyTime, initials, isFyi, fyiSeen, answerForm, supportsProgressWrites, isProgress, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
+import { ProgressPreview } from './ProgressPreview';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
@@ -39,6 +40,8 @@ export const InboxList = memo(function InboxList(props: {
   onNearEnd: () => void;
   phone: boolean;
 }) {
+  const [progressExpanded, setProgressExpanded] = useState(false);
+  const focusMore = useRef(false);
   const id = useId();
   const dateKey = useDateKey();
   // Event handlers stay stable for memoized rows, but always use this render's
@@ -48,13 +51,17 @@ export const InboxList = memo(function InboxList(props: {
   const openMessage = useCallback((key: string) => actions.current.onOpen(key), []);
   const openReply = useCallback((row: ReplyRow) => actions.current.onOpenReply(row), []);
   const list = useRef<HTMLDivElement>(null);
-  const dismissedFocus = useRef<{ row: HTMLElement; index: number } | null>(null);
+  const dismissedFocus = useRef<{ row: HTMLElement; control: HTMLButtonElement; index: number } | null>(null);
   useLayoutEffect(() => {
+    if (focusMore.current) {
+      focusMore.current = false;
+      list.current?.querySelectorAll<HTMLElement>('.progress-section [data-testid="row"]')[5]?.focus();
+    }
     const previous = dismissedFocus.current;
-    if (!previous || previous.row.isConnected) return;
+    if (!previous || (previous.row.isConnected && previous.control.isConnected)) return;
     dismissedFocus.current = null;
     if (document.activeElement !== document.body) return;
-    const next = list.current?.querySelectorAll<HTMLElement>('.row-with-actions')[previous.index];
+    const next = previous.row.isConnected ? previous.row : list.current?.querySelectorAll<HTMLElement>('.row-with-actions')[previous.index];
     (next?.querySelector<HTMLElement>('.progress-dismiss button:not(:disabled)') ?? next?.querySelector<HTMLElement>('[data-testid="row"]')
       ?? list.current?.closest('aside')?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'))?.focus();
   });
@@ -66,17 +73,17 @@ export const InboxList = memo(function InboxList(props: {
   });
   const onDismissFocus = useCallback((button: HTMLButtonElement) => {
     const row = button.closest<HTMLElement>('.row-with-actions');
-    if (row && list.current) dismissedFocus.current = { row, index: [...list.current.querySelectorAll('.row-with-actions')].indexOf(row) };
+    if (row && list.current) dismissedFocus.current = { row, control: button, index: [...list.current.querySelectorAll('.row-with-actions')].indexOf(row) };
   }, []);
   const messageRow = (r: Row) => (
-    <div class="row-with-actions" key={r.key}>
+    <div role={isProgress(r.message.payload) ? "article" : undefined} class={isProgress(r.message.payload) ? `row-with-actions progress-row type-${messageType(r.message.payload)}` : "row-with-actions"} key={r.key}>
       <MessageRow
         dateKey={dateKey} message={r.message} messageKey={r.key} priority={r.priority} history={r.history}
         selected={r.key === props.selected}
         unread={props.unread(r.key)} seen={props.seen(r.key)} needsAnswer={props.needsAnswer(r.key)}
         tab={props.tab} submission={props.submission(r.key)} onOpen={openMessage}
       />
-      {isProgress(r.message.payload) && <DismissProgress message={r.message} enabled={props.progressDismissal} canWrite={props.canWrite} submission={props.dismissals.get(r.key)} session={props.session} onFocus={onDismissFocus} />}
+      {isProgress(r.message.payload) && <ProgressActions message={r.message} enabled={props.progressDismissal} canWrite={props.canWrite} dismissal={props.dismissals.get(r.key)} submission={props.submission(r.key)} session={props.session} onFocus={onDismissFocus} />}
     </div>
   );
   const tabs = (
@@ -148,6 +155,15 @@ export const InboxList = memo(function InboxList(props: {
                 {e.members.map(messageRow)}
               </details>
             );
+          if (e.type === 'progress') {
+            const expanded = props.tab === 'replied' || progressExpanded || e.members.slice(5).some((row) => row.key === props.selected);
+            const shown = expanded ? e.members : e.members.slice(0, 5);
+            return <section class="progress-section" aria-labelledby="progress-heading" key="progress">
+              <h2 id="progress-heading" class="list-heading" tabIndex={-1}>Progress · {shown.length} of {e.members.length}</h2>
+              {shown.map(messageRow)}
+              {!expanded && e.members.length > 5 && <button class="progress-more" type="button" onClick={() => { focusMore.current = true; setProgressExpanded(true); }}>More…</button>}
+            </section>;
+          }
           const open = props.expanded.has(e.id) || e.members.some((m) => m.key === props.selected);
           return (
             <div key={`t:${e.id}`} class="thread">
@@ -203,6 +219,7 @@ const MessageRow = memo(function MessageRow(props: {
   onOpen: (key: string) => void;
 }) {
   const m = props.message;
+  const progress = isProgress(m.payload);
   const type = messageType(m.payload);
   const sender = senderLabel(m);
   const replied = props.tab === 'replied';
@@ -226,6 +243,8 @@ const MessageRow = memo(function MessageRow(props: {
     <button
       type="button"
       class={cls.join(' ')}
+      aria-label={progress ? title(m) : undefined}
+      aria-describedby={progress ? `progress-${encodeURIComponent(props.messageKey)}` : undefined}
       aria-current={props.selected ? 'true' : undefined}
       onClick={() => props.onOpen(props.messageKey)}
       data-testid="row"
@@ -254,9 +273,30 @@ const MessageRow = memo(function MessageRow(props: {
         {props.seen && <span class="visually-hidden">Seen</span>}
       </span>
       {meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span>}
+      {progress && <span id={`progress-${encodeURIComponent(props.messageKey)}`}><ProgressPreview message={m} /></span>}
       {body(m) && <span class="row-body">{body(m)}</span>}
     </button>
   );
+});
+
+/** Scalar props keep action invalidation local to its own Progress item. */
+const ProgressActions = memo(function ProgressActions(p: {
+  message: Row['message']; enabled: boolean; canWrite: boolean;
+  dismissal: import('../state/store').Dismissal | undefined;
+  submission: 'sending' | 'failed' | null; session: import('../client').ClientSession;
+  onFocus: (button: HTMLButtonElement) => void;
+}) {
+  const m = p.message;
+  const seen = fyiSeen(m);
+  const offersSeen = isFyi(m.payload) || supportsProgressWrites(m.payload) || answerForm(m.payload).kind === 'seen' || m.v2?.shared?.answer_policy === null;
+  return <div class="progress-row-actions">
+    {seen ? <span class="fyi-seen">Seen</span> : !m.terminal && offersSeen && <button class="btn btn--bordered fyi-seen progress-seen" type="button"
+      aria-label={`Mark seen: ${title(m)}`} disabled={!p.canWrite || p.submission === 'sending'}
+      onFocus={event => p.onFocus(event.currentTarget)} onClick={() => void p.session.markFyiSeen(m)}>
+      {p.submission === 'sending' ? 'Marking…' : p.submission === 'failed' ? 'Retry Seen' : 'Seen'}
+    </button>}
+    <DismissProgress message={m} enabled={p.enabled} canWrite={p.canWrite} submission={p.dismissal} session={p.session} onFocus={p.onFocus} />
+  </div>;
 });
 
 /** A chat reply row: the agent answered in a message's chat. */

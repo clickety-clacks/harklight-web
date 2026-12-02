@@ -18,11 +18,11 @@ const without = (k: string): JsonObject => {
 const fyi = (p: unknown): JsonObject => ({ message_type: 'fyi', progress: p as JsonObject });
 
 describe('Progress messages', () => {
-  it('are FYIs with a progress member, readable or not', () => {
+  it('have a progress member regardless of type or readable content', () => {
     expect(isProgress(fyi(progress()))).toBe(true);
     expect(isProgress(fyi(null))).toBe(true);
     expect(isProgress({ message_type: 'fyi' })).toBe(false);
-    expect(isProgress({ message_type: 'request', progress: progress() })).toBe(false);
+    expect(isProgress({ message_type: 'request', progress: progress() })).toBe(true);
   });
 
   it('are finished only when readable and at 100', () => {

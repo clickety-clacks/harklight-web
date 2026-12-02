@@ -1,7 +1,7 @@
 import { memo } from 'preact/compat';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { ClientSession } from '../client';
-import { isProgress, progressDismissed, title } from '../state/message';
+import { supportsProgressWrites, progressDismissed, title } from '../state/message';
 import type { Dismissal } from '../state/store';
 import type { HeldMessage } from '../state/types';
 
@@ -17,7 +17,7 @@ export const DismissProgress = memo(function DismissProgress({ message, enabled,
     focused.current = false;
     if (document.activeElement === document.body) onRemoved?.();
   }, [dismissed]);
-  if (!enabled || !isProgress(message.payload) || dismissed) return null;
+  if (!enabled || !supportsProgressWrites(message.payload) || dismissed) return null;
   const failed = submission?.state === 'failed';
   return <span class="progress-dismiss">
     <button type="button" class="btn btn--bordered" aria-label={`Dismiss: ${title(message)}`}
