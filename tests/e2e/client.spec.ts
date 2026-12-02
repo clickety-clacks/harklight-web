@@ -594,7 +594,7 @@ test('Inbox mixes replies and messages in both orders and folds retractions at t
   await expect(mixed).toHaveText([/Mixed older/, /This is the mixed chat reply/, /Mixed newer/]);
   await expect(list.locator('.rows > :last-child')).toHaveClass('retracted-group');
   await expect(summary.locator('.retracted-count')).toHaveText('2');
-  await expect(withdrawn.first()).toBeHidden();
+  await expect(withdrawn).toHaveCount(0);
   await summary.press('Enter');
   await expect(withdrawn).toHaveText([/Withdrawn older/, /Withdrawn newer/]);
   await expect(withdrawn.first()).toBeVisible();
@@ -603,7 +603,12 @@ test('Inbox mixes replies and messages in both orders and folds retractions at t
   await expect(mixed).toHaveText([/Mixed newer/, /This is the mixed chat reply/, /Mixed older/]);
   await expect(withdrawn).toHaveText([/Withdrawn newer/, /Withdrawn older/]);
   await summary.click();
-  await expect(withdrawn.first()).toBeHidden();
+  await expect(withdrawn).toHaveCount(0);
+
+  await summary.click();
+  await expect(withdrawn).toHaveText([/Withdrawn newer/, /Withdrawn older/]);
+  await summary.click();
+  await expect(withdrawn).toHaveCount(0);
 
   // In a fresh tab the projected reply can be older than the prefetched page.
   paginate = true;
@@ -976,4 +981,28 @@ test('a custom answer screen the web cannot draw falls back to the plain Reply, 
   await page.getByRole('button', { name: 'Send answer' }).click();
   await expect(page.getByTestId('answered')).toContainText('The harbour room');
   expect((await control(page, 'state')).lastAnswer.answer).toBe('The harbour room');
+});
+
+for (const width of [390, 1280]) test(`Retracted members mount only while expanded at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await control(page, 'send', { message: { sender_id: 'example:history', message_id: 'lazy-1', title: 'Lazy withdrawn', message_type: 'request' } });
+  await control(page, 'retract', { title: 'Lazy withdrawn' });
+  await openInbox(page);
+  const group = page.locator('.retracted-group');
+  const summary = group.locator('summary');
+  const rows = group.getByTestId('row');
+  await expect(summary).toContainText('1');
+  await expect(rows).toHaveCount(0);
+  await summary.focus();
+  await summary.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Lazy withdrawn');
+  await expect(summary).toBeFocused();
+  await summary.press('Space');
+  await expect(rows).toHaveCount(0);
+  await expect(summary).toBeFocused();
+  await summary.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await rows.click();
+  await expect(page.getByText('The sender retracted this message.', { exact: true })).toBeVisible();
 });

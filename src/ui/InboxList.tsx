@@ -1,7 +1,8 @@
 import harklightNavy from '../brand/harklight-navy.svg?no-inline';
 import harklightMist from '../brand/harklight-mist.svg?no-inline';
+import type { ComponentChildren } from 'preact';
 import { memo } from 'preact/compat';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'preact/hooks';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
 import { body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
 import { DismissProgress } from './DismissProgress';
@@ -143,10 +144,9 @@ export const InboxList = memo(function InboxList(props: {
             );
           if (e.type === 'retracted')
             return (
-              <details class="retracted-group" key="retracted">
-                <summary>Retracted <span class="retracted-count">{e.members.length}</span></summary>
-                {e.members.map(messageRow)}
-              </details>
+              <RetractedGroup key="retracted" count={e.members.length}>
+                {() => e.members.map(messageRow)}
+              </RetractedGroup>
             );
           const open = props.expanded.has(e.id) || e.members.some((m) => m.key === props.selected);
           return (
@@ -168,6 +168,14 @@ export const InboxList = memo(function InboxList(props: {
     </aside>
   );
 });
+
+function RetractedGroup(p: { count: number; children: () => ComponentChildren }) {
+  const [open, setOpen] = useState(false);
+  return <details class="retracted-group" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Retracted <span class="retracted-count">{p.count}</span></summary>
+    {open && p.children()}
+  </details>;
+}
 
 function TabButton(props: { id: string; tab: Tab; label: string; icon: string; current: Tab; onTab: (t: Tab) => void }) {
   const on = props.tab === props.current;
