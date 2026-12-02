@@ -103,6 +103,12 @@ test('chats with the agent and sees the reply live', async ({ page }) => {
   await control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: 'Yes, until 10 AM.' });
   await expect(page.getByRole('region', { name: 'Chat' }).getByText('Yes, until 10 AM.')).toBeVisible();
   await expect(page.locator('.turn--me', { hasText: 'Is breakfast included?' })).toContainText('Delivered');
+  // Each Chat message names its sender and a friendly time on one line.
+  await expect(page.locator('.turn--me', { hasText: 'Is breakfast included?' }).locator('.who')).toHaveText(/^You · Today, \d{1,2}:\d{2}/);
+  const agent = page.locator('.turn:not(.turn--me)', { hasText: 'Yes, until 10 AM.' }).locator('.who');
+  await expect(agent).toHaveText(/ · Today, \d{1,2}:\d{2}/);
+  const box = await agent.boundingBox();
+  expect(box!.height).toBeLessThan(30);
 });
 
 test('uploads both small and large files for a chat message', async ({ page }) => {
