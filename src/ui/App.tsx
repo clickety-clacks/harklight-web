@@ -13,8 +13,9 @@ import type { Json, WireFile } from '../state/types';
 import { imageUrlFor } from './images';
 import { Chat, SavedConversation, type ChatDraft } from './Chat';
 import { Detail, type AnswerChoice } from './Detail';
-import { FyiList, FyiSummary, fyiItems, type FyiListMemory } from './FyiList';
+import { FyiList, FyiSummary, createFyiSelector, type FyiListMemory } from './FyiList';
 import { DismissProgress } from './DismissProgress';
+import { useEvent } from './listHooks';
 import { InboxList } from './InboxList';
 import { fetchWebSettings, Settings } from './Settings';
 import { FirstAgentDialog } from './FirstAgentDialog';
@@ -268,9 +269,10 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
 
   const groupFyi = !!config.flags.fyiInbox;
   current.current = { tab, selected, split: layout !== 'phone', groupFyi };
-  const fyis = useMemo(() => groupFyi ? fyiItems(s, tab) : [], [s, groupFyi, tab]);
+  const selectFyi = useMemo(() => createFyiSelector(), []);
+  const fyis = useMemo(() => groupFyi ? selectFyi(s, tab) : [], [s.messages, s.answers, groupFyi, tab, selectFyi]);
   const order = orders[tab];
-  const listEntries = useMemo(() => entriesFor(s, tab, groupFyi, order), [s, tab, groupFyi, order]);
+  const listEntries = useMemo(() => entriesFor(s, tab, groupFyi, order), [s.messages, s.answers, s.view, s.threads, tab, groupFyi, order]);
   const rows = useMemo(() => messageRows(listEntries), [listEntries]);
   useEffect(() => {
     if (groupFyi && s.loaded && page === 'inbox') void session.loadAllPages();
@@ -365,17 +367,17 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     if (page === 'inbox' && showFyi && message) document.querySelector<HTMLElement>('.detail .msg-title')?.focus();
   }, [page, showFyi, message?.message_id]);
 
-  const open = (key: string) => go('inbox', key, false);
+  const open = useEvent((key: string) => go('inbox', key, false));
   const index = selected ? rows.findIndex((r) => r.key === selected) : -1;
   const thread = selected ? s.threads.get(selected) : undefined;
-  const unread = useCallback((k: string) => hasUnread(s, k), [s]);
+  const unread = useCallback((k: string) => hasUnread(s, k), [s.messages, s.threads]);
   const seen = useCallback(
     (k: string) => {
       const m = s.messages.get(k);
       const a = s.answers.get(k);
       return m?.terminal?.outcome?.kind === 'seen' || (!!a?.seen && a.state === 'accepted') || (!!m && seenWithoutAnswer(m));
     },
-    [s],
+    [s.messages, s.answers],
   );
   /** A row shows its message's submission while it is in flight or failed. */
   const submission = useCallback(
@@ -385,15 +387,57 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       if (!a || (m && m.terminal)) return null;
       return a.state === 'sending' ? 'sending' : a.state === 'failed' ? 'failed' : null;
     },
-    [s],
+    [s.messages, s.answers],
   );
   const needsAnswer = useCallback(
     (k: string) => {
       const m = s.messages.get(k);
       return !!m && m.terminal === null && m.v2?.shared?.can_answer !== false && answerForm(m.payload).kind !== 'seen';
     },
-    [s],
+    [s.messages],
   );
+
+  const phone = layout === 'phone';
+  const canWrite = session.canWrite(s);
+  const replyText = useCallback((key: string, seq: number) => s.threads.get(key)?.turns.find(t => t.seq === seq)?.text ?? null, [s.threads]);
+  const loadMore = useCallback(() => void session.loadMore(), [session]);
+  const closeFyiList = useEvent(closeFyi);
+  const openFyiMessage = useEvent((key: string) => go('inbox', key, false, false, true));
+  const openFyiList = useEvent(openFyi);
+  const fyiSummary = useMemo(() => groupFyi && (fyis.length > 0 || (tab === 'inbox' && s.morePages)) &&
+    <FyiSummary tab={tab} items={fyis} incomplete={s.morePages} open={openFyiList} />,
+    [groupFyi, fyis, tab, s.morePages, openFyiList]);
+  const setListOrder = useEvent((next: ListOrder) => setOrders((previous) => ({ ...previous, [tab]: next })));
+  const toggleThread = useEvent((id: string) => {
+    const next = new Set(expanded);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setExpanded(next);
+  });
+  const openListReply = useEvent((r: ReplyRow) => {
+    const reply = r.message?.v2?.lastOriginReply ?? undefined;
+    if (r.message && isProcessNotice(r.message)) {
+      go('inbox', r.key, false, true, false, reply);
+      return;
+    }
+    // The message first, then its chat over it, so closing the chat
+    // returns to the message.
+    setPanelClosed(false);
+    go('inbox', r.key, false, true);
+    go('inbox', r.key, true, true, false, reply);
+  });
+  const selectTab = useEvent((t: Tab) => {
+    if (t === tab) {
+      if (!phone && !showFyi) setSelected(null);
+      return;
+    }
+    setTab(t);
+    if (phone || !groupFyi) {
+      history.replaceState({ ...(history.state as object | null), tab: t }, '', location.pathname);
+      if (!phone) setSelected(null);
+    } else switchPane(t);
+  });
+  const openSettings = useEvent(() => go('settings', selected, false, viaReply, showFyi));
 
   const onAnswer = (a: AnswerChoice) => {
     if (!message) return;
@@ -467,62 +511,33 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     );
   }
 
-  const phone = layout === 'phone';
   const sender = message ? senderLabel(message) : '';
   const fileHref = (id: string) => session.fileHref(id, !!message?.v2?.shared);
-  const canWrite = session.canWrite(s);
 
   const list = (
     <InboxList
-      state={s}
+      dismissals={s.dismissals} progressDismissal={s.progressDismissal} canWrite={canWrite}
       session={session}
       tab={tab}
       order={order}
-      onOrder={(next) => setOrders((previous) => ({ ...previous, [tab]: next }))}
-      fyiSummary={groupFyi && (fyis.length > 0 || (tab === 'inbox' && s.morePages)) &&
-        <FyiSummary tab={tab} items={fyis} incomplete={s.morePages} open={openFyi} />}
+      onOrder={setListOrder}
+      fyiSummary={fyiSummary}
       entries={listEntries}
       selected={selected}
       expanded={expanded}
-      onToggleThread={(id) => {
-        const next = new Set(expanded);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-        setExpanded(next);
-      }}
-      replyText={(key, seq) => s.threads.get(key)?.turns.find((t) => t.seq === seq)?.text ?? null}
-      onOpenReply={(r: ReplyRow) => {
-        const reply = r.message?.v2?.lastOriginReply ?? undefined;
-        if (r.message && isProcessNotice(r.message)) {
-          go('inbox', r.key, false, true, false, reply);
-          return;
-        }
-        // The message first, then its chat over it, so closing the chat
-        // returns to the message.
-        setPanelClosed(false);
-        go('inbox', r.key, false, true);
-        go('inbox', r.key, true, true, false, reply);
-      }}
+      onToggleThread={toggleThread}
+      replyText={replyText}
+      onOpenReply={openListReply}
       morePages={s.morePages}
       unread={unread}
       seen={seen}
       needsAnswer={needsAnswer}
       submission={submission}
       loaded={s.loaded}
-      onTab={(t) => {
-        if (t === tab) {
-          if (!phone && !showFyi) setSelected(null);
-          return;
-        }
-        setTab(t);
-        if (phone || !groupFyi) {
-          history.replaceState({ ...(history.state as object | null), tab: t }, '', location.pathname);
-          if (!phone) setSelected(null);
-        } else switchPane(t);
-      }}
+      onTab={selectTab}
       onOpen={open}
-      onSettings={() => go('settings', selected, false, viaReply, showFyi)}
-      onNearEnd={() => void session.loadMore()}
+      onSettings={openSettings}
+      onNearEnd={loadMore}
       phone={phone}
     />
   );
@@ -535,7 +550,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       message={message}
       position={index >= 0 ? { index: index + 1, total: rows.length } : null}
       local={s.answers.get(selected!)}
-      dismissControl={<DismissProgress message={message} state={s} session={session}
+      dismissControl={<DismissProgress message={message} enabled={s.progressDismissal} canWrite={canWrite} submission={s.dismissals.get(selected!)} session={session}
         onRemoved={() => document.querySelector<HTMLElement>('.detail .msg-title')?.focus()} />}
       unread={unread(selected!)}
       chatButton={!oneWay && (!panel || !chatVisible)}
@@ -603,8 +618,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const banner = <ConnectionBanner state={s} config={config} onTryAgain={() => session.tryAgain()} />;
 
   const fyiList = groupFyi && showFyi && (
-    <FyiList state={s} tab={tab} items={fyis} incomplete={s.morePages} session={session} canWrite={canWrite}
-      memory={fyiMemory.current} active={!message} close={closeFyi} openMessage={(key) => go('inbox', key, false, false, true)} />
+    <FyiList dismissals={s.dismissals} progressDismissal={s.progressDismissal} tab={tab} items={fyis} incomplete={s.morePages} session={session} canWrite={canWrite}
+      memory={fyiMemory.current} active={!message} close={closeFyiList} openMessage={openFyiMessage} />
   );
 
   const modal = chatVisible && !panel && (

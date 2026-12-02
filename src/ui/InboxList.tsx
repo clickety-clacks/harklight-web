@@ -1,14 +1,18 @@
 import harklightNavy from '../brand/harklight-navy.svg?no-inline';
 import harklightMist from '../brand/harklight-mist.svg?no-inline';
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { memo } from 'preact/compat';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
-import { body, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
+import { body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
+import { useDateKey } from './listHooks';
 
-export function InboxList(props: {
-  state: import('../state/store').State;
+export const InboxList = memo(function InboxList(props: {
+  dismissals: import('../state/store').State['dismissals'];
+  progressDismissal: boolean;
+  canWrite: boolean;
   session: import('../client').ClientSession;
   tab: Tab;
   order: ListOrder;
@@ -35,6 +39,13 @@ export function InboxList(props: {
   onNearEnd: () => void;
   phone: boolean;
 }) {
+  const dateKey = useDateKey();
+  // Event handlers stay stable for memoized rows, but always use this render's
+  // navigation functions (including the current tab and browser history).
+  const actions = useRef(props);
+  actions.current = props;
+  const openMessage = useCallback((key: string) => actions.current.onOpen(key), []);
+  const openReply = useCallback((row: ReplyRow) => actions.current.onOpenReply(row), []);
   const list = useRef<HTMLDivElement>(null);
   const dismissedFocus = useRef<{ row: HTMLElement; index: number } | null>(null);
   useLayoutEffect(() => {
@@ -52,24 +63,20 @@ export function InboxList(props: {
     const el = list.current;
     if (el && props.morePages && el.scrollHeight - el.clientHeight < 80) props.onNearEnd();
   });
+  const onDismissFocus = useCallback((button: HTMLButtonElement) => {
+    const row = button.closest<HTMLElement>('.row-with-actions');
+    if (row && list.current) dismissedFocus.current = { row, index: [...list.current.querySelectorAll('.row-with-actions')].indexOf(row) };
+  }, []);
   const messageRow = (r: Row) => (
-    <MessageRow
-      key={r.key}
-      row={r}
-      onDismissFocus={(button) => {
-        const row = button.closest<HTMLElement>('.row-with-actions');
-        if (row && list.current) dismissedFocus.current = { row, index: [...list.current.querySelectorAll('.row-with-actions')].indexOf(row) };
-      }}
-      state={props.state}
-      session={props.session}
-      selected={r.key === props.selected}
-      unread={props.unread(r.key)}
-      seen={props.seen(r.key)}
-      needsAnswer={props.needsAnswer(r.key)}
-      tab={props.tab}
-      submission={props.submission(r.key)}
-      onOpen={props.onOpen}
-    />
+    <div class="row-with-actions" key={r.key}>
+      <MessageRow
+        dateKey={dateKey} message={r.message} messageKey={r.key} priority={r.priority} history={r.history}
+        selected={r.key === props.selected}
+        unread={props.unread(r.key)} seen={props.seen(r.key)} needsAnswer={props.needsAnswer(r.key)}
+        tab={props.tab} submission={props.submission(r.key)} onOpen={openMessage}
+      />
+      {isProgress(r.message.payload) && <DismissProgress message={r.message} enabled={props.progressDismissal} canWrite={props.canWrite} submission={props.dismissals.get(r.key)} session={props.session} onFocus={onDismissFocus} />}
+    </div>
   );
   const tabs = (
     <div class={props.phone ? 'tabbar' : 'seg'} role="tablist" aria-label="Messages">
@@ -114,10 +121,9 @@ export function InboxList(props: {
           if (e.type === 'reply')
             return (
               <ReplyRowView
-                key={`r:${e.key}`}
-                row={e}
+                dateKey={dateKey} {...e} key={`r:${e.key}`} messageKey={e.key}
                 quote={props.replyText(e.key, e.conversationSeq)}
-                onOpen={() => props.onOpenReply(e)}
+                onOpen={openReply}
               />
             );
           if (e.type === 'retracted')
@@ -145,7 +151,7 @@ export function InboxList(props: {
       {props.phone && tabs}
     </aside>
   );
-}
+});
 
 function TabButton(props: { tab: Tab; label: string; icon: string; current: Tab; onTab: (t: Tab) => void }) {
   const on = props.tab === props.current;
@@ -163,21 +169,21 @@ function TabButton(props: { tab: Tab; label: string; icon: string; current: Tab;
   );
 }
 
-function MessageRow(props: {
-  row: Row;
-  onDismissFocus: (button: HTMLButtonElement) => void;
+const MessageRow = memo(function MessageRow(props: {
+  dateKey: string;
+  message: Row['message'];
+  messageKey: string;
+  priority: Row['priority'];
+  history: boolean;
   selected: boolean;
   unread: boolean;
   seen: boolean;
   needsAnswer: boolean;
-  state: import('../state/store').State;
-  session: import('../client').ClientSession;
   tab: Tab;
   submission: 'sending' | 'failed' | null;
   onOpen: (key: string) => void;
 }) {
-  const { row } = props;
-  const m = row.message;
+  const m = props.message;
   const type = messageType(m.payload);
   const sender = senderLabel(m);
   const replied = props.tab === 'replied';
@@ -185,61 +191,60 @@ function MessageRow(props: {
   const rowIcon = replied ? 'row-check' : request ? 'row-reply' : TYPE_ICON[type];
   const tile = replied ? 'check' : request ? 'request' : null;
   const cls = ['row', `type-${type}`];
-  if (row.priority === 'alarm' || row.priority === 'urgent') cls.push('row--urgent');
-  else if (row.priority === 'high') cls.push('row--high');
+  if (props.priority === 'alarm' || props.priority === 'urgent') cls.push('row--urgent');
+  else if (props.priority === 'high') cls.push('row--high');
   if (props.selected) cls.push('row--selected');
-  if (row.history) cls.push('row--history');
+  if (props.history) cls.push('row--history');
   const meta: string[] = [];
-  if (row.priority === 'alarm') meta.push('Alarm');
-  else if (row.priority === 'urgent') meta.push('Urgent');
-  if (row.priority === 'high') meta.push('High priority');
-  if (row.priority && props.needsAnswer) meta.push('Needs an answer');
+  if (props.priority === 'alarm') meta.push('Alarm');
+  else if (props.priority === 'urgent') meta.push('Urgent');
+  if (props.priority === 'high') meta.push('High priority');
+  if (props.priority && props.needsAnswer) meta.push('Needs an answer');
   if (m.terminal?.retracted) meta.push('Retracted');
   else if (m.terminal?.state === 'expired') meta.push('Expired');
   else if (m.terminal?.state === 'cleared') meta.push('Cleared');
   return (
-    <div class="row-with-actions">
-      <button
-        type="button"
-        class={cls.join(' ')}
-        aria-current={props.selected ? 'true' : undefined}
-        onClick={() => props.onOpen(row.key)}
-        data-testid="row"
-      >
-        <span class="row-head">
-          <span class="initials" aria-hidden="true">
-            {initials(sender)}
-          </span>
-          <span class="sender">{sender}{isProcessNotice(m) && ' · Automated notice'}</span>
-          <span class="time">{friendlyTime(postedAt(m))}</span>
+    <button
+      type="button"
+      class={cls.join(' ')}
+      aria-current={props.selected ? 'true' : undefined}
+      onClick={() => props.onOpen(props.messageKey)}
+      data-testid="row"
+    >
+      <span class="row-head">
+        <span class="initials" aria-hidden="true">
+          {initials(sender)}
         </span>
-        <span class="row-title">
-          <span class={tile ? `row-symbol row-tile row-tile--${tile}` : 'row-symbol'}>
-            <Icon name={rowIcon} />
-          </span>
-          <span class="t">{title(m)}</span>
-          {props.unread && <Icon name="chat" class="chat-unread" />}
-          {props.seen && <Icon name="check" class="seen" />}
-          {props.submission === 'sending' && <span class="spinner row-spinner" role="img" aria-label="Sending" />}
-          {props.submission === 'failed' && (
-            <span class="row-failed" role="img" aria-label="Couldn't send">
-              <Icon name="alert" />
-            </span>
-          )}
-          {props.unread && <span class="visually-hidden">Unread chat reply</span>}
-          {props.seen && <span class="visually-hidden">Seen</span>}
+        <span class="sender">{sender}{isProcessNotice(m) && ' · Automated notice'}</span>
+        <span class="time">{friendlyTime(postedAt(m))}</span>
+      </span>
+      <span class="row-title">
+        <span class={tile ? `row-symbol row-tile row-tile--${tile}` : 'row-symbol'}>
+          <Icon name={rowIcon} />
         </span>
-        {meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span>}
-        {body(m) && <span class="row-body">{body(m)}</span>}
-      </button>
-      <DismissProgress message={m} state={props.state} session={props.session} onFocus={props.onDismissFocus} />
-    </div>
+        <span class="t">{title(m)}</span>
+        {props.unread && <Icon name="chat" class="chat-unread" />}
+        {props.seen && <Icon name="check" class="seen" />}
+        {props.submission === 'sending' && <span class="spinner row-spinner" role="img" aria-label="Sending" />}
+        {props.submission === 'failed' && (
+          <span class="row-failed" role="img" aria-label="Couldn't send">
+            <Icon name="alert" />
+          </span>
+        )}
+        {props.unread && <span class="visually-hidden">Unread chat reply</span>}
+        {props.seen && <span class="visually-hidden">Seen</span>}
+      </span>
+      {meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span>}
+      {body(m) && <span class="row-body">{body(m)}</span>}
+    </button>
   );
-}
+});
 
 /** A chat reply row: the agent answered in a message's chat. */
-function ReplyRowView(p: { row: ReplyRow; quote: string | null; onOpen: () => void }) {
-  const { row } = p;
+const ReplyRowView = memo(function ReplyRowView(p: Omit<ReplyRow, 'key'> & {
+  dateKey: string; messageKey: string; quote: string | null; onOpen: (row: ReplyRow) => void;
+}) {
+  const row: ReplyRow = { ...p, key: p.messageKey };
   const m = row.message;
   const sender = m ? senderLabel(m) : row.key.split('\u0000')[0];
   const parent = m ? title(m) : row.key.split('\u0000')[1];
@@ -253,7 +258,7 @@ function ReplyRowView(p: { row: ReplyRow; quote: string | null; onOpen: () => vo
   const prio = row.priority === 'urgent' ? 'Urgent' : row.priority === 'high' ? 'High priority' : null;
   if (prio) meta.push(row.historical ? `Previous priority: ${prio}` : prio);
   return (
-    <button type="button" class={cls.join(' ')} onClick={p.onOpen} data-testid="reply-row">
+    <button type="button" class={cls.join(' ')} onClick={() => p.onOpen(row)} data-testid="reply-row">
       <span class="row-head">
         <Icon name="row-reply" class="reply-ic" />
         <span class="sender">
@@ -265,4 +270,4 @@ function ReplyRowView(p: { row: ReplyRow; quote: string | null; onOpen: () => vo
       {meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span>}
     </button>
   );
-}
+});
