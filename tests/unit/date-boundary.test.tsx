@@ -54,8 +54,10 @@ it('retains formatters at midnight and rebuilds them for a changed system zone o
     setup.mockClear();
     act(() => { vi.advanceTimersByTime(1000); });
     expect(el.textContent).toContain('Yesterday,');
-    expect(setup).not.toHaveBeenCalled();
+    expect(setup.mock.calls.filter(args => args.length === 0)).toHaveLength(1);
+    expect(setup.mock.calls.filter(args => args.length > 0)).toHaveLength(0);
     const beforeResume = el.textContent;
+    setup.mockClear();
     zone = 'Pacific/Honolulu';
     act(() => { window.dispatchEvent(new Event('pageshow')); });
     const expectedTime = new Original('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone })

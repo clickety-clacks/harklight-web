@@ -24,7 +24,7 @@ async function prepare(page: Page) {
   return cdp;
 }
 for (const width of [390, 1280]) for (const pane of ['Inbox', 'FYI', 'detail', 'saved history'] as const) {
-  for (const event of ['midnight', 'resume', 'focus'] as const) {
+  for (const event of ['midnight', 'resume', 'focus', 'zone at tick'] as const) {
     test(`${pane} dates refresh on ${event} at ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -52,7 +52,12 @@ for (const width of [390, 1280]) for (const pane of ['Inbox', 'FYI', 'detail', '
       // Let pending pane rendering finish before advancing only five seconds;
       // advancing a whole day can mask missing subscriptions with watchdog work.
       await page.clock.runFor(100);
-      if (event === 'midnight') await page.clock.runFor(5100);
+      if (event === 'midnight' || event === 'zone at tick') {
+        // No page event after this focused system-zone change: the pending
+        // scheduled boundary must re-check preferences before updating labels.
+        if (event === 'zone at tick') await cdp.send('Emulation.setTimezoneOverride', { timezoneId: 'America/New_York' });
+        await page.clock.runFor(5100);
+      }
       else if (event === 'focus') {
         // The local calendar date stays Jan 1. A day-only memo key cannot
         // refresh rows when the default time zone changes on resume.
@@ -62,7 +67,8 @@ for (const width of [390, 1280]) for (const pane of ['Inbox', 'FYI', 'detail', '
         await page.clock.setSystemTime(new Date('2026-01-02T08:00:00Z'));
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       }
-      await expect(label).toContainText(event === 'focus' ? '6:59 PM' : friendly ? 'Yesterday' : 'Yesterday, 11:59 PM');
+      const changedZone = event === 'focus' || event === 'zone at tick';
+      await expect(label).toContainText(changedZone ? friendly ? '6:59 PM' : 'Today, 6:59 PM' : friendly ? 'Yesterday' : 'Yesterday, 11:59 PM');
       if (friendly) await expect(label).not.toContainText('11:59 PM');
     });
   }
