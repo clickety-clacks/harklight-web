@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useRef } from 'preact/hooks';
+import { useDateBoundary } from './useDateBoundary';
 
 /** Stable event identity with the latest navigation/action closure. */
 export function useEvent<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
@@ -7,22 +8,9 @@ export function useEvent<A extends unknown[], R>(fn: (...args: A) => R): (...arg
   return useCallback((...args: A) => current.current(...args), []);
 }
 
-/** Memoized rows still refresh their friendly date labels at local midnight. */
-export function useDateKey() {
-  const [day, setDay] = useState(() => new Date().toDateString());
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = () => {
-      clearTimeout(timer);
-      const now = new Date();
-      setDay(now.toDateString());
-      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-      timer = setTimeout(refresh, midnight.getTime() - now.getTime());
-    };
-    refresh();
-    document.addEventListener('visibilitychange', refresh);
-    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refresh); };
-  }, []);
-  return day;
+/** Pass shared date/preference refreshes through the row memo boundary, even
+ * when a resumed page's locale or time zone changes on the same local date. */
+export function useDateKey(): string {
+  const tick = useDateBoundary();
+  return `${new Date().toDateString()}:${tick}`;
 }
-

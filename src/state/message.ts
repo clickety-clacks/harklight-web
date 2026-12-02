@@ -1,3 +1,4 @@
+import { formatDate } from './date-format';
 // How one held message reads on screen: its type, its sender label, its
 // answer controls and its status. Pure functions over the payload the Server
 // delivered, so they are easy to test.
@@ -278,10 +279,10 @@ export function friendlyTime(ms: number | null, now: Date = new Date()): string 
   const d = new Date(ms);
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diffDays = Math.round((day(now) - day(d)) / 86_400_000);
-  if (diffDays === 0) return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (diffDays === 0) return formatDate(d, { hour: 'numeric', minute: '2-digit' });
   if (diffDays === 1) return 'Yesterday';
-  if (diffDays >= 2 && diffDays <= 6) return d.toLocaleDateString(undefined, { weekday: 'long' });
-  return d.toLocaleDateString(undefined, { dateStyle: 'short' });
+  if (diffDays >= 2 && diffDays <= 6) return formatDate(d, { weekday: 'long' });
+  return formatDate(d, { dateStyle: 'short' });
 }
 
 /**
@@ -294,11 +295,11 @@ export function chatTime(ms: number | null | undefined, now: Date = new Date()):
   const d = new Date(ms);
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diffDays = Math.round((day(now) - day(d)) / 86_400_000);
-  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const time = formatDate(d, { hour: 'numeric', minute: '2-digit' });
   if (diffDays === 0) return `Today, ${time}`;
   if (diffDays === 1) return `Yesterday, ${time}`;
-  if (diffDays >= 2 && diffDays <= 6) return `${d.toLocaleDateString(undefined, { weekday: 'long' })}, ${time}`;
-  return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}, ${time}`;
+  if (diffDays >= 2 && diffDays <= 6) return `${formatDate(d, { weekday: 'long' })}, ${time}`;
+  return `${formatDate(d, { month: 'short', day: 'numeric', year: 'numeric' })}, ${time}`;
 }
 
 /** Whether the person still owes this message something. */
