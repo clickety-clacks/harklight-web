@@ -1,3 +1,4 @@
+import { useDateBoundary } from './useDateBoundary';
 import { chatTime } from '../state/message';
 import { isIncomingReply, isOwnTurn } from '../v2/model';
 import type { Ref } from 'preact';
@@ -149,6 +150,7 @@ export function SavedConversation(p: Pick<ChatProps, 'thread' | 'replyTarget' | 
 }
 
 export function Chat(p: ChatProps) {
+  useDateBoundary();
   // The draft lives above the chat, per message, so closing the chat (Escape,
   // a click outside) and opening it again brings back what was being written.
   const [text, setTextState] = useState(p.draft.text);

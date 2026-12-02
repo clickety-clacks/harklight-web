@@ -1,3 +1,4 @@
+import { useDateBoundary } from './useDateBoundary';
 import harklightNavy from '../brand/harklight-navy.svg?no-inline';
 import harklightMist from '../brand/harklight-mist.svg?no-inline';
 import { memo } from 'preact/compat';
@@ -39,6 +40,7 @@ export const InboxList = memo(function InboxList(props: {
   onNearEnd: () => void;
   phone: boolean;
 }) {
+  useDateBoundary();
   const dateKey = useDateKey();
   // Event handlers stay stable for memoized rows, but always use this render's
   // navigation functions (including the current tab and browser history).
