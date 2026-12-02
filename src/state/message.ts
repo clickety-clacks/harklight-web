@@ -158,6 +158,10 @@ export function isProgress(payload: JsonObject): boolean {
   return payload.message_type === 'fyi' && 'progress' in payload;
 }
 
+export function progressDismissed(m: HeldMessage | undefined): boolean {
+  return !!m && isProgress(m.payload) && m.v2?.progressDismissed === true;
+}
+
 const INTERNET_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
 
 /** Progress that has reached 100, readable by the iPhone app's rules. Anything else is not finished. */

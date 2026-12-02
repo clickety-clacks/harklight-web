@@ -3,7 +3,7 @@
 // free-order section headings and thread groups, as the iPhone app draws it.
 // Without a view it falls back to open messages first, newest first.
 
-import { belongsToReplied, fyiSeen, isFyi, isProgress, postedAt, progressFinished, senderLabel, type Priority } from './message';
+import { belongsToReplied, fyiSeen, progressDismissed, isFyi, isProgress, postedAt, progressFinished, senderLabel, type Priority } from './message';
 import type { State } from './store';
 import type { HeldMessage } from './types';
 import { keyOf } from './types';
@@ -94,9 +94,9 @@ export function onTab(s: State, key: string, tab: Tab, groupFyi: boolean): boole
   );
 }
 
-/** A newer revision replaces a superseded one; everything else stays listed, retracted messages included. */
+/** Superseded revisions and dismissed Progress leave the lists; cached detail stays readable. */
 function visible(m: HeldMessage): boolean {
-  return m.terminal?.state !== 'superseded';
+  return m.terminal?.state !== 'superseded' && !progressDismissed(m);
 }
 
 function rowDetails(s: State) {

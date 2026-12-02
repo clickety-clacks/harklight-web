@@ -88,6 +88,7 @@ export interface V2Item {
   createdAt?: number;
   score: number | null;
   seen: boolean;
+  progressDismissed?: boolean;
   /** entry_id the person has read through, and the newest origin reply. */
   readPosition: string | null;
   lastOriginReply: string | null;
