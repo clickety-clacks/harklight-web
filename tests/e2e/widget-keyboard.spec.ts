@@ -11,6 +11,10 @@ for (const width of [390, 1280]) {
     await expect(inbox).toHaveAttribute('tabindex', '0');
     await expect(replied).toHaveAttribute('tabindex', '-1');
     await inbox.focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('tabpanel')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(inbox).toBeFocused();
     for (const [key, selected] of [['ArrowRight', replied], ['ArrowRight', inbox], ['ArrowLeft', replied], ['Home', inbox], ['End', replied]] as const) {
       await page.keyboard.press(key);
       await expect(selected).toBeFocused();
@@ -22,9 +26,14 @@ for (const width of [390, 1280]) {
       expect(await page.locator('[role=tab]').evaluateAll(tabs => tabs.every(tab => document.getElementById(tab.getAttribute('aria-controls')!) !== null))).toBe(true);
     }
     await page.keyboard.press('Tab');
-    await expect(replied).not.toBeFocused();
+    await expect(page.getByRole('tabpanel')).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(replied).toBeFocused();
+    if (width === 390) {
+      const panel = await page.getByRole('tabpanel').boundingBox();
+      const tabs = await page.getByRole('tablist').boundingBox();
+      expect(tabs!.y).toBeGreaterThanOrEqual(panel!.y + panel!.height - 1);
+    }
   });
   test(`answer arrows select drafts, wrap and leave editors usable at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
