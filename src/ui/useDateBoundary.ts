@@ -10,13 +10,17 @@ function schedule(): void {
   clearTimeout(timer);
   const now = new Date();
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  timer = setTimeout(refresh, midnight.getTime() - now.getTime());
+  // A calendar boundary changes labels, not formatter preferences.
+  timer = setTimeout(updateLabels, midnight.getTime() - now.getTime());
 }
-function refresh(): void {
-  refreshDateFormats();
+function updateLabels(): void {
   tick++;
   for (const listener of listeners) listener();
   schedule();
+}
+function refresh(): void {
+  refreshDateFormats();
+  updateLabels();
 }
 function visible(): void {
   if (document.visibilityState === 'visible') refresh();
