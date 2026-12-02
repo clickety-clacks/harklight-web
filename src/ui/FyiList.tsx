@@ -5,6 +5,7 @@ import { body, fyiSeen, friendlyTime, initials, isProcessNotice, messageType, po
 import type { State } from '../state/store';
 import { compareCodePoints } from '../v2/model';
 import { DigestMarkdown, withoutDigestLabel } from './DigestMarkdown';
+import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
 
@@ -62,6 +63,7 @@ export interface FyiListMemory {
 
 export function FyiList(p: {
   tab: Tab;
+  state: State;
   items: Item[];
   incomplete: boolean;
   session: ClientSession;
@@ -96,13 +98,16 @@ export function FyiList(p: {
     (a, b) => level(b) - level(a) || (b.message.v2?.score ?? 0) - (a.message.v2?.score ?? 0) || byPosted(a, b));
   const unseen = p.tab === 'inbox' ? items.filter((item) => !item.seen) : [];
   // When a Seen button disappears, move focus to the next Seen button or the heading.
-  const focused = useRef<{ key: string; index: number } | null>(null);
+  const focused = useRef<{ key: string; index: number; dismiss?: boolean } | null>(null);
   useLayoutEffect(() => {
     const was = focused.current;
-    if (!p.active || !was || unseen.some((item) => item.key === was.key)) return;
+    if (!p.active || !was || (was.dismiss ? items : unseen).some((item) => item.key === was.key)) return;
     focused.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
-    const next = list.current?.querySelectorAll<HTMLElement>('button.fyi-seen:not(:disabled)')[was.index];
+    const row = list.current?.querySelectorAll<HTMLElement>('.fyi-open')[was.index];
+    const next = was.dismiss
+      ? row?.closest('article')?.querySelector<HTMLElement>('.progress-dismiss button:not(:disabled)') ?? row
+      : list.current?.querySelectorAll<HTMLElement>('button.fyi-seen:not(:disabled)')[was.index];
     (next ?? heading.current)?.focus();
   });
   const markAll = async () => {
@@ -168,13 +173,17 @@ export function FyiList(p: {
                   )}
                   {body(message) && <span class="row-body">{body(message)}</span>}
                 </button>
-                {seen ? <span class="fyi-seen">Seen</span> : (
-                  <button class="btn btn--bordered fyi-seen" type="button" aria-label={`Mark seen: ${title(message)}`} disabled={!p.canWrite || marking || sending}
-                    onFocus={() => (focused.current = { key, index: unseen.findIndex((item) => item.key === key) })} onClick={() => void p.session.markFyiSeen(message)}>
-                    <Icon name="row-check" />
-                    {sending ? 'Marking…' : failed ? 'Retry Seen' : 'Seen'}
-                  </button>
-                )}
+                <div class="fyi-row-actions">
+                  <DismissProgress message={message} state={p.state} session={p.session}
+                    onFocus={() => (focused.current = { key, index: items.findIndex((item) => item.key === key), dismiss: true })} />
+                  {seen ? <span class="fyi-seen">Seen</span> : (
+                    <button class="btn btn--bordered fyi-seen" type="button" aria-label={`Mark seen: ${title(message)}`} disabled={!p.canWrite || marking || sending}
+                      onFocus={() => (focused.current = { key, index: unseen.findIndex((item) => item.key === key) })} onClick={() => void p.session.markFyiSeen(message)}>
+                      <Icon name="row-check" />
+                      {sending ? 'Marking…' : failed ? 'Retry Seen' : 'Seen'}
+                    </button>
+                  )}
+                </div>
               </div>
               {failed && !seen && <p role="status">Could not mark this FYI seen.</p>}
             </article>
