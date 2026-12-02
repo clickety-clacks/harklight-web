@@ -1,3 +1,4 @@
+import { chatTime } from '../state/message';
 import { isIncomingReply, isOwnTurn } from '../v2/model';
 import type { Ref } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -81,7 +82,7 @@ function ConversationTurn(p: {
   return (
     <div ref={p.turnRef} class={mine ? 'turn turn--me' : 'turn'}
       data-seq={isIncomingReply(turn) && turn.seq !== null ? turn.seq : undefined}>
-      <span class="who">{mine ? 'You' : (turn.speaker?.display_name ?? p.sender)}</span>
+      <span class="who">{mine ? 'You' : (turn.speaker?.display_name ?? p.sender)}{turn.postedAt != null && ` · ${chatTime(turn.postedAt)}`}</span>
       <span class="turn-text">{turn.text}</span>
       {turn.files.map((f, i) => (
         <FileRow key={`${i}\u0000${f.name}`} file={f} download={p.attachments} fileHref={p.fileHref} />

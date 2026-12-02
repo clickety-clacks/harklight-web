@@ -71,6 +71,8 @@ function pushConv(w, k, frame) {
     message_id: m.message_id,
     origin: 'a'.repeat(64),
     request_revision: m.revision,
+    // Like the Server, every conversation entry carries when it was posted.
+    at_ms: Date.now(),
     ...frame,
   };
   if (frame.kind === 'read_position') delete ev.request_revision;

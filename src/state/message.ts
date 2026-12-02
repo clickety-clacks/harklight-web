@@ -280,6 +280,26 @@ export function friendlyTime(ms: number | null, now: Date = new Date()): string 
   return d.toLocaleDateString(undefined, { dateStyle: 'short' });
 }
 
+/**
+ * When a Chat message was posted, for its sender line: 'Today, 2:34 PM',
+ * 'Yesterday, 2:34 PM', the weekday within the last week, then a short date,
+ * with the year only when it is not this year. Browser locale throughout.
+ */
+export function chatTime(ms: number | null | undefined, now: Date = new Date()): string {
+  if (ms == null) return '';
+  const d = new Date(ms);
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diffDays = Math.round((day(now) - day(d)) / 86_400_000);
+  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (diffDays === 0) return `Today, ${time}`;
+  if (diffDays === 1) return `Yesterday, ${time}`;
+  if (diffDays >= 2 && diffDays <= 6) return `${d.toLocaleDateString(undefined, { weekday: 'long' })}, ${time}`;
+  const date = d.toLocaleDateString(undefined, d.getFullYear() === now.getFullYear()
+    ? { month: 'short', day: 'numeric' }
+    : { month: 'short', day: 'numeric', year: 'numeric' });
+  return `${date}, ${time}`;
+}
+
 /** Whether the person still owes this message something. */
 export function isOpen(m: HeldMessage): boolean {
   return m.terminal === null;
