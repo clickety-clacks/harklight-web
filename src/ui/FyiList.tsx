@@ -1,3 +1,4 @@
+import { useDateBoundary } from './useDateBoundary';
 import { memo } from 'preact/compat';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ClientSession } from '../client';
@@ -93,6 +94,7 @@ export const FyiList = memo(function FyiList(p: {
   close: () => void;
   openMessage: (key: string) => void;
 }) {
+  useDateBoundary();
   const dateKey = useDateKey();
   const [order, setOrder] = useState(p.memory.order);
   const [loading, setLoading] = useState(false);

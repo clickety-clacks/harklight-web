@@ -21,6 +21,21 @@ it('refreshes a mounted label at midnight and on resume, then removes its timer'
   act(() => render(null, el));
   expect(vi.getTimerCount()).toBe(0);
 });
+it('shares one clock across siblings and keeps it until the last consumer unmounts', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 0, 1, 23, 59, 59));
+  act(() => render(<><Label /><Label /></>, el));
+  expect(vi.getTimerCount()).toBe(1);
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(el.textContent?.match(/Yesterday,/g)).toHaveLength(2);
+  act(() => render(<Label />, el));
+  expect(vi.getTimerCount()).toBe(1);
+  vi.setSystemTime(new Date(2026, 0, 3, 12));
+  act(() => { window.dispatchEvent(new Event('pageshow')); });
+  expect(el.textContent).not.toContain('Yesterday,');
+  act(() => render(null, el));
+  expect(vi.getTimerCount()).toBe(0);
+});
 it('preserves the six-day cutoff, year edge, future dates and missing times', () => {
   const now = new Date(2026, 0, 2, 12);
   for (const days of [0, 1, 2, 6, 7, -1, 370]) {

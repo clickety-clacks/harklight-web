@@ -1,3 +1,4 @@
+import { useDateBoundary } from './useDateBoundary';
 import { useEffect, useState } from 'preact/hooks';
 import { body, chatTime, initials, isProcessNotice, messageType, senderLabel, title, TYPE_ICON } from '../state/message';
 import type { HeldMessage } from '../state/types';
@@ -8,6 +9,7 @@ export function MessageHeading({ message, timestamp }: {
   message: HeldMessage;
   timestamp: number | null;
 }) {
+  useDateBoundary();
   const sender = senderLabel(message);
   const heading = (
     <h2 class="msg-title" tabIndex={-1}>

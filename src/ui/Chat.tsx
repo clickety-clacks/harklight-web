@@ -126,6 +126,7 @@ function useReplyReadPosition(
 }
 
 export function SavedConversation(p: Pick<ChatProps, 'thread' | 'replyTarget' | 'sender' | 'attachments' | 'fileHref' | 'onReplyVisible'>) {
+  useDateBoundary();
   const content = useRef<HTMLElement>(null);
   const target = useRef<HTMLDivElement>(null);
   const turns = p.thread?.turns ?? [];
