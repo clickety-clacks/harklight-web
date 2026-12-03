@@ -32,6 +32,28 @@ describe('composing a custom form answer', () => {
       '{"cover":{"cover":"B","issue":18446744073709551617},"note":"  Exact note\\n🗺  ","location":{"x":500,"y":500},"details":[true,{"x":500,"y":500}]}',
     );
   });
+  it('sends a choice whose value is JSON null, or any other JSON, back exactly', () => {
+    for (const [value, expected] of [
+      [null, 'null'],
+      [{ nested: [1, null, 'x'], ok: false }, '{"nested":[1,null,"x"],"ok":false}'],
+      ['', '""'],
+      [0, '0'],
+    ] as const) {
+      const doc = parse(stringify(all)) as typeof all;
+      const cover = (doc.inputs as { id: string; actions: { id: string; value?: unknown }[] }[])
+        .find((input) => input.id === 'cover')!;
+      cover.actions.find((a) => a.id === 'cover-b')!.value = value;
+      const d = emptyDraft();
+      d.selected.cover = 'cover-b';
+      d.text.note = 'note';
+      d.points.location = { x: 1, y: 2 };
+      const c = compose(doc, d);
+      expect(c.ok).toBe(true);
+      if (!c.ok) return;
+      expect(stringify((c.answer as Record<string, unknown>).cover)).toBe(expected);
+    }
+  });
+
   it('sends a text action’s words as the input’s value', () => {
     const d = emptyDraft();
     d.selected.cover = 'note-action';
