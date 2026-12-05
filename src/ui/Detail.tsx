@@ -312,7 +312,7 @@ export function Detail(p: DetailProps) {
                 ) : (
                   // A picked choice's optional note sits in the same card frame and
                   // text field as the written choice, keeping the choice itself.
-                  <div key={c.id} class={form.choiceNotes && picked === c.id ? 'replycard replycard--on choice-noted' : undefined}>
+                  <div key={c.id} class={form.choiceNotes && picked === c.id ? noteCardClass(statusOf(c.id), sending && control !== c.id) : undefined}>
                     <ChoiceCard
                       choice={c}
                       on={picked === c.id}
@@ -325,11 +325,11 @@ export function Detail(p: DetailProps) {
                     />
                     {form.choiceNotes && picked === c.id && (
                       <>
+                        <textarea class="rc-pane" aria-label="Add a note" placeholder="Add a note (optional)" value={note} disabled={!editable}
+                          onInput={(e) => { if (failed) p.onEdit(); setNote(e.currentTarget.value); }} />
                         {failed && control === c.id && (
                           <button type="button" class="tool tool--inline rc-edit" onClick={p.onEdit}>Edit</button>
                         )}
-                        <textarea class="rc-pane" aria-label="Add a note" placeholder="Add a note (optional)" value={note} disabled={!editable}
-                          onInput={(e) => { if (failed) p.onEdit(); setNote(e.currentTarget.value); }} />
                       </>
                     )}
                   </div>
@@ -494,6 +494,15 @@ function ChoiceCard(p: {
       </span>
     </button>
   );
+}
+
+/** The reply card frame and states around a picked choice and its note. */
+function noteCardClass(status: Status, dim: boolean): string {
+  const cls = ['replycard', 'replycard--on', 'choice-noted'];
+  if (status === 'sending') cls.push('replycard--sending');
+  if (status === 'failed') cls.push('replycard--failed');
+  if (dim) cls.push('choice--dim');
+  return cls.join(' ');
 }
 
 function ReplyCard(p: {

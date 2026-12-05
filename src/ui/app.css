@@ -569,6 +569,12 @@
   border-radius: 0;
   background: transparent;
 }
+/* The choice keeps its Retry at the right of its row, so the note's Edit sits under the note. */
+.choice-noted .rc-edit {
+  position: static;
+  align-self: flex-end;
+  margin: 4px 12px 10px;
+}
 .rc-head {
   display: flex;
   align-items: flex-start;
