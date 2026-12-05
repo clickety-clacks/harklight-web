@@ -310,7 +310,9 @@ export function Detail(p: DetailProps) {
                     onEdit={p.onEdit}
                   />
                 ) : (
-                  <div key={c.id}>
+                  // A picked choice's optional note sits in the same card frame and
+                  // text field as the written choice, keeping the choice itself.
+                  <div key={c.id} class={form.choiceNotes && picked === c.id ? 'replycard replycard--on choice-noted' : undefined}>
                     <ChoiceCard
                       choice={c}
                       on={picked === c.id}
@@ -322,11 +324,13 @@ export function Detail(p: DetailProps) {
                       onRetry={p.onRetry}
                     />
                     {form.choiceNotes && picked === c.id && (
-                      <label class="choice-note">Add a note
-                        <textarea class="rc-pane" aria-label="Add a note" value={note} disabled={!editable}
+                      <>
+                        {failed && control === c.id && (
+                          <button type="button" class="tool tool--inline rc-edit" onClick={p.onEdit}>Edit</button>
+                        )}
+                        <textarea class="rc-pane" aria-label="Add a note" placeholder="Add a note (optional)" value={note} disabled={!editable}
                           onInput={(e) => { if (failed) p.onEdit(); setNote(e.currentTarget.value); }} />
-                        {failed && control === c.id && <button type="button" class="tool tool--inline" onClick={p.onEdit}>Edit</button>}
-                      </label>
+                      </>
                     )}
                   </div>
                 ),
