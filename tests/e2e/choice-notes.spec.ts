@@ -83,6 +83,15 @@ test('Retry preserves choice, note and key; Edit creates a new intent', async ({
   await page.getByRole('button', { name: 'Send answer' }).click();
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  // The failed note keeps its card: Edit sits inside it, clear of Retry.
+  const card = page.locator('.choice-noted');
+  await expect(card).toHaveClass(/replycard--failed/);
+  const box = (await card.boundingBox())!;
+  const edit = (await page.getByRole('button', { name: 'Edit', exact: true }).boundingBox())!;
+  const retry = (await page.getByRole('button', { name: 'Retry', exact: true }).boundingBox())!;
+  expect(edit.y).toBeGreaterThanOrEqual(box.y);
+  expect(edit.y + edit.height).toBeLessThanOrEqual(box.y + box.height);
+  expect(edit.y >= retry.y + retry.height || edit.y + edit.height <= retry.y).toBe(true);
   let frames = (await control(page, 'state')).answerFrames;
   expect(frames.at(-1)).toEqual(frames.at(-2));
   const originalKey = frames.at(-1).op_id;
