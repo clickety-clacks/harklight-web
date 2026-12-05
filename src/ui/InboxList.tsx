@@ -220,6 +220,7 @@ const MessageRow = memo(function MessageRow(props: {
 }) {
   const m = props.message;
   const progress = isProgress(m.payload);
+  const identity = `identity-${encodeURIComponent(props.messageKey)}`;
   const type = messageType(m.payload);
   const sender = senderLabel(m);
   const replied = props.tab === 'replied';
@@ -243,20 +244,20 @@ const MessageRow = memo(function MessageRow(props: {
     <button
       type="button"
       class={cls.join(' ')}
-      aria-label={progress ? title(m) : undefined}
+      aria-labelledby={progress ? `${identity}-head ${identity}-title ${identity}-meta ${identity}-body` : undefined}
       aria-describedby={progress ? `progress-${encodeURIComponent(props.messageKey)}` : undefined}
       aria-current={props.selected ? 'true' : undefined}
       onClick={() => props.onOpen(props.messageKey)}
       data-testid="row"
     >
-      <span class="row-head">
+      <span class="row-head" id={`${identity}-head`}>
         <span class="initials" aria-hidden="true">
           {initials(sender)}
         </span>
         <span class="sender">{sender}{isProcessNotice(m) && ' · Automated notice'}</span>
         <span class="time">{friendlyTime(postedAt(m))}</span>
       </span>
-      <span class="row-title">
+      <span class="row-title" id={`${identity}-title`}>
         <span class={tile ? `row-symbol row-tile row-tile--${tile}` : 'row-symbol'}>
           <Icon name={rowIcon} />
         </span>
@@ -272,9 +273,9 @@ const MessageRow = memo(function MessageRow(props: {
         {props.unread && <span class="visually-hidden">Unread chat reply</span>}
         {props.seen && <span class="visually-hidden">Seen</span>}
       </span>
-      {meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span>}
+      {meta.length > 0 && <span class="row-meta" id={`${identity}-meta`}>{meta.join(' · ')}</span>}
       {progress && <span id={`progress-${encodeURIComponent(props.messageKey)}`}><ProgressPreview message={m} /></span>}
-      {body(m) && <span class="row-body">{body(m)}</span>}
+      {body(m) && <span class="row-body" id={`${identity}-body`}>{body(m)}</span>}
     </button>
   );
 });

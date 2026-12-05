@@ -1,3 +1,4 @@
+import { messageRow } from './messageRow';
 import { expect, test, type Page } from '@playwright/test';
 const control = (page: Page, what: string, body: unknown = {}) => page.request.post(`/__fake/${what}`, { data: body });
 const title = 'Build progress';
@@ -28,13 +29,13 @@ for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as 
     const writes: string[] = [];
     page.on('request', r => { if (r.method() !== 'GET' && /\/v2\/items\//.test(r.url())) writes.push(new URL(r.url()).pathname); });
     await dismiss(page).click();
-    await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+    await expect(messageRow(page, title)).toHaveCount(0);
     expect(writes).toEqual([`/v2/items/${item.item_id}/dismiss`]);
     const after = await (await page.request.get(`/v2/items/${item.item_id}`)).json();
     expect(after.item.seen).toBe(item.seen);
     expect(after.item.chat.read_position).toBe(item.chat.read_position);
     await openList(page);
-    await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+    await expect(messageRow(page, title)).toHaveCount(0);
     // The existing history-backed direct detail remains readable when dismissed.
     await page.evaluate(key => { history.pushState({ selected: key, fyi: true, tab: 'inbox' }, '', '/inbox'); dispatchEvent(new PopStateEvent('popstate')); }, `${item.sender}\u0000${item.item_id}`);
     await expect(page.locator('.detail .msg-title')).toHaveText(title);
@@ -44,10 +45,10 @@ for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as 
     await expect(page.getByRole('textbox', { name: 'Write a message' })).toBeVisible();
     await control(page, 'revise', { title, message: { progress: progress(60) } });
     await openList(page);
-    await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(1);
+    await expect(messageRow(page, title)).toHaveCount(1);
     const current = await (await page.request.get('/v2/inbox')).json();
     expect(current.items.filter((i: any) => i.item_id === item.item_id)).toHaveLength(1);
-    await page.getByRole('button', { name: 'Automated progress', exact: true }).click();
+    await messageRow(page, 'Automated progress').click();
     await expect(page.locator('.detail .msg-title')).toHaveText('Automated progress');
     await expect(page.getByRole('button', { name: /^Chat/ })).toHaveCount(0);
     await expect(page.getByRole('textbox', { name: 'Write a message' })).toHaveCount(0);
@@ -57,7 +58,7 @@ for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as 
 test('capability absent offers no Dismiss control', async ({ page }) => {
   await setup(page, false); await openList(page);
   await expect(page.getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);
-  await page.getByRole('button', { name: title, exact: true }).click();
+  await messageRow(page, title).click();
   await expect(page.getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);
 });
 
@@ -72,9 +73,9 @@ test('stale dismissal refreshes the item and leaves it visible for a new intent'
   });
   await dismiss(page).click();
   await expect(page.getByText('Progress changed. Review it and dismiss again.')).toBeVisible();
-  await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
+  await expect(messageRow(page, title)).toBeVisible();
   await dismiss(page).click();
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+  await expect(messageRow(page, title)).toHaveCount(0);
 });
 
 test('lost response replays the exact key and body', async ({ page }) => {
@@ -89,7 +90,7 @@ test('lost response replays the exact key and body', async ({ page }) => {
   await expect.poll(() => attempts.length).toBe(2);
   expect(attempts[0].key).toBeTruthy();
   expect(attempts[1]).toEqual(attempts[0]);
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+  await expect(messageRow(page, title)).toHaveCount(0);
 });
 
 test('replay after newer Progress applies the current visible item', async ({ page }) => {
@@ -106,7 +107,7 @@ test('replay after newer Progress applies the current visible item', async ({ pa
   await dismiss(page).click();
   await expect.poll(() => attempts.length).toBe(2);
   expect(attempts[1]).toBe(attempts[0]);
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(1);
+  await expect(messageRow(page, title)).toHaveCount(1);
   await expect(dismiss(page)).toHaveText('Dismiss');
 });
 
@@ -116,7 +117,7 @@ for (const [status, error] of [[409, 'idempotency_conflict'], [400, 'unsupported
     await page.route('**/v2/items/*/dismiss', route => route.fulfill({ status, json: { error, retryable: false } }));
     await dismiss(page).click();
     await expect(page.getByText('Could not dismiss this Progress.')).toBeVisible();
-    await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
+    await expect(messageRow(page, title)).toBeVisible();
   });
 }
 
@@ -142,7 +143,7 @@ test('missing capability is off on list and detail', async ({ page }) => {
   });
   await openList(page);
   await expect(page.getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);
-  await page.getByRole('button', { name: title, exact: true }).click();
+  await messageRow(page, title).click();
   await expect(page.getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);
 });
 
@@ -153,7 +154,7 @@ for (const width of [390, 1280]) {
     await control(page, 'reply', { sender_id: 'agent:fixture', message_id: 'progress', text: 'An existing reply' });
     await openList(page);
     await dismiss(page).click();
-    await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+    await expect(messageRow(page, title)).toHaveCount(0);
     // Progress reply rows stay in the Inbox beside the section.
     const reply = page.getByTestId('reply-row').filter({ hasText: title });
     await expect(reply).toBeVisible();
@@ -177,7 +178,7 @@ for (const width of [390, 1280]) {
 test('identical Progress, timestamp refresh and unrelated edits keep dismissal across revisions', async ({ page }) => {
   await setup(page); await openList(page);
   await dismiss(page).click();
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+  await expect(messageRow(page, title)).toHaveCount(0);
   for (const message of [
     { progress: progress(30) },
     { progress: { ...progress(30), updated_at: '2026-02-01T00:00:00Z' } },
@@ -188,9 +189,9 @@ test('identical Progress, timestamp refresh and unrelated edits keep dismissal a
     expect(inbox.items.find((i: any) => i.message.title === title).progress_dismissed).toBe(true);
   }
   await openList(page);
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+  await expect(messageRow(page, title)).toHaveCount(0);
   await control(page, 'revise', { title, message: { progress: progress(80) } });
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(1);
+  await expect(messageRow(page, title)).toHaveCount(1);
 });
 
 for (const width of [390, 1280]) {
@@ -214,7 +215,7 @@ for (const width of [390, 1280]) {
     await expect(controls).toHaveCount(0);
     await expect(page.getByRole('tab', { name: 'Inbox', exact: true })).toBeFocused();
     await setup(page); await openList(page);
-    await page.getByRole('button', { name: title, exact: true }).click();
+    await messageRow(page, title).click();
     const detailDismiss = page.locator('.detail').getByRole('button', { name: `Dismiss: ${title}`, exact: true });
     await detailDismiss.focus();
     await page.keyboard.press('Enter');

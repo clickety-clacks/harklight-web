@@ -1,3 +1,4 @@
+import { messageRow } from './messageRow';
 import { expect, test, type Page } from '@playwright/test';
 const control = (page: Page, name: string, data: unknown = {}) => page.request.post(`/__fake/${name}`, { data });
 const seen = { schema: 'attention-client.actions/1', actions: [{ id: 'seen', label: 'Seen', kind: 'value', value: 'seen' }] };
@@ -34,10 +35,10 @@ for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as 
     await section.getByRole('button', { name: 'More…' }).press('Enter');
     await expect(section.getByTestId('row').nth(5)).toBeFocused();
     await expect(section.locator('.progress-row')).toHaveCount(7);
-    await expect(section.getByRole('button', { name: 'Running Seen', exact: true })).toBeVisible();
-    await expect(section.getByRole('button', { name: 'Finished', exact: true })).toBeVisible();
-    await expect(section.getByRole('button', { name: 'Running', exact: true })).toHaveAccessibleDescription(/30%.*Coding/);
-    await expect(section.getByRole('button', { name: 'Malformed', exact: true })).toContainText('Progress unavailable');
+    await expect(messageRow(section, 'Running Seen')).toBeVisible();
+    await expect(messageRow(section, 'Finished')).toBeVisible();
+    await expect(messageRow(section, 'Running')).toHaveAccessibleDescription(/30%.*Coding/);
+    await expect(messageRow(section, 'Malformed')).toContainText('Progress unavailable');
     await expect(section.getByRole('progressbar').first()).toHaveAttribute('aria-valuenow', '30');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await page.locator('.rows').evaluate(el => el.scrollTop = 0);
@@ -55,22 +56,22 @@ for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as 
     const more = section.getByRole('button', { name: 'More…' });
     if (await more.isVisible()) await more.click();
     await page.getByRole('button', { name: 'Mark seen: Running', exact: true }).click();
-    await expect(section.getByRole('button', { name: 'Running', exact: true })).toBeVisible();
+    await expect(messageRow(section, 'Running')).toBeVisible();
     const before = (await (await page.request.get('/v2/inbox')).json()).items.find((i: any) => i.message.title === 'Running');
     await page.getByRole('button', { name: 'Dismiss: Running', exact: true }).click();
-    await expect(section.getByRole('button', { name: 'Running', exact: true })).toHaveCount(0);
+    await expect(messageRow(section, 'Running')).toHaveCount(0);
     await control(page, 'revise', { title: 'Running', message: { progress: snapshot(60, 30) } });
-    await expect(section.getByRole('button', { name: 'Running', exact: true })).toHaveCount(1);
-    const running = section.getByRole('article').filter({ has: page.getByRole('button', { name: 'Running', exact: true }) });
+    await expect(messageRow(section, 'Running')).toHaveCount(1);
+    const running = section.getByRole('article').filter({ has: messageRow(page, 'Running') });
     await expect(running.locator('span.fyi-seen')).toHaveText('Seen');
     await expect(running.getByRole('button', { name: 'Mark seen: Running', exact: true })).toHaveCount(0);
     const after = (await (await page.request.get('/v2/inbox')).json()).items.filter((i: any) => i.item_id === before.item_id);
     expect(after).toHaveLength(1);
     await page.locator('.retracted-group summary').click();
-    await expect(page.getByRole('button', { name: 'Retracted', exact: true })).toBeVisible();
+    await expect(messageRow(page, 'Retracted')).toBeVisible();
     await page.getByRole('tab', { name: 'Replied', exact: true }).click();
-    for (const title of ['Finished Seen', 'Expired', 'Answered']) await expect(section.getByRole('button', { name: title, exact: true })).toBeVisible();
-    await expect(section.getByRole('button', { name: 'Running Seen', exact: true })).toHaveCount(0);
+    for (const title of ['Finished Seen', 'Expired', 'Answered']) await expect(messageRow(section, title)).toBeVisible();
+    await expect(messageRow(section, 'Running Seen')).toHaveCount(0);
     await page.screenshot({ path: `../evidence/progress-history-${width}-${colorScheme}.png`, fullPage: true });
     await page.getByRole('button', { name: 'Open seen FYIs' }).click();
     await expect(page.locator('.fyi-open')).toHaveCount(1);
@@ -89,13 +90,13 @@ for (const width of [390, 1280]) {
     ] as const) await control(page, 'send', { message: { sender_id: 'agent:fixture', message_id: id, title: id, progress: null, ...extra } });
     await page.goto('/inbox#preview');
     const section = page.locator('.progress-section');
-    await expect(section.getByRole('button', { name: 'Request Progress', exact: true })).toBeVisible();
+    await expect(messageRow(section, 'Request Progress')).toBeVisible();
     for (const title of ['Request Progress', 'Request Seen Progress']) {
       await expect(page.getByRole('button', { name: `Dismiss: ${title}`, exact: true })).toHaveCount(0);
     }
     await expect(section.getByRole('button', { name: 'Mark seen: Request Progress', exact: true })).toHaveCount(0);
     await expect(section.getByRole('button', { name: 'Dismiss: Malformed FYI Progress', exact: true })).toBeVisible();
-    await section.getByRole('button', { name: 'Request Progress', exact: true }).click();
+    await messageRow(section, 'Request Progress').click();
     await expect(page.locator('.detail .msg-title')).toHaveText('Request Progress');
     await expect(page.locator('.detail').getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);
     await page.locator('.detail').getByRole('radio', { name: 'Reply', exact: true }).click();
@@ -104,7 +105,7 @@ for (const width of [390, 1280]) {
     const writes: string[] = [];
     page.on('request', r => { if (r.method() === 'POST' && /\/v2\/items\//.test(r.url())) writes.push(new URL(r.url()).pathname); });
     await section.getByRole('button', { name: 'Mark seen: Request Seen Progress', exact: true }).click();
-    await expect(section.getByRole('button', { name: 'Request Seen Progress', exact: true })).toHaveCount(0);
+    await expect(messageRow(section, 'Request Seen Progress')).toHaveCount(0);
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatch(/\/answer$/);
   });

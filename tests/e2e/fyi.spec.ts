@@ -212,7 +212,7 @@ test('Seen on the message itself leaves unfinished Progress open', async ({ page
   const writes = seenWrites(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/inbox#preview');
-  await article(page, 'Progress one').getByRole('button', { name: 'Progress one', exact: true }).click();
+  await article(page, 'Progress one').getByTestId('row').click();
   expect(writes).toEqual([]);
   await page.locator('button.seen-under').click();
   await expect(page.getByTestId('seen-done')).toBeVisible();
@@ -230,7 +230,7 @@ test('finished Progress that is already marked Seen offers nothing on its own pa
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.reload();
   await page.getByRole('tab', { name: 'Replied', exact: true }).click();
-  await article(page, 'Progress done').getByRole('button', { name: 'Progress done', exact: true }).click();
+  await article(page, 'Progress done').getByTestId('row').click();
   await expect(page.getByTestId('seen-done')).toBeVisible();
   await expect(page.locator('button.seen-under')).toHaveCount(0);
   expect(writes).toEqual([]);
@@ -300,7 +300,7 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
   await tabTo(page, 'Inbox');
   await expect(article(page, 'Answered elsewhere')).toHaveCount(0);
   await expect(article(page, 'Retracted later')).toHaveCount(0);
-  await article(page, 'No Seen action').getByRole('button', { name: 'No Seen action', exact: true }).click();
+  await article(page, 'No Seen action').getByTestId('row').click();
   await expect(page.getByRole('radio', { name: 'Reply' }).or(page.getByRole('textbox', { name: 'Reply' })).first()).toBeVisible();
   await expect(page.getByTestId('seen-done')).toHaveCount(0);
 });
@@ -315,7 +315,7 @@ test('a substantive edit clears flag-only Progress Seen in the same tab', async 
   await expect(item.locator('.fyi-seen')).toHaveText('Seen');
   expect((await fake(page, 'revise', { title: 'No Seen action', message: { body: 'New request details' } })).ok()).toBe(true);
   await expect(item.getByRole('button', { name: 'Mark seen: No Seen action' })).toBeVisible();
-  await item.getByRole('button', { name: 'No Seen action', exact: true }).click();
+  await item.getByTestId('row').click();
   await expect(page.getByTestId('seen-done')).toHaveCount(0);
   await expect(page.getByRole('radio', { name: 'Reply' }).or(page.getByRole('textbox', { name: 'Reply' })).first()).toBeVisible();
 });
