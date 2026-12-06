@@ -513,6 +513,59 @@ test('answers a custom form with pictures: picks a cover', async ({ page }) => {
   expect((await control(page, 'state')).lastAnswer.answer).toEqual({ cover: 'B' });
 });
 
+/** Answer the cover question with a cover, as the person does. */
+async function pickCover(page: Page, cover: RegExp) {
+  await openInbox(page);
+  await openRow(page, 'Which cover for the November issue?');
+  await page.getByRole('radio', { name: cover }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByTestId('answered')).toBeVisible();
+}
+
+/** Reload, then open the answered cover question from Replied. */
+async function reopenAnsweredCover(page: Page) {
+  await page.reload();
+  await page.getByRole('tab', { name: 'Replied' }).click();
+  await openRow(page, 'Which cover for the November issue?');
+}
+
+test('after answering a picture choice and reloading, the answered card shows the picked label and picture', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await pickCover(page, /Use cover A/);
+  // Today's Server takes no selections, so none are sent.
+  expect((await control(page, 'state')).answerFrames.at(-1).body).not.toHaveProperty('selections');
+  await reopenAnsweredCover(page);
+  const card = page.getByTestId('answered');
+  await expect(card).toContainText('Use cover A');
+  await expect(card).not.toContainText('{');
+  await expect(card.getByRole('img', { name: 'Cover A, blue stripes' })).toBeVisible();
+  await expect(card.locator('svg image')).toHaveCount(1);
+  await expect(page.getByText('Cover chosen')).toBeVisible();
+});
+
+test('an answered picture choice with nothing kept says Answered with its closing scene, never the result', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await pickCover(page, /Use cover A/);
+  await page.evaluate(() => localStorage.clear());
+  await reopenAnsweredCover(page);
+  await expect(page.getByTestId('answered')).toHaveText('Answered');
+  await expect(page.getByText('Cover chosen')).toBeVisible();
+});
+
+test('a Server that takes selections gets them, and its served selections show the pick without a kept record', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await control(page, 'ui1-selections', { on: true });
+  await pickCover(page, /Use cover B/);
+  const body = (await control(page, 'state')).answerFrames.at(-1).body;
+  expect(body.result).toEqual({ cover: 'B' });
+  expect(body.selections).toEqual([{ input: 'cover', action: 'b' }]);
+  await page.evaluate(() => localStorage.clear());
+  await reopenAnsweredCover(page);
+  const card = page.getByTestId('answered');
+  await expect(card).toContainText('Use cover B');
+  await expect(card.getByRole('img', { name: 'Cover B, plain amber' })).toBeVisible();
+});
+
 test('draws the Server view: a chat reply row opens the chat without reporting an open, and finished messages sit under History', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openInbox(page);

@@ -363,6 +363,9 @@ export function answeredText(m: HeldMessage, localLabel: string | null): string 
       return c?.label ?? (o.value !== undefined ? jsonText(o.value) : null);
     }
     case 'result':
-      return localLabel ?? jsonText(o.value ?? null);
+      // A custom form's result is the sender's template filled in, not what
+      // the person picked; the answered card shows the kept submission or
+      // just Answered, never the raw value.
+      return localLabel;
   }
 }

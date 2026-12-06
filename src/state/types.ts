@@ -48,6 +48,8 @@ export interface Terminal {
   seq: number;
   retracted: boolean;
   outcome: AnswerOutcome | null;
+  /** What a custom form's answer picked, when the Server serves it. */
+  selections?: import('../v2/wire').Selection[];
 }
 
 export interface WireFile {

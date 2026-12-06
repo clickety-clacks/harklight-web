@@ -55,6 +55,7 @@ function terminalOf(t: Terminal | null | undefined, rev: number): HeldTerminal |
   return {
     state: outcome?.kind === 'no_comment' ? 'no_comment' : 'answered',
     seq: rev, retracted: false, outcome,
+    ...(t.selections ? { selections: t.selections } : {}),
     ...(t.speaker && t.answer_id ? { speaker: t.speaker, answerId: t.answer_id } : {}),
   };
 }

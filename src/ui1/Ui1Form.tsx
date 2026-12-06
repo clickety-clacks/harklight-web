@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { integerValue } from '../state/json';
 import type { WireFile } from '../state/types';
-import { actionTextKey, toPoint, type Action, type Draft, type Input, type Point } from './form';
+import { actionTextKey, summaryParts, toPoint, type Action, type Draft, type Input, type Point } from './form';
 
 type Obj = Record<string, unknown>;
 
@@ -166,6 +166,26 @@ function ActionCard(p: {
         </span>
       </span>
     </button>
+  );
+}
+
+/** A sent answer for the answered card: each input's answer, labelled when
+ * the form has several, with a picked action's picture drawn as its card
+ * draws it. */
+export function SubmittedAnswer({ ctx }: { ctx: FormContext }) {
+  return (
+    <>
+      {summaryParts(ctx.doc, ctx.draft).map((part) => {
+        const ill = part.action?.kind === 'value' && part.action.illustration ? illustration(ctx.doc, part.action.illustration) : undefined;
+        return (
+          <div key={part.input.id} class="an-pick" data-testid="answered-pick">
+            {part.heading && <div>{part.heading}</div>}
+            {ill && <Illustration ill={ill} ctx={ctx} />}
+            <div>{part.line}</div>
+          </div>
+        );
+      })}
+    </>
   );
 }
 
