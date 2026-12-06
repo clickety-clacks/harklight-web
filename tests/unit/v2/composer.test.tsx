@@ -151,9 +151,9 @@ describe('client API v2 answered card: the kind alone decides', () => {
     expect(answeredText(answered({ kind: 'seen' }), 'x')).toBeNull();
     expect(answeredText(answered({ kind: 'no_comment' }), 'x')).toBeNull();
   });
-  it('renders a result of any JSON type, including null, 0, false and empty string', () => {
-    for (const [value, text] of [[null, 'null'], [0, '0'], [false, 'false'], ['', ''], [{ cover: 'B' }, '{"cover":"B"}'], [[1, 2], '[1,2]']] as const) {
-      expect(answeredText(answered({ kind: 'result', value: value as never }, { answer_ui: ui1 }), null)).toBe(text);
+  it('never shows a custom form result of any JSON type as the answer', () => {
+    for (const value of [null, 0, false, '', { cover: 'B' }, [1, 2]]) {
+      expect(answeredText(answered({ kind: 'result', value: value as never }, { answer_ui: ui1 }), null)).toBeNull();
     }
     // This tab's own answer shows its form summary.
     expect(answeredText(answered({ kind: 'result', value: { cover: 'B' } }, { answer_ui: ui1 }), 'Use cover B')).toBe('Use cover B');

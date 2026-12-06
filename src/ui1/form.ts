@@ -104,16 +104,26 @@ export function compose(doc: Obj, draft: Draft): Composed {
   return { ok: true, answer };
 }
 
-/** The answered card's text: each input's answer, labelled when there are
- * several, as the app summarizes a sent answer. */
-export function summarize(doc: Obj, draft: Draft): string {
+/** One answered input, as the answered card shows it: its label when the form
+ * has several inputs, the answer's line, and the picked action when it is one. */
+export interface SummaryPart {
+  input: Input;
+  heading: string | null;
+  line: string;
+  action?: Action;
+}
+
+/** Each input's answer, labelled when there are several, as the app
+ * summarizes a sent answer. */
+export function summaryParts(doc: Obj, draft: Draft): SummaryPart[] {
   const inputs = inputsOf(doc);
-  const parts: string[] = [];
+  const parts: SummaryPart[] = [];
   for (const input of inputs) {
     let line: string | null = null;
+    let picked: Action | undefined;
     if (input.kind === 'response') {
-      const action = input.actions.find((a) => a.id === draft.selected[input.id]);
-      if (action) line = action.kind === 'value' ? action.label : (draft.actionText[actionTextKey(input.id, action.id)] ?? '');
+      picked = input.actions.find((a) => a.id === draft.selected[input.id]);
+      if (picked) line = picked.kind === 'value' ? picked.label : (draft.actionText[actionTextKey(input.id, picked.id)] ?? '');
     } else if (input.kind === 'text') {
       const t = draft.text[input.id] ?? '';
       if (t !== '') line = t;
@@ -122,9 +132,72 @@ export function summarize(doc: Obj, draft: Draft): string {
       if (p) line = `Horizontal ${p.x}, vertical ${p.y}`;
     }
     if (line === null) continue;
-    parts.push(inputs.length > 1 && input.label !== 'Response' ? `${input.label}\n${line}` : line);
+    parts.push({ input, heading: inputs.length > 1 && input.label !== 'Response' ? input.label : null, line, ...(picked ? { action: picked } : {}) });
   }
-  return parts.join('\n');
+  return parts;
+}
+
+/** The answered card's text: each input's answer, labelled when there are
+ * several, as the app summarizes a sent answer. */
+export function summarize(doc: Obj, draft: Draft): string {
+  return summaryParts(doc, draft)
+    .map((p) => (p.heading ? `${p.heading}\n${p.line}` : p.line))
+    .join('\n');
+}
+
+/** One input's part of a sent answer, as the Server takes and serves it. */
+export interface Selection {
+  input: string;
+  action?: string;
+  text?: string;
+  point?: Point;
+}
+
+/** The selections a sent answer carries: each input and what it produced,
+ * the same values the result was composed from. */
+export function selectionsOf(doc: Obj, draft: Draft): Selection[] {
+  const out: Selection[] = [];
+  for (const input of inputsOf(doc)) {
+    if (input.kind === 'response') {
+      const action = input.actions.find((a) => a.id === draft.selected[input.id]);
+      if (!action) continue;
+      out.push(
+        action.kind === 'text'
+          ? { input: input.id, action: action.id, text: draft.actionText[actionTextKey(input.id, action.id)] ?? '' }
+          : { input: input.id, action: action.id },
+      );
+    } else if (input.kind === 'text') {
+      out.push({ input: input.id, text: draft.text[input.id] ?? '' });
+    } else {
+      const p = draft.points[input.id];
+      if (p) out.push({ input: input.id, point: { x: p.x, y: p.y } });
+    }
+  }
+  return out;
+}
+
+/** The draft served selections describe, or null when any of them names an
+ * input or action this form does not have, or misses what its input needs. */
+export function draftFromSelections(doc: Obj, selections: Selection[]): Draft | null {
+  if (selections.length === 0) return null;
+  const inputs = inputsOf(doc);
+  const draft = emptyDraft();
+  for (const s of selections) {
+    const input = inputs.find((i) => i.id === s.input);
+    if (!input) return null;
+    if (input.kind === 'response') {
+      const action = input.actions.find((a) => a.id === s.action);
+      if (!action) return null;
+      draft.selected[input.id] = action.id;
+      if (action.kind === 'text') draft.actionText[actionTextKey(input.id, action.id)] = s.text ?? '';
+    } else if (input.kind === 'text') {
+      draft.text[input.id] = s.text ?? '';
+    } else {
+      if (!s.point) return null;
+      draft.points[input.id] = { x: s.point.x, y: s.point.y };
+    }
+  }
+  return draft;
 }
 
 /** Map a pointer position inside the drawing to the app's 0..1000 grid. */

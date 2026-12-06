@@ -61,6 +61,8 @@ export interface State {
   loaded: boolean;
   chatAvailable: boolean;
   choiceNotes: boolean;
+  /** Send a custom form answer's selections (the Server takes them). */
+  ui1Selections: boolean;
   fileLimits: { inline: number; cap: number | null; ui1?: Ui1Limits } | null;
 }
 
@@ -82,6 +84,7 @@ export function initialState(): State {
     chatAvailable: true,
     fileLimits: null,
     choiceNotes: false,
+    ui1Selections: false,
   };
 }
 

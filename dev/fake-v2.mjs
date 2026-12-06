@@ -133,7 +133,7 @@ function terminalOf(w, m) {
         ...(o.kind === 'choice' ? { id: o.id, label: o.label, ...(typeof o.note === 'string' ? { note: o.note } : {}) } : {}),
       }
     : null;
-  return { state, at_ms, ...(answer ? { answer } : {}), by_this_person: state === 'answered' };
+  return { state, at_ms, ...(answer ? { answer } : {}), ...(t.answer_selections ? { selections: t.answer_selections } : {}), by_this_person: state === 'answered' };
 }
 
 function convOf(w, m) {
@@ -410,7 +410,7 @@ export async function serveV2(req, res, url, w, ctx) {
         answer_ui_limits: PUBLISHED_UI1_LIMITS,
         retention_days: 30,
       },
-      features: { progress_dismissal: w.progressDismissal === true, choice_notes: w.choiceNotes === true, server_matched_push_routing: true, priority_level_editing: true,
+      features: { progress_dismissal: w.progressDismissal === true, choice_notes: w.choiceNotes === true, ui1_selections: w.ui1Selections === true, server_matched_push_routing: true, priority_level_editing: true,
         ...(w.sharedMessages !== undefined ? { shared_messages: w.sharedMessages } : {}) },
       ...(w.sharedViewer ? { principal: { kind: 'person', person_id: w.sharedViewer.id } } : {}),
     });
@@ -584,7 +584,9 @@ function answer(req, res, w, raw, body, item, k, ctx, done) {
   const run = () => {
     const ui = item.payload.answer_ui;
     const actions = ui && ui.schema === 'attention-client.actions/1' && Array.isArray(ui.actions) ? ui.actions : [];
-    const extra = Object.keys(body).filter((x) => !['request_revision', 'choice', 'comment', 'result'].includes(x));
+    // Selections ride with a result, only on a Server that takes them; an
+    // older one refuses the unknown member like any other.
+    const extra = Object.keys(body).filter((x) => !['request_revision', 'choice', 'comment', 'result'].includes(x) && !(x === 'selections' && w.ui1Selections && 'result' in body && Array.isArray(body.selections)));
     // Presence counts: "result": null is a result whose value is null.
     const given = ['choice', 'comment', 'result'].filter((x) => x in body);
     if (extra.length || !Number.isInteger(body.request_revision) || (given.length > 1 && !(w.choiceNotes && given.length === 2 && 'choice' in body && typeof body.comment === 'string' && actions.some((a) => a.id === body.choice && a.kind === 'value' && a.id !== 'seen')))) return [400, { error: 'invalid_field', retryable: false }];
@@ -631,7 +633,7 @@ function answer(req, res, w, raw, body, item, k, ctx, done) {
         : text !== undefined
           ? { kind: 'reply', text }
           : undefined;
-    ctx.terminate(k, { state: 'answered', by: 'answer', ...(outcome ? { answer_outcome: outcome } : {}) });
+    ctx.terminate(k, { state: 'answered', by: 'answer', ...(outcome ? { answer_outcome: outcome } : {}), ...(isResult && body.selections ? { answer_selections: body.selections } : {}) });
     w.lastAnswer = { key: k, answer: value };
     return [200, done()];
   };
@@ -804,6 +806,9 @@ export function v2Control(w, what, body) {
   switch (what) {
     case 'progress-dismissal':
       w.progressDismissal = body.on === true;
+      return true;
+    case 'ui1-selections':
+      w.ui1Selections = body.on === true;
       return true;
     case 'change-shared-scope':
       v.continuations.clear();

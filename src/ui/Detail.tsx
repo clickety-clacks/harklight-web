@@ -14,7 +14,8 @@ import {
 import type { LocalAnswer } from '../state/store';
 import type { HeldMessage, Json, WireFile } from '../state/types';
 import { compose, emptyDraft, summarize, terminalScene, type Draft } from '../ui1/form';
-import { Scene } from '../ui1/Ui1Form';
+import { Scene, SubmittedAnswer } from '../ui1/Ui1Form';
+import { submittedDraft } from '../ui1/submissions';
 import { MessageContent, MessageHeading } from './MessageContent';
 import { Icon } from './Icon';
 
@@ -92,6 +93,14 @@ export function Detail(p: DetailProps) {
   // Only an answer the Server took may speak for the message; a refused one
   // (say, the phone answered first) never shows as the answer.
   const kept = local?.state === 'accepted' ? local : undefined;
+  // A custom form's sent answer, when this browser kept it: what was picked,
+  // with its pictures. Without it the card says Answered; a form's raw result
+  // is never shown as the answer.
+  const noComment = m.terminal?.state === 'no_comment' || !!kept?.noComment;
+  const submitted =
+    form.kind === 'ui1' && answered && !noComment
+      ? (submittedDraft(m, form.doc) ?? (kept?.control === 'form' && kept.draft ? (kept.draft as Draft) : null))
+      : null;
   const shared = m.v2?.shared;
   const canRespond = !shared || shared.answer_policy === null || shared.can_answer;
   const open = canRespond && m.terminal === null && !answered && !seenDone && !ended;
@@ -251,10 +260,11 @@ export function Detail(p: DetailProps) {
             <AnsweredCard
               by={m.terminal?.speaker?.display_name}
               note={m.terminal?.outcome?.note ?? kept?.note}
-              text={
-                m.terminal?.state === 'no_comment' || kept?.noComment
-                  ? 'No comment'
-                  : (answeredText(m, kept?.label ?? null) ?? 'Answered')
+              text={noComment ? 'No comment' : (answeredText(m, kept?.label ?? null) ?? 'Answered')}
+              picks={
+                form.kind === 'ui1' && submitted ? (
+                  <SubmittedAnswer ctx={{ doc: form.doc, draft: submitted, onDraft: null, files: m.firstFiles, imageUrl: p.imageUrl }} />
+                ) : undefined
               }
             />
           )}
@@ -602,14 +612,22 @@ const REFUSAL_TEXT: Record<string, string> = {
 };
 
 /** A confirmed answer: the check and what was answered, with no heading. */
-function AnsweredCard(p: { text: string; by?: string; note?: string }) {
+function AnsweredCard(p: { text: string; by?: string; note?: string; picks?: ComponentChildren }) {
   const text = p.by ? `Answered by ${p.by}${p.text === 'Answered' ? '' : ` · ${p.text}`}` : p.text;
   return (
     <div class="answered" data-testid="answered">
       <span class="an-check" role="img" aria-label="Answered">
         <Icon name="check" />
       </span>
-      <div class="an-text">{text}{p.note && <div class="an-note">{p.note}</div>}</div>
+      {p.picks ? (
+        <div class="an-text an-text--picks">
+          {p.by && <div>{`Answered by ${p.by}`}</div>}
+          {p.picks}
+          {p.note && <div class="an-note">{p.note}</div>}
+        </div>
+      ) : (
+        <div class="an-text">{text}{p.note && <div class="an-note">{p.note}</div>}</div>
+      )}
     </div>
   );
 }

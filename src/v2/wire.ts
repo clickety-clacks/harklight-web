@@ -94,6 +94,16 @@ export interface Terminal {
   answer?: Answer;
   /** By any client of this person. */
   by_this_person?: boolean;
+  /** What a custom form's answer picked, when the answering client sent it. */
+  selections?: Selection[];
+}
+
+/** One custom form input's part of a sent answer (attention-client.ui/1 ids). */
+export interface Selection {
+  input: string;
+  action?: string;
+  text?: string;
+  point?: { x: number; y: number };
 }
 
 export interface Item {
@@ -351,13 +361,40 @@ export function readTerminal(v: unknown): Terminal | null {
   const answer = readAnswer(o.answer);
   const speaker = o.state === 'answered' ? readSpeaker(o.speaker) : undefined;
   const answer_id = id(o.answer_id);
+  const selections = readSelections(o.selections);
   return {
     state: o.state as TerminalState,
     at_ms: int(o.at_ms, 0) ?? 0,
     ...(answer ? { answer } : {}),
+    ...(selections ? { selections } : {}),
     by_this_person: o.by_this_person === true,
     ...(speaker && answer_id ? { speaker, answer_id } : {}),
   };
+}
+
+/** Selections, read leniently: an element without an input id, or a member
+ * of the wrong type, is left out. */
+function readSelections(v: unknown): Selection[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const coord = (n: unknown) => {
+    const value = n instanceof RawNumber ? Number(n.text) : n;
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  };
+  return v.flatMap((e): Selection[] => {
+    const o = obj(e);
+    const input = id(o?.input);
+    if (!o || !input) return [];
+    const action = id(o.action);
+    const p = obj(o.point);
+    const x = coord(p?.x);
+    const y = coord(p?.y);
+    return [{
+      input,
+      ...(action ? { action } : {}),
+      ...(typeof o.text === 'string' ? { text: o.text } : {}),
+      ...(x !== null && y !== null ? { point: { x, y } } : {}),
+    }];
+  });
 }
 
 function readAvailability(v: unknown): { state: AvailabilityState } | undefined {
@@ -539,6 +576,8 @@ export interface Me {
   sharedMessages: boolean;
   choiceNotes: boolean;
   progressDismissal: boolean;
+  /** The Server takes and serves a custom form answer's selections. */
+  ui1Selections: boolean;
   personId: string | null;
   paused: boolean;
   /** Per-file upload cap in bytes, or null for none. */
@@ -559,6 +598,7 @@ export function readMe(v: unknown): Me | null {
     sharedMessages: obj(o.features)?.shared_messages === true,
     choiceNotes: obj(o.features)?.choice_notes === true,
     progressDismissal: obj(o.features)?.progress_dismissal === true,
+    ui1Selections: obj(o.features)?.ui1_selections === true,
     personId: id(obj(o.principal)?.person_id),
     paused: obj(o.account)?.state === 'paused',
     uploadCap: int(cap, 0),

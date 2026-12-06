@@ -18,6 +18,8 @@ import type { Config } from '../config';
 import { parse } from '../state/json';
 import type { LocalAnswer, Store } from '../state/store';
 import type { ChatSend, HeldMessage, Json } from '../state/types';
+import { selectionsOf, type Draft } from '../ui1/form';
+import { keepSubmission, ui1Doc } from '../ui1/submissions';
 import { parseUi1Limits } from '../ui1/validate';
 import { ErrorLog, type ErrorDetails } from './errorLog';
 import { browserDeviceName, FocusReporter, type FocusScreen } from './focus';
@@ -550,6 +552,7 @@ export class V2Session {
         // The answer-screen limits the Server publishes; the web's own generous set otherwise.
         const ui1 = parseUi1Limits(me.answerUiLimits);
         s.choiceNotes = me.choiceNotes;
+        s.ui1Selections = me.ui1Selections;
         s.progressDismissal = me.progressDismissal;
         s.fileLimits = { inline: me.inlineBudget, cap: me.uploadCap, ...(ui1 ? { ui1 } : {}) };
       });
@@ -991,7 +994,12 @@ export class V2Session {
     const body: Record<string, unknown> = { request_revision: m.revision };
     // The Seen action's id is `seen` (state/message seenValue).
     if (opts.seen) body.choice = 'seen';
-    else if (opts.control === 'form') body.result = value;
+    else if (opts.control === 'form') {
+      body.result = value;
+      // Only a Server that takes selections gets them; older ones refuse the member.
+      const doc = ui1Doc(m);
+      if (this.store.state.ui1Selections && doc && opts.draft) body.selections = selectionsOf(doc, opts.draft as Draft);
+    }
     else if (opts.text !== undefined) body.comment = opts.text;
     else {
       body.choice = opts.control;
@@ -1071,6 +1079,18 @@ export class V2Session {
     return this.resendAnswer(key, w);
   }
 
+  /** An accepted custom form answer is kept in this browser, so the answered
+   * card can show what was picked after a reload or in another tab. */
+  private keepFormSubmission(key: string, w: FrozenWrite): void {
+    const a = this.store.state.answers.get(key);
+    const m = this.store.state.messages.get(key);
+    if (w.op !== 'answer' || a?.resend !== w || a.control !== 'form' || !a.draft || !m) return;
+    const doc = ui1Doc(m);
+    const revision = (w.body as { request_revision?: unknown }).request_revision;
+    if (!doc || typeof revision !== 'number') return;
+    keepSubmission(m.message_id, revision, doc, a.draft as Draft);
+  }
+
   /** Update an answer's state, unless it was edited into a new answer meanwhile. */
   private setAnswer(key: string, patch: Partial<LocalAnswer>, w: FrozenWrite): void {
     this.store.update((s) => {
@@ -1090,7 +1110,10 @@ export class V2Session {
         // Progress keeps its Seen on the item, which the agent may change again.
         const m = this.store.state.messages.get(key);
         if (w.op === 'seen' && m && (m.v2?.shared?.answer_policy === null || isProgress(m.payload))) this.store.update((s) => void (s.answers.get(key)?.resend === w && s.answers.delete(key)));
-        else this.setAnswer(key, { state: 'accepted', resend: undefined }, w);
+        else {
+          this.keepFormSubmission(key, w);
+          this.setAnswer(key, { state: 'accepted', resend: undefined }, w);
+        }
       } catch (e) {
         if (e instanceof Ended) return;
         if (e instanceof NetworkError) {
