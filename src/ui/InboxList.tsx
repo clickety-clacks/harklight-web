@@ -1,8 +1,11 @@
 import harklightNavy from '../brand/harklight-navy.svg?no-inline';
 import harklightMist from '../brand/harklight-mist.svg?no-inline';
+import type { VNode } from 'preact';
 import { memo } from 'preact/compat';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'preact/hooks';
+import type { ClientSession } from '../client';
 import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
+import type { Dismissal } from '../state/store';
 import { body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
@@ -68,17 +71,60 @@ export const InboxList = memo(function InboxList(props: {
     const row = button.closest<HTMLElement>('.row-with-actions');
     if (row && list.current) dismissedFocus.current = { row, index: [...list.current.querySelectorAll('.row-with-actions')].indexOf(row) };
   }, []);
-  const messageRow = (r: Row) => (
-    <div class="row-with-actions" key={r.key}>
-      <MessageRow
-        dateKey={dateKey} message={r.message} messageKey={r.key} priority={r.priority} history={r.history}
-        selected={r.key === props.selected}
-        unread={props.unread(r.key)} seen={props.seen(r.key)} needsAnswer={props.needsAnswer(r.key)}
-        tab={props.tab} submission={props.submission(r.key)} onOpen={openMessage}
+  // A row's element is reused while the row and what it draws are unchanged,
+  // so a live change re-renders only the rows it touched, not the whole list.
+  // Only this render's rows are kept, so rows that left hold no detached DOM.
+  const drawn = useRef<{ shared: unknown[]; rows: Map<object, Drawn> }>({ shared: [], rows: new Map() });
+  const shared = [dateKey, props.tab, props.progressDismissal, props.canWrite, props.session, openMessage, openReply, onDismissFocus];
+  const sameShared = shared.every((d, i) => d === drawn.current.shared[i]);
+  const previous = sameShared ? drawn.current.rows : new Map<object, Drawn>();
+  const now = new Map<object, Drawn>();
+  drawn.current = { shared, rows: now };
+  const messageRow = (r: Row) => {
+    const selected = r.key === props.selected;
+    const unread = props.unread(r.key);
+    const seen = props.seen(r.key);
+    const needsAnswer = props.needsAnswer(r.key);
+    const submission = props.submission(r.key);
+    const dismissal = isProgress(r.message.payload) ? props.dismissals.get(r.key) : undefined;
+    const held = previous.get(r);
+    if (held && held.selected === selected && held.unread === unread && held.seen === seen && held.needsAnswer === needsAnswer &&
+      held.submission === submission && held.dismissal === dismissal) {
+      now.set(r, held);
+      return held.node;
+    }
+    const node = (
+      <RowWithActions
+        key={r.key} row={r} dateKey={dateKey} selected={selected} unread={unread} seen={seen} needsAnswer={needsAnswer}
+        tab={props.tab} submission={submission} onOpen={openMessage} dismissal={dismissal}
+        progressDismissal={props.progressDismissal} canWrite={props.canWrite} session={props.session} onDismissFocus={onDismissFocus}
       />
-      {isProgress(r.message.payload) && <DismissProgress message={r.message} enabled={props.progressDismissal} canWrite={props.canWrite} submission={props.dismissals.get(r.key)} session={props.session} onFocus={onDismissFocus} />}
-    </div>
-  );
+    );
+    now.set(r, { selected, unread, seen, needsAnswer, submission, dismissal, node });
+    return node;
+  };
+  const replyRow = (e: ReplyRow) => {
+    const quote = props.replyText(e.key, e.conversationSeq);
+    const held = previous.get(e);
+    if (held && held.quote === quote) {
+      now.set(e, held);
+      return held.node;
+    }
+    const node = (
+      <ReplyRowView
+        dateKey={dateKey} {...e} key={`r:${e.key}`} messageKey={e.key}
+        quote={quote}
+        onOpen={openReply}
+      />
+    );
+    now.set(e, { quote, node });
+    return node;
+  };
+  const heading = (e: Extract<Entry, { type: 'heading' }>) => {
+    const held = previous.get(e) ?? { node: <ListHeading key={`h:${e.title}`} title={e.title} note={e.note} /> };
+    now.set(e, held);
+    return held.node;
+  };
   const tabs = (
     <div class={props.phone ? 'tabbar' : 'seg'} role="tablist" aria-label="Messages" onKeyDown={(event) => {
       const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
@@ -124,23 +170,10 @@ export const InboxList = memo(function InboxList(props: {
         }}
       >
         {props.fyiSummary}
-        {props.entries.map((e) => {
+        {listChildren(props.entries, (e) => {
           if (e.type === 'message') return messageRow(e);
-          if (e.type === 'heading')
-            return (
-              <div key={`h:${e.title}`} class="list-heading">
-                <span class="label">{e.title}</span>
-                {e.note && <span class="list-note">{e.note}</span>}
-              </div>
-            );
-          if (e.type === 'reply')
-            return (
-              <ReplyRowView
-                dateKey={dateKey} {...e} key={`r:${e.key}`} messageKey={e.key}
-                quote={props.replyText(e.key, e.conversationSeq)}
-                onOpen={openReply}
-              />
-            );
+          if (e.type === 'heading') return heading(e);
+          if (e.type === 'reply') return replyRow(e);
           if (e.type === 'retracted')
             return (
               <details class="retracted-group" key="retracted">
@@ -168,6 +201,95 @@ export const InboxList = memo(function InboxList(props: {
     </aside>
   );
 });
+
+/** A list entry's identity, stable across renders. */
+function entryId(e: Entry): string {
+  return e.type === 'message' ? `m:${e.key}` : e.type === 'reply' ? `r:${e.key}` : e.type === 'heading' ? `h:${e.title}`
+    : e.type === 'thread' ? `t:${e.id}` : 'retracted';
+}
+
+/** The run name a row ends, or null; worked out once per row object. */
+const endsRun = new WeakMap<Entry, string | null>();
+
+function boundary(id: string): boolean {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return (h >>> 0) % 32 === 0;
+}
+
+/**
+ * The list's children. Consecutive message and reply rows are drawn in runs
+ * (about 32 rows each), each run painting on its own, so a row arriving or
+ * changing does not make the browser revisit every row of a long list, and
+ * the page keeps a few hundred painted boxes rather than one per row. Every
+ * row stays in the page, so Find and keyboard focus reach all of them.
+ * A run ends after a row whose id hashes to a boundary, or before a heading,
+ * thread or the retracted group, and is named by that end: a row arriving or
+ * leaving inside a run leaves every run's name, and so its rows, in place.
+ */
+function listChildren(entries: Entry[], draw: (e: Entry) => VNode): VNode[] {
+  const out: VNode[] = [];
+  let run: VNode[] = [];
+  const end = (name: string) => {
+    if (run.length) out.push(<div class="row-run" key={`run:${name}`}>{run}</div>);
+    run = [];
+  };
+  for (const e of entries) {
+    if (e.type === 'message' || e.type === 'reply') {
+      run.push(draw(e));
+      let ends = endsRun.get(e);
+      if (ends === undefined) {
+        const id = entryId(e);
+        ends = boundary(id) ? id : null;
+        endsRun.set(e, ends);
+      }
+      if (ends !== null) end(ends);
+    } else {
+      end(`before:${entryId(e)}`);
+      out.push(draw(e));
+    }
+  }
+  end('end');
+  return out;
+}
+
+interface Drawn {
+  node: VNode;
+  selected?: boolean;
+  unread?: boolean;
+  seen?: boolean;
+  needsAnswer?: boolean;
+  submission?: 'sending' | 'failed' | null;
+  dismissal?: Dismissal;
+  quote?: string | null;
+}
+
+function ListHeading(props: { title: string; note?: string }) {
+  return (
+    <div class="list-heading">
+      <span class="label">{props.title}</span>
+      {props.note && <span class="list-note">{props.note}</span>}
+    </div>
+  );
+}
+
+function RowWithActions(props: {
+  row: Row; dateKey: string; selected: boolean; unread: boolean; seen: boolean; needsAnswer: boolean; tab: Tab;
+  submission: 'sending' | 'failed' | null; onOpen: (key: string) => void; dismissal: Dismissal | undefined;
+  progressDismissal: boolean; canWrite: boolean; session: ClientSession; onDismissFocus: (button: HTMLButtonElement) => void;
+}) {
+  const r = props.row;
+  return (
+    <div class="row-with-actions">
+      <MessageRow
+        dateKey={props.dateKey} message={r.message} messageKey={r.key} priority={r.priority} history={r.history}
+        selected={props.selected} unread={props.unread} seen={props.seen} needsAnswer={props.needsAnswer}
+        tab={props.tab} submission={props.submission} onOpen={props.onOpen}
+      />
+      {isProgress(r.message.payload) && <DismissProgress message={r.message} enabled={props.progressDismissal} canWrite={props.canWrite} submission={props.dismissal} session={props.session} onFocus={props.onDismissFocus} />}
+    </div>
+  );
+}
 
 function TabButton(props: { id: string; tab: Tab; label: string; icon: string; current: Tab; onTab: (t: Tab) => void }) {
   const on = props.tab === props.current;

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { InboxList } from '../../src/ui/InboxList';
 import { entries, type ReplyRow } from '../../src/state/inbox';
 import { Store } from '../../src/state/store';
-import { applyItem, Model, viewOf } from '../../src/v2/model';
+import { applyItem, applyRemoved, Model, viewOf } from '../../src/v2/model';
 import type { Item } from '../../src/v2/wire';
 
 const item = (id: string, rev = 1): Item => ({ item_id: id, rev, sender: 'example:agent', request_revision: 1,
@@ -105,5 +105,35 @@ describe('Inbox rendering', () => {
       expect(selectedRow.textContent).toContain('Unread chat reply'); expect(selectedRow.textContent).toContain('Seen');
       expect(selectedRow.querySelector('[aria-label="Couldn\'t send"]')).not.toBeNull();
     } finally { internal.__r = previous; render(null, el); el.remove(); }
+  });
+
+  it('keeps every row in the page and each unchanged row in place when items arrive and leave', async () => {
+    const store = new Store(); const model = new Model();
+    const id = (i: number) => `item-${String(i).padStart(4, '0')}`;
+    store.update(s => { for (let i = 1; i <= 300; i++) applyItem(s, model, item(id(i))); s.view = viewOf(s); });
+    const el = document.createElement('div'); document.body.append(el);
+    const draw = () => render(<InboxList dismissals={store.state.dismissals} progressDismissal={false} canWrite={true}
+      session={{ canWrite: () => true } as any} tab="inbox" order="priority" onOrder={() => {}} entries={entries(store.state, 'inbox')}
+      selected={null} expanded={new Set()} onToggleThread={() => {}} replyText={() => null} onOpenReply={() => {}}
+      morePages={false} unread={() => false} seen={() => false} needsAnswer={() => false} submission={() => null}
+      loaded onTab={() => {}} onOpen={() => {}} onSettings={() => {}} onNearEnd={() => {}} phone={false} />, el);
+    const rowFor = (title: string) => [...el.querySelectorAll<HTMLElement>('[data-testid=row]')].find(r => r.textContent?.includes(title));
+    try {
+      await act(draw);
+      expect(el.querySelectorAll('[data-testid=row]').length).toBe(300);
+      expect(el.querySelectorAll('.rows > .row-run').length).toBeGreaterThan(1);
+      const kept = [...el.querySelectorAll<HTMLElement>('[data-testid=row]')];
+      store.update(s => { applyItem(s, model, item(id(0))); applyRemoved(s, model, id(150), 2); s.view = viewOf(s); });
+      await act(draw);
+      const titles = [...el.querySelectorAll('[data-testid=row] .t')].map(t => t.textContent);
+      expect(titles.length).toBe(300);
+      expect(titles[0]).toBe(`${id(0)}-1`);
+      expect(titles).not.toContain(`${id(150)}-1`);
+      // Every row that neither arrived nor left is the same element as before.
+      for (const row of kept) {
+        const title = row.querySelector('.t')!.textContent!;
+        if (title !== `${id(150)}-1`) expect(rowFor(title)).toBe(row);
+      }
+    } finally { render(null, el); el.remove(); }
   });
 });

@@ -217,6 +217,13 @@
   min-height: 0;
   overflow-y: auto;
 }
+/* Each run of rows, and each group, paints on its own (InboxList), so a row
+   arriving or changing does not make the browser revisit every row of a long list. */
+.rows > :is(.row-run, .thread, .retracted-group) {
+  contain: paint;
+  /* Room for a row's focus ring (3px outline, 2px offset). */
+  overflow-clip-margin: 5px;
+}
 .rows-empty {
   padding: 32px 16px;
   text-align: center;

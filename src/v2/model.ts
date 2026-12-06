@@ -9,7 +9,7 @@ import { priorityOf } from '../state/message';
 import type { State } from '../state/store';
 import type { AnswerOutcome, HeldMessage, Terminal as HeldTerminal, Thread, Turn, WireFile } from '../state/types';
 import { keyOf, splitKey } from '../state/types';
-import { freeOrderValid, type FreeSection, type ListItem, type ServerView } from '../state/view';
+import { freeOrderValid, viewIndex, type FreeSection, type ListItem, type ServerView, type ViewEntry } from '../state/view';
 import type { Entry, FileRef, Item, Terminal } from './wire';
 
 /** Bookkeeping the store does not draw: tombstones and which threads are wanted. */
@@ -221,59 +221,101 @@ export function compareCodePoints(a: string, b: string): number {
   return a.length - b.length;
 }
 
+type ViewRow = { sort: string; tie: number; key: string; item: ListItem };
+type MessageRows = { turns: Turn[] | undefined; rows: ViewRow[]; entry: ViewEntry; grouped: boolean };
+
+/** Each held message's rows, kept while the message and its turns are the same objects. */
+const rowsOf = new WeakMap<HeldMessage, MessageRows>();
+/** A view's rows in order, so the next view can keep that order when no rank key moved. */
+const orderOf = new WeakMap<ServerView, ViewRow[]>();
+
+function messageRows(key: string, m: HeldMessage, turns: Turn[] | undefined): MessageRows {
+  const cached = rowsOf.get(m);
+  if (cached && cached.turns === turns) return cached;
+  const v = m.v2!;
+  const section: FreeSection = { state: v.section === 'resolved' ? 'history' : 'active', group: v.group ?? 'common' };
+  const rows: ViewRow[] = [{ sort: v.rankKey, tie: 1, key, item: { kind: 'message', key, section } }];
+  const reply = turns?.find((t) => t.id === v.lastOriginReply);
+  const read = turns?.find((t) => t.id === v.readPosition)?.seq;
+  const originUnread = !v.shared || v.readPosition === null ||
+    (read != null && reply?.seq != null ? reply.seq > read : v.replyRankKey !== null);
+  if ((v.unreadReplies ?? 0) > 0 && v.lastOriginReply && originUnread) {
+    const seq = reply?.seq ?? 0;
+    rows.push({
+      sort: v.replyRankKey ?? v.rankKey,
+      tie: 0,
+      key,
+      item: {
+        kind: 'reply',
+        key,
+        section: { state: 'active', group: v.replyGroup ?? 'common' },
+        conversationSeq: seq,
+        openAt: seq,
+        unseen: v.unreadReplies!,
+        historical: false,
+        priority: markOf(v.replyLevel, v.replyScore),
+      },
+    });
+  }
+  const entry: ViewEntry = { key, thread: v.thread, priority: markOf(v.level, v.score) };
+  const out = { turns, rows, entry, grouped: !!v.group };
+  rowsOf.set(m, out);
+  return out;
+}
+
+const compareRows = (a: ViewRow, b: ViewRow) => compareCodePoints(a.sort, b.sort) || a.tie - b.tie || compareCodePoints(a.key, b.key);
+
 /**
  * The inbox as the store's view: every item, ascending by rank key, with
  * today's sections. History is drawn for resolved items and the free-order
  * groups where they change. An item with unread agent chat replies also gets
  * a reply row, sorted by its own key in the same space (else just before the
  * item), drawn from Chat.unread_replies and the newest origin reply.
+ *
+ * A live change usually touches one item, so rows are rebuilt only for
+ * messages that changed, and the previous view's order is kept unless a row
+ * came, went or moved its rank key.
  */
 export function viewOf(s: State): ServerView {
-  const held = [...s.messages.entries()].filter(([, m]) => m.v2);
-  type Row = { sort: string; tie: number; key: string; item: ListItem };
-  const rows: Row[] = [];
+  const byKey = new Map<string, MessageRows>();
   let grouped = false;
-  for (const [key, m] of held) {
-    const v = m.v2!;
-    if (v.group) grouped = true;
-    const section: FreeSection = { state: v.section === 'resolved' ? 'history' : 'active', group: v.group ?? 'common' };
-    rows.push({ sort: v.rankKey, tie: 1, key, item: { kind: 'message', key, section } });
-    const turns = s.threads.get(key)?.turns;
-    const reply = turns?.find((t) => t.id === v.lastOriginReply);
-    const read = turns?.find((t) => t.id === v.readPosition)?.seq;
-    const originUnread = !v.shared || v.readPosition === null ||
-      (read != null && reply?.seq != null ? reply.seq > read : v.replyRankKey !== null);
-    if ((v.unreadReplies ?? 0) > 0 && v.lastOriginReply && originUnread) {
-      const seq = reply?.seq ?? 0;
-      rows.push({
-        sort: v.replyRankKey ?? v.rankKey,
-        tie: 0,
-        key,
-        item: {
-          kind: 'reply',
-          key,
-          section: { state: 'active', group: v.replyGroup ?? 'common' },
-          conversationSeq: seq,
-          openAt: seq,
-          unseen: v.unreadReplies!,
-          historical: false,
-          priority: markOf(v.replyLevel, v.replyScore),
-        },
-      });
+  let count = 0;
+  for (const [key, m] of s.messages) {
+    if (!m.v2) continue;
+    const r = messageRows(key, m, s.threads.get(key)?.turns);
+    byKey.set(key, r);
+    if (r.grouped) grouped = true;
+    count += r.rows.length;
+  }
+  const previous = s.view ? orderOf.get(s.view) : undefined;
+  let rows: ViewRow[] | null = null;
+  if (previous && previous.length === count) {
+    rows = new Array<ViewRow>(count);
+    for (let i = 0; i < count; i++) {
+      const old = previous[i];
+      const held = byKey.get(old.key)?.rows;
+      const row = held && (held[0].tie === old.tie ? held[0] : held[1]?.tie === old.tie ? held[1] : undefined);
+      if (!row || row.sort !== old.sort) {
+        rows = null;
+        break;
+      }
+      rows[i] = row;
     }
   }
-  rows.sort((a, b) => compareCodePoints(a.sort, b.sort) || a.tie - b.tie || compareCodePoints(a.key, b.key));
+  if (!rows) {
+    rows = [];
+    for (const r of byKey.values()) rows.push(...r.rows);
+    rows.sort(compareRows);
+  }
   const listItems = rows.map((r) => r.item);
   // Adjacent open items with the same (sender, thread) draw as one "N messages from" group.
-  const entries = rows
-    .filter((r) => r.item.kind === 'message')
-    .map((r) => {
-      const v = s.messages.get(r.key)!.v2!;
-      return { key: r.key, thread: v.thread, priority: markOf(v.level, v.score) };
-    });
+  const entries = rows.filter((r) => r.item.kind === 'message').map((r) => byKey.get(r.key)!.entry);
   // Free order (the groups and their headings) applies only when the Server
   // sends groups and they come in today's order.
-  return { entries, listItems, freeOrder: grouped && freeOrderValid(1, listItems) };
+  const view = { entries, listItems, freeOrder: grouped && freeOrderValid(1, listItems) };
+  orderOf.set(view, rows);
+  viewIndex.set(view, (key) => byKey.get(key)?.entry);
+  return view;
 }
 
 /**

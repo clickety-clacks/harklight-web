@@ -36,6 +36,9 @@ export interface ServerView {
   freeOrder: boolean;
 }
 
+/** Each view's entry for a message key, when its builder has them at hand. */
+export const viewIndex = new WeakMap<ServerView, (key: string) => ViewEntry | undefined>();
+
 const STATES: FreeState[] = ['active', 'history'];
 const GROUPS: FreeGroup[] = ['common', 'earlier_messages', 'earlier_chat_replies', 'earlier_chat_replies_unknown'];
 
