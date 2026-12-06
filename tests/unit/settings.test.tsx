@@ -3,8 +3,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG, mergeConfig } from '../../src/config';
 import { Settings } from '../../src/ui/Settings';
 
+// Every rendered Settings is unmounted after its test: an unmounted tree runs no
+// late effect, so a fetch from an earlier test can't reach a later test's stub.
+const mounted: HTMLElement[] = [];
+afterEach(() => {
+  for (const el of mounted.splice(0)) render(null, el);
+});
+
 function shown(overrides: Record<string, string | null>) {
   const el = document.createElement('div');
+  mounted.push(el);
   render(
     <Settings config={mergeConfig(DEFAULT_CONFIG, overrides)} displayName="Dana" connection="connected" onBack={() => {}} onSignOut={() => {}} />,
     el,
@@ -26,6 +34,7 @@ describe('settings links', () => {
 
 async function settled(overrides: Record<string, string | null>) {
   const el = document.createElement('div');
+  mounted.push(el);
   render(
     <Settings config={mergeConfig(DEFAULT_CONFIG, overrides)} displayName="Dana" connection="connected" onBack={() => {}} onSignOut={() => {}} />,
     el,

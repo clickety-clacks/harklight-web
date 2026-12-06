@@ -123,6 +123,10 @@ export interface Item {
   chat: {
     available: boolean;
     started: boolean;
+    /** When Chat closes (10 minutes after the item closes); absent from an older Server. */
+    closes_at_ms?: number;
+    /** True once Chat has closed. `available` does not turn false at close. */
+    closed?: boolean;
     read_position?: string | null;
     last_origin_reply?: string | null;
     /** Agent replies after the read position, counted by the Server. */
@@ -454,6 +458,8 @@ export function readItem(v: unknown): Item | null {
       // A malformed shared projection cannot grant ordinary Chat access.
       available: chat.available === true && (o.shared === undefined || shared !== undefined),
       started: chat.started === true,
+      ...(int(chat.closes_at_ms, 0) !== null ? { closes_at_ms: chat.closes_at_ms as number } : {}),
+      ...(typeof chat.closed === 'boolean' ? { closed: chat.closed } : {}),
       read_position: optId(chat.read_position),
       last_origin_reply: optId(chat.last_origin_reply),
       ...(int(chat.unread_replies, 0) !== null ? { unread_replies: chat.unread_replies as number } : {}),

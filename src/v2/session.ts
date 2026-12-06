@@ -1,4 +1,4 @@
-import { answerForm, canReplyToChat, fyiSeen, isProgress, seenKeepsOpen } from '../state/message';
+import { answerForm, canReplyToChat, canStartChatSend, fyiSeen, isProgress, seenKeepsOpen } from '../state/message';
 // The tab's session with Harklight Server over client API v2, behind the
 // store and the actions the UI calls:
 //
@@ -1155,7 +1155,7 @@ export class V2Session {
   async chat(m: HeldMessage, text: string, files: ChatSend['files']): Promise<void> {
     if (!m.v2) return;
     const key = keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id });
-    if (!canReplyToChat(this.store.state.messages.get(key))) return;
+    if (!canStartChatSend(this.store.state.messages.get(key))) return;
     const send: ChatSend = { op_id: newKey(), key, revision: m.revision, text, files, state: 'sending' };
     this.chatFiles.set(send.op_id, { keys: new Map(files.map((f) => [f.id, newKey()])), ids: new Map() });
     this.store.update((s) => {
@@ -1167,7 +1167,7 @@ export class V2Session {
 
   retryChat(opId: string): void {
     const c = this.store.state.chatSends.find((x) => x.op_id === opId);
-    if (!c || !canReplyToChat(this.store.state.messages.get(c.key))) return;
+    if (!c || !canStartChatSend(this.store.state.messages.get(c.key))) return;
     this.updateSend(opId, { state: 'sending', reason: undefined });
     void this.sendReply({ ...c, state: 'sending' });
   }
@@ -1257,6 +1257,15 @@ export class V2Session {
         if (e.token === 'unsupported') {
           // The item has no conversation: not possible, and never retried.
           this.updateSend(send.op_id, { state: 'closed', reason: 'unsupported', lookalike: undefined });
+          return;
+        }
+        if (e.token === 'already_closed') {
+          // The Server's clock closed Chat: show it closed, not a retryable failure.
+          this.store.update((s) => {
+            const m = s.messages.get(send.key);
+            if (m?.v2) s.messages.set(send.key, { ...m, v2: { ...m.v2, chatClosed: true } });
+          });
+          this.updateSend(send.op_id, { state: 'closed', reason: 'already_closed', lookalike: undefined });
           return;
         }
         const reason = e.token === 'payload_too_large' ? 'upload_cap_exceeded' : e.token === 'account_paused' ? 'inactive_account' : e.token;

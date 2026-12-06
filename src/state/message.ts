@@ -235,8 +235,26 @@ export function isProcessNotice(m: Pick<HeldMessage, 'payload'>): boolean {
   return m.payload.sender_kind === 'process';
 }
 
+/** Chat is closed once the Server says so, or its close time has passed. */
+export function chatTimedOut(m: HeldMessage | undefined, now: number = Date.now()): boolean {
+  const v = m?.v2;
+  return v?.chatClosed === true || (v?.chatClosesAt !== undefined && now >= v.chatClosesAt);
+}
+
+/** The next moment Chat closes on its own clock, if it is still to come. */
+export function chatClosesIn(m: HeldMessage | undefined, now: number = Date.now()): number | null {
+  const v = m?.v2;
+  if (!v || v.chatClosed === true || v.chatClosesAt === undefined || now >= v.chatClosesAt) return null;
+  return v.chatClosesAt - now;
+}
+
 export function canReplyToChat(m: HeldMessage | undefined): boolean {
   return !!m?.chat && !isProcessNotice(m) && m.v2?.shared?.chat_writable !== false;
+}
+
+/** Where a person starts or retries a send: also closed once the close time has passed. A send already under way is the Server's to refuse. */
+export function canStartChatSend(m: HeldMessage | undefined): boolean {
+  return canReplyToChat(m) && !chatTimedOut(m);
 }
 
 export function senderLabel(m: { sender_id: string; payload: JsonObject }): string {

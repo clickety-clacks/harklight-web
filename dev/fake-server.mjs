@@ -487,6 +487,14 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
         pushConv(world, key(m.sender_id, m.message_id), { kind: 'availability', availability: body.state, event_id: `av${world.convSeq + 1}` });
         return json(res, 200, { ok: true });
       }
+      case 'chat-window': {
+        // A message's Chat close time, closed flag, or a Server that refuses late sends (by title).
+        const m = [...world.messages.values()].find((x) => x.payload?.title === body.title);
+        if (!m) return json(res, 404, { error: 'no message with that title' });
+        for (const f of ['chatClosesAt', 'chatClosed', 'chatRefuse']) if (f in body) m[f] = body[f];
+        syncV2(world);
+        return json(res, 200, { ok: true });
+      }
       case 'remove': {
         const m = [...world.messages.values()].find((x) => x.payload?.title === body.title);
         if (!m) return json(res, 404, { error: 'no message with that title' });
