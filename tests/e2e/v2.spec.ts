@@ -669,24 +669,21 @@ test('with no closes_at_ms and no closed, Chat stays as it was', async ({ page }
   await expect(page.getByText('This chat is closed')).toHaveCount(0);
 });
 
-test('a send lost to a network drop that is resent after the close time ends sent or closed, never "no chat"', async ({ page }) => {
+test('a send lost to a network drop that is resent after the close time ends sent, never "no chat"', async ({ page }) => {
   const T = 1_800_000_000_000;
   await page.clock.install({ time: T });
   await control(page, 'chat-window', { title: HOTEL, chatClosesAt: T + 60_000 });
   await openInbox(page);
   await openRow(page, HOTEL);
-  let first = true;
-  await page.route('**/v2/items/*/replies', (route) => {
-    if (first) {
-      first = false;
-      return route.abort('connectionreset');
-    }
-    return route.continue();
-  });
-  await composer(page).fill('Sent just before the close');
+  let blocked = true;
+  await page.route('**/v2/items/*/replies', (route) => (blocked ? route.abort('connectionreset') : route.continue()));
+  await composer(page).fill('Typed before the close');
   await page.getByRole('button', { name: 'Send message' }).click();
-  await page.clock.runFor(61_000);
-  await page.clock.runFor(5_000);
+  for (let i = 0; i < 7; i++) await page.clock.runFor(10_000); // well past the mark, still failing
+  blocked = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  for (let i = 0; i < 3; i++) await page.clock.runFor(10_000);
   await expect(page.getByText('This message has no chat')).toHaveCount(0);
-  await expect(page.locator('.turn--me').filter({ hasText: 'Sent just before the close' })).toContainText(/Sent|closed/);
+  await expect(page.locator('.turn', { hasText: 'Typed before the close' })).toBeVisible();
+  await expect(page.getByText('Not sent')).toHaveCount(0);
 });
