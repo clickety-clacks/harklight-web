@@ -146,3 +146,10 @@ export function httpsUrl(url: unknown): url is string {
 export function integratedAgentSetup(config: Config): boolean {
   return config.componentsPath === '/connect-agent' && sameOriginPath(config.connectAgentContentPath);
 }
+
+/** Agent setup is a hosted account page (such as /account/agents): it opens
+ * in the same tab, and the first-agent prompt records its outcome there. */
+export function accountAgentSetup(config: Config): boolean {
+  return !!config.accountUrl && sameOriginPath(config.accountUrl) && sameOriginPath(config.componentsPath) &&
+    config.componentsPath.startsWith(config.accountUrl);
+}

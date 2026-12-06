@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { integratedAgentSetup, type Config } from '../config';
+import { accountAgentSetup, integratedAgentSetup, type Config } from '../config';
 import type { ConnectionState } from '../state/types';
 import { Icon } from './Icon';
 import { SignOutDialog } from './SignOutDialog';
@@ -121,7 +121,7 @@ export function Settings(props: {
             </a>
           )}
           {config.componentsPath && (
-            <a class="grow" href={config.componentsPath} target={integratedAgentSetup(config) ? undefined : "_blank"} rel="noopener"
+            <a class="grow" href={config.componentsPath} target={integratedAgentSetup(config) || accountAgentSetup(config) ? undefined : "_blank"} rel="noopener"
               onClick={props.onConnectAgent}>
               <span class="grow-l">Connect an agent</span>
               <span class="grow-v">

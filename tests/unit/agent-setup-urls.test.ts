@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { httpsUrl, integratedAgentSetup, sameOriginPath, type Config } from '../../src/config';
+import { accountAgentSetup, httpsUrl, integratedAgentSetup, sameOriginPath, type Config } from '../../src/config';
 
 describe('agent setup URL checks', () => {
   it('accepts root-relative paths on this origin', () => {
@@ -25,5 +25,12 @@ describe('agent setup URL checks', () => {
     expect(integratedAgentSetup({ ...base, connectAgentContentPath: '/api/connect-agent' })).toBe(true);
     expect(integratedAgentSetup({ ...base, connectAgentContentPath: '/\t/evil.example/api' })).toBe(false);
     expect(integratedAgentSetup({ ...base, componentsPath: '/components', connectAgentContentPath: '/api/connect-agent' })).toBe(false);
+  });
+
+  it('treats a setup page under the hosted account as an account page', () => {
+    const base = { accountUrl: '/account/' } as Config;
+    expect(accountAgentSetup({ ...base, componentsPath: '/account/agents' })).toBe(true);
+    expect(accountAgentSetup({ ...base, componentsPath: '/components' })).toBe(false);
+    expect(accountAgentSetup({ ...base, accountUrl: '', componentsPath: '/account/agents' })).toBe(false);
   });
 });
