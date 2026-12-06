@@ -72,9 +72,19 @@ export const InboxList = memo(function InboxList(props: {
       : el.matches('.progress-dismiss button') ? '.progress-dismiss button' : null;
     focused.current = control || el === row ? { el, row: row.dataset.rowKey!, control } : null;
   };
-  // Removal fires no focusout with somewhere to go, so the row is kept until focus really moves.
+  // Focus moving out of the list forgets the row. A focusout with nowhere to
+  // go is either a blur to the page or the element being removed: after the
+  // commit (which refocuses a redrawn row first), an element still in the
+  // page was blurred, so it is forgotten too.
   const onFocusOut = (event: FocusEvent) => {
-    if (event.relatedTarget && !list.current?.contains(event.relatedTarget as Node)) focused.current = null;
+    if (event.relatedTarget) {
+      if (!list.current?.contains(event.relatedTarget as Node)) focused.current = null;
+      return;
+    }
+    const el = event.target as HTMLElement;
+    queueMicrotask(() => {
+      if (focused.current?.el === el && el.isConnected) focused.current = null;
+    });
   };
   const dismissedFocus = useRef<{ row: HTMLElement; index: number } | null>(null);
   useLayoutEffect(() => {
