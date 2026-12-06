@@ -3,7 +3,7 @@ import heronNavy from '../brand/heron-navy.svg?no-inline';
 import heronMist from '../brand/heron-mist.svg?no-inline';
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { integratedAgentSetup, type Config } from '../config';
+import { accountAgentSetup, integratedAgentSetup, type Config } from '../config';
 import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession } from '../client';
 import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
@@ -109,6 +109,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const [firstAgentCsrf, setFirstAgentCsrf] = useState<string | null>(null);
   const recordedFirstAgentActions = useRef(new Set<'opened' | 'dismissed'>());
   const integratedConnect = integratedAgentSetup(config);
+  const accountConnect = accountAgentSetup(config);
   // Once the prompt is acted on it stays away for this browser session, even
   // across a reload, in case the account could not record the action.
   const [firstAgentDismissed, setFirstAgentDismissedState] = useState(() => firstAgentSuppressed());
@@ -130,7 +131,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   }, [firstAgentSettings]);
   const recordFirstAgentAction = useCallback((action: 'opened' | 'dismissed') => {
     setFirstAgentDismissed(true);
-    if (!integratedConnect || !firstAgentCsrf || recordedFirstAgentActions.current.has(action)) return;
+    if (!(integratedConnect || accountConnect) || !firstAgentCsrf || recordedFirstAgentActions.current.has(action)) return;
     recordedFirstAgentActions.current.add(action);
     void fetch('/account/first-agent-prompt', {
       method: 'POST',
@@ -139,7 +140,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': firstAgentCsrf },
       body: JSON.stringify({ action }),
     }).catch(() => undefined);
-  }, [integratedConnect, firstAgentCsrf]);
+  }, [integratedConnect, accountConnect, firstAgentCsrf]);
   const recordAgentSetupOpened = useCallback(() => recordFirstAgentAction('opened'), [recordFirstAgentAction]);
   const [restoredFyi] = useState(() => {
     const state = history.state as HistoryPane | null;
@@ -469,6 +470,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       event.preventDefault();
       setupFromInbox.current = page === 'inbox';
       go('connect-agent', null, false);
+    } else if (accountConnect) {
+      recordFirstAgentAction('opened');
     } else {
       setFirstAgentDismissed(true);
     }

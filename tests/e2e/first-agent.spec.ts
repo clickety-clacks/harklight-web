@@ -207,3 +207,32 @@ for (const from of ['inbox', 'settings', 'direct'] as const) {
   });
 }
 
+
+test('hosted account agent page opens in this tab from the prompt and Settings', async ({ page }) => {
+  await page.request.post('/__fake/reset');
+  await page.route('**/app/config.json', (route) => route.fulfill({ json: {
+    flags: { webClient: true },
+    componentsPath: '/account/agents',
+  } }));
+  await page.route('**/account/web-settings.json', (route) =>
+    route.fulfill({ json: { first_agent_prompt: true, first_agent_prompt_csrf_token: 'fixture-token' } }));
+  const actions: string[] = [];
+  await page.route('**/account/first-agent-prompt', (route) => {
+    expect(route.request().headers()['x-csrftoken']).toBe('fixture-token');
+    actions.push(route.request().postDataJSON().action);
+    return route.fulfill({ status: 204 });
+  });
+  await page.context().route('**/account/agents', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<h1>Connect your agents</h1>' }));
+  await page.goto('/inbox');
+  await page.getByRole('dialog', { name: 'Connect your first agent' }).getByRole('link', { name: 'Connect an agent' }).click();
+  await expect(page).toHaveURL(/\/account\/agents$/);
+  await expect(page.getByRole('heading', { name: 'Connect your agents' })).toBeVisible();
+  await expect.poll(() => actions).toEqual(['opened']);
+  await page.goto('/settings');
+  const link = page.getByRole('link', { name: 'Connect an agent' });
+  await expect(link).toHaveAttribute('href', '/account/agents');
+  await expect(link).not.toHaveAttribute('target', /.*/);
+  await link.click();
+  await expect(page).toHaveURL(/\/account\/agents$/);
+});
