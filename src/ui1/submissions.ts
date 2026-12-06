@@ -5,7 +5,7 @@
 // record is the only way to show what was picked after a reload.
 
 import type { HeldMessage } from '../state/types';
-import { actionTextKey, draftFromSelections, inputsOf, type Draft } from './form';
+import { actionTextKey, draftFromSelections, inputsOf, noteOf, type Draft } from './form';
 
 const STORAGE_KEY = 'harklight.ui1-submissions';
 
@@ -32,7 +32,7 @@ function readAll(): Records {
 }
 
 /** Only what the form's inputs answered: picked actions, the picked text
- * action's words, text inputs and points. */
+ * action's words, a picked value action's note, text inputs and points. */
 function trimmed(doc: Record<string, unknown>, draft: Draft): Draft {
   const out: Draft = { selected: {}, actionText: {}, text: {}, points: {} };
   for (const input of inputsOf(doc)) {
@@ -42,6 +42,8 @@ function trimmed(doc: Record<string, unknown>, draft: Draft): Draft {
       out.selected[input.id] = id;
       const k = actionTextKey(input.id, id);
       if (draft.actionText[k] !== undefined) out.actionText[k] = draft.actionText[k];
+      const note = noteOf(input, draft);
+      if (note) out.notes = { ...out.notes, [input.id]: note };
     } else if (input.kind === 'text') {
       if (draft.text[input.id] !== undefined) out.text[input.id] = draft.text[input.id];
     } else if (draft.points[input.id]) {

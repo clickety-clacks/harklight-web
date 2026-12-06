@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { integerValue } from '../state/json';
 import type { WireFile } from '../state/types';
+import { NoteField, noteCardClass } from '../ui/choiceNote';
 import { actionTextKey, summaryParts, toPoint, type Action, type Draft, type Input, type Point } from './form';
 
 type Obj = Record<string, unknown>;
@@ -16,6 +17,8 @@ export interface FormContext {
   /** Revision 1's delivered files, which image primitives name. */
   files: WireFile[];
   imageUrl: (f: WireFile) => Promise<string | null>;
+  /** Offer an optional note on a picked value action. */
+  notes?: boolean;
 }
 
 const num = (v: unknown) => Number(integerValue(v) ?? 0n);
@@ -104,17 +107,32 @@ function InputView({ input, ctx }: { input: Input; ctx: FormContext }) {
   return (
     <div class="u-input" role="radiogroup" aria-label={input.label}>
       {input.label !== 'Response' && <span class="u-label">{input.label}</span>}
-      {input.actions.map((a) => (
-        <ActionCard
-          key={a.id}
-          input={input}
-          action={a}
-          on={selected === a.id}
-          ctx={ctx}
-          onPick={() => set({ selected: { ...draft.selected, [input.id]: a.id } })}
-          onText={(t) => set({ actionText: { ...draft.actionText, [actionTextKey(input.id, a.id)]: t } })}
-        />
-      ))}
+      {input.actions.map((a) => {
+        const card = (
+          <ActionCard
+            key={a.id}
+            input={input}
+            action={a}
+            on={selected === a.id}
+            ctx={ctx}
+            onPick={() => set({ selected: { ...draft.selected, [input.id]: a.id } })}
+            onText={(t) => set({ actionText: { ...draft.actionText, [actionTextKey(input.id, a.id)]: t } })}
+          />
+        );
+        // A picked value action's optional note sits in the same card frame
+        // and field as a regular choice's note.
+        if (!ctx.notes || selected !== a.id || a.kind !== 'value') return card;
+        return (
+          <div key={a.id} class={noteCardClass(null, false)}>
+            {card}
+            <NoteField
+              value={draft.notes?.[input.id] ?? ''}
+              disabled={!onDraft}
+              onInput={(v) => set({ notes: { ...draft.notes, [input.id]: v } })}
+            />
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -182,6 +200,7 @@ export function SubmittedAnswer({ ctx }: { ctx: FormContext }) {
             {part.heading && <div>{part.heading}</div>}
             {ill && <Illustration ill={ill} ctx={ctx} />}
             <div>{part.line}</div>
+            {part.note && <div class="an-note">{part.note}</div>}
           </div>
         );
       })}

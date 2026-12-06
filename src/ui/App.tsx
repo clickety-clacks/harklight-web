@@ -563,6 +563,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       attachments={config.flags.attachments}
       answerForms={config.flags.answerForms}
       choiceNotes={s.choiceNotes}
+      ui1Notes={s.ui1Selections}
       ui1Limits={s.fileLimits?.ui1}
       imageUrl={imageUrl}
       canAct={canWrite}

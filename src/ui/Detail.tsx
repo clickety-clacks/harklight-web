@@ -16,6 +16,7 @@ import type { HeldMessage, Json, WireFile } from '../state/types';
 import { compose, emptyDraft, summarize, terminalScene, type Draft } from '../ui1/form';
 import { Scene, SubmittedAnswer } from '../ui1/Ui1Form';
 import { submittedDraft } from '../ui1/submissions';
+import { NoteField, noteCardClass } from './choiceNote';
 import { MessageContent, MessageHeading } from './MessageContent';
 import { Icon } from './Icon';
 
@@ -39,6 +40,8 @@ export interface DetailProps {
   /** Draw custom answer forms (attention-client.ui/1). */
   answerForms: boolean;
   choiceNotes?: boolean;
+  /** Offer an optional note on each custom form pick (the Server takes selections). */
+  ui1Notes?: boolean;
   /** The custom-screen bounds the Server published, when it did. */
   ui1Limits?: Ui1Limits;
   imageUrl: (f: WireFile) => Promise<string | null>;
@@ -335,8 +338,7 @@ export function Detail(p: DetailProps) {
                     />
                     {form.choiceNotes && picked === c.id && (
                       <>
-                        <textarea class="rc-pane" aria-label="Add a note" placeholder="Add a note (optional)" value={note} disabled={!editable}
-                          onInput={(e) => { if (failed) p.onEdit(); setNote(e.currentTarget.value); }} />
+                        <NoteField value={note} disabled={!editable} onInput={(v) => { if (failed) p.onEdit(); setNote(v); }} />
                         {failed && control === c.id && (
                           <button type="button" class="tool tool--inline rc-edit" onClick={p.onEdit}>Edit</button>
                         )}
@@ -375,6 +377,7 @@ export function Detail(p: DetailProps) {
                     : null,
                   files: m.firstFiles,
                   imageUrl: p.imageUrl,
+                  notes: p.ui1Notes === true,
                 }}
               />
               <AnswerRadioGroup label={form.reply ? 'Other answers' : 'No comment'}>
@@ -504,15 +507,6 @@ function ChoiceCard(p: {
       </span>
     </button>
   );
-}
-
-/** The reply card frame and states around a picked choice and its note. */
-function noteCardClass(status: Status, dim: boolean): string {
-  const cls = ['replycard', 'replycard--on', 'choice-noted'];
-  if (status === 'sending') cls.push('replycard--sending');
-  if (status === 'failed') cls.push('replycard--failed');
-  if (dim) cls.push('choice--dim');
-  return cls.join(' ');
 }
 
 function ReplyCard(p: {

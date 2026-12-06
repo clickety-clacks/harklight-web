@@ -104,6 +104,8 @@ export interface Selection {
   action?: string;
   text?: string;
   point?: { x: number; y: number };
+  /** The person's note on the picked action. */
+  note?: string;
 }
 
 export interface Item {
@@ -393,6 +395,7 @@ function readSelections(v: unknown): Selection[] | undefined {
       ...(action ? { action } : {}),
       ...(typeof o.text === 'string' ? { text: o.text } : {}),
       ...(x !== null && y !== null ? { point: { x, y } } : {}),
+      ...(typeof o.note === 'string' && o.note !== '' ? { note: o.note } : {}),
     }];
   });
 }

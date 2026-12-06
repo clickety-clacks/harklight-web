@@ -566,6 +566,65 @@ test('a Server that takes selections gets them, and its served selections show t
   await expect(card.getByRole('img', { name: 'Cover B, plain amber' })).toBeVisible();
 });
 
+test('a picture pick offers no note when the Server takes no selections', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openInbox(page);
+  await openRow(page, 'Which cover for the November issue?');
+  await page.getByRole('radio', { name: /Use cover B/ }).click();
+  await expect(page.getByRole('textbox', { name: 'Add a note' })).toHaveCount(0);
+  await expect(page.locator('.choice-noted')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByTestId('answered')).toContainText('Use cover B');
+  expect((await control(page, 'state')).answerFrames.at(-1).body).toEqual({ request_revision: 1, result: { cover: 'B' } });
+});
+
+for (const width of [390, 1280]) test(`a picture pick takes an optional note, sent with its selection and shown after reload, at ${width}`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 900 });
+  await control(page, 'ui1-selections', { on: true });
+  await openInbox(page);
+  await openRow(page, 'Which cover for the November issue?');
+  await expect(page.getByRole('textbox', { name: 'Add a note' })).toHaveCount(0);
+  await page.getByRole('radio', { name: /Use cover B/ }).click();
+  // The same frame and field as a regular choice's note.
+  const card = page.locator('.choice-noted');
+  await expect(card).toHaveClass('replycard replycard--on choice-noted');
+  await expect(card.getByRole('radio', { name: /Use cover B/ })).toBeVisible();
+  const note = card.getByRole('textbox', { name: 'Add a note', exact: true });
+  await expect(note).toHaveClass('rc-pane');
+  await expect(note).toHaveAttribute('placeholder', 'Add a note (optional)');
+  await note.fill('  The amber reads better on the newsstand.  ');
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath(`picture-note-${width}.png`), fullPage: true });
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const answered = page.getByTestId('answered');
+  await expect(answered.locator('.an-note')).toHaveText('The amber reads better on the newsstand.');
+  const body = (await control(page, 'state')).answerFrames.at(-1).body;
+  expect(body.result).toEqual({ cover: 'B' });
+  expect(body.selections).toEqual([{ input: 'cover', action: 'b', note: 'The amber reads better on the newsstand.' }]);
+  await reopenAnsweredCover(page);
+  await expect(answered).toContainText('Use cover B');
+  await expect(answered.getByRole('img', { name: 'Cover B, plain amber' })).toBeVisible();
+  await expect(answered.locator('.an-note')).toHaveText('The amber reads better on the newsstand.');
+  await page.screenshot({ path: info.outputPath(`picture-note-answered-${width}.png`), fullPage: true });
+  // The Server's served selections carry the note without this browser's record.
+  await page.evaluate(() => localStorage.clear());
+  await reopenAnsweredCover(page);
+  await expect(answered.locator('.an-note')).toHaveText('The amber reads better on the newsstand.');
+});
+
+test('a blank note on a picture pick sends no note', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await control(page, 'ui1-selections', { on: true });
+  await openInbox(page);
+  await openRow(page, 'Which cover for the November issue?');
+  await page.getByRole('radio', { name: /Use cover A/ }).click();
+  await page.getByRole('textbox', { name: 'Add a note' }).fill('   ');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByTestId('answered')).toContainText('Use cover A');
+  await expect(page.getByTestId('answered').locator('.an-note')).toHaveCount(0);
+  expect((await control(page, 'state')).answerFrames.at(-1).body.selections).toEqual([{ input: 'cover', action: 'a' }]);
+});
+
 test('draws the Server view: a chat reply row opens the chat without reporting an open, and finished messages sit under History', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openInbox(page);
