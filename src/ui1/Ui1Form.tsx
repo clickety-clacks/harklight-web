@@ -119,17 +119,21 @@ function InputView({ input, ctx }: { input: Input; ctx: FormContext }) {
             onText={(t) => set({ actionText: { ...draft.actionText, [actionTextKey(input.id, a.id)]: t } })}
           />
         );
+        if (!ctx.notes) return card;
         // A picked value action's optional note sits in the same card frame
-        // and field as a regular choice's note.
-        if (!ctx.notes || selected !== a.id || a.kind !== 'value') return card;
+        // and field as a regular choice's note. Every action keeps its own
+        // wrapper, so picking one does not remount it and move focus.
+        const noted = selected === a.id && a.kind === 'value';
         return (
-          <div key={a.id} class={noteCardClass(null, false)}>
+          <div key={a.id} class={noted ? noteCardClass(null, false) : undefined}>
             {card}
-            <NoteField
-              value={draft.notes?.[input.id] ?? ''}
-              disabled={!onDraft}
-              onInput={(v) => set({ notes: { ...draft.notes, [input.id]: v } })}
-            />
+            {noted && (
+              <NoteField
+                value={draft.notes?.[input.id] ?? ''}
+                disabled={!onDraft}
+                onInput={(v) => set({ notes: { ...draft.notes, [input.id]: v } })}
+              />
+            )}
           </div>
         );
       })}

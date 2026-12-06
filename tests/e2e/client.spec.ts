@@ -612,6 +612,20 @@ for (const width of [390, 1280]) test(`a picture pick takes an optional note, se
   await expect(answered.locator('.an-note')).toHaveText('The amber reads better on the newsstand.');
 });
 
+test('picking a picture card with Space keeps focus on it when notes are offered', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await control(page, 'ui1-selections', { on: true });
+  await openInbox(page);
+  await openRow(page, 'Which cover for the November issue?');
+  const cover = page.getByRole('radio', { name: /Use cover B/ });
+  await cover.focus();
+  await page.keyboard.press('Space');
+  await expect(cover).toHaveAttribute('aria-checked', 'true');
+  await expect(cover).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('textbox', { name: 'Add a note', exact: true })).toBeFocused();
+});
+
 test('a blank note on a picture pick sends no note', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await control(page, 'ui1-selections', { on: true });
