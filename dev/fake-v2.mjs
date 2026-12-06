@@ -266,6 +266,8 @@ function itemOf(w, m) {
     as: 'knock',
     chat: {
       available: !!m.session_handle,
+      ...(m.chatClosesAt !== undefined ? { closes_at_ms: m.chatClosesAt } : {}),
+      ...(m.chatClosed ? { closed: true } : {}),
       started: conv.some((e) => e.kind === 'discussion' || e.kind === 'reply'),
       read_position: readEv ? entryIdFor(w, readEv) : null,
       last_origin_reply: replies.length ? replies[replies.length - 1].entry_id : null,
@@ -544,6 +546,7 @@ export async function serveV2(req, res, url, w, ctx) {
       if (w.refuseInactive) return [403, { error: 'account_paused', retryable: false }];
       // An item with no agent conversation takes no reply (Chat.available false).
       if (!item.session_handle) return [400, { error: 'unsupported', retryable: false }];
+      if (item.chatRefuse) return [409, { error: 'already_closed', retryable: false }];
       const extra = Object.keys(body).filter((x) => x !== 'text' && x !== 'file_ids');
       if (extra.length || typeof body.text !== 'string') return [400, { error: 'invalid_field', field: 'text', retryable: false }];
       const ids = body.file_ids ?? [];

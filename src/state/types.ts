@@ -93,6 +93,9 @@ export interface V2Item {
   score: number | null;
   seen: boolean;
   progressDismissed?: boolean;
+  /** When Chat closes, and whether the Server or a refused send says it has. */
+  chatClosesAt?: number;
+  chatClosed?: boolean;
   /** entry_id the person has read through, and the newest origin reply. */
   readPosition: string | null;
   lastOriginReply: string | null;

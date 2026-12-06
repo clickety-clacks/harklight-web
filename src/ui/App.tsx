@@ -7,7 +7,7 @@ import { accountAgentSetup, integratedAgentSetup, type Config } from '../config'
 import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession } from '../client';
 import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
-import { answerForm, canReplyToChat, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
+import { answerForm, canReplyToChat, chatClosesIn, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
 import { chatOpen, hasUnread, type State, type Store } from '../state/store';
 import type { Json, WireFile } from '../state/types';
 import { imageUrlFor } from './images';
@@ -180,6 +180,15 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const message = selected ? s.messages.get(selected) : undefined;
   const oneWay = !!message && isProcessNotice(message);
+  // Chat closes on the clock with no Server event: re-render when it does.
+  const [, setClosedTick] = useState(0);
+  const closesAt = message?.v2?.chatClosesAt;
+  useEffect(() => {
+    const wait = chatClosesIn(message);
+    if (wait === null) return;
+    const t = setTimeout(() => setClosedTick((n) => n + 1), wait);
+    return () => clearTimeout(t);
+  }, [closesAt, message?.v2?.chatClosed]);
 
   useEffect(() => {
     const on = () => {

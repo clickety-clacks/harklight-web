@@ -1259,6 +1259,15 @@ export class V2Session {
           this.updateSend(send.op_id, { state: 'closed', reason: 'unsupported', lookalike: undefined });
           return;
         }
+        if (e.token === 'already_closed') {
+          // The Server's clock closed Chat: show it closed, not a retryable failure.
+          this.store.update((s) => {
+            const m = s.messages.get(send.key);
+            if (m?.v2) s.messages.set(send.key, { ...m, v2: { ...m.v2, chatClosed: true } });
+          });
+          this.updateSend(send.op_id, { state: 'closed', reason: 'already_closed', lookalike: undefined });
+          return;
+        }
         const reason = e.token === 'payload_too_large' ? 'upload_cap_exceeded' : e.token === 'account_paused' ? 'inactive_account' : e.token;
         this.updateSend(send.op_id, { state: 'failed', reason, lookalike: undefined });
       }

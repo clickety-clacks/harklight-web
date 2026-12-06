@@ -624,3 +624,47 @@ test('unshared attachments keep native download links after opting in', async ({
   await link.click();
   expect((await downloaded).suggestedFilename()).toBe('hotel.txt');
 });
+
+// Chat closes 10 minutes after a message closes. The Server sends no change at that moment.
+const HOTEL = 'Which hotel should I book for Lisbon?';
+const composer = (page: Page) => page.getByRole('textbox', { name: 'Write a message' });
+
+test('Chat is open before closes_at_ms and closed after it on a screen left open', async ({ page }) => {
+  const T = 1_800_000_000_000;
+  await page.clock.install({ time: T });
+  await control(page, 'chat-window', { title: HOTEL, chatClosesAt: T + 60_000 });
+  await openInbox(page);
+  await openRow(page, HOTEL);
+  await expect(composer(page)).toBeVisible();
+  await page.clock.runFor(61_000);
+  await expect(page.getByText('This chat is closed')).toBeVisible();
+  await expect(composer(page)).toHaveCount(0);
+  await expect(page.locator('.chat-col').getByText('I can hold either room until 6 PM today.')).toBeVisible();
+});
+
+test('closed: true closes Chat with its history still readable', async ({ page }) => {
+  await control(page, 'chat-window', { title: HOTEL, chatClosed: true });
+  await openInbox(page);
+  await openRow(page, HOTEL);
+  await expect(page.getByText('This chat is closed')).toBeVisible();
+  await expect(composer(page)).toHaveCount(0);
+  await expect(page.locator('.chat-col').getByText('I can hold either room until 6 PM today.')).toBeVisible();
+});
+
+test('a send refused with 409 already_closed shows Chat closed, not a retry', async ({ page }) => {
+  await openInbox(page);
+  await openRow(page, HOTEL);
+  await control(page, 'chat-window', { title: HOTEL, chatRefuse: true });
+  await composer(page).fill('One more thing');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByText('Not sent. This chat is closed.')).toBeVisible();
+  await expect(page.locator('.turn--me').getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  await expect(composer(page)).toHaveCount(0);
+});
+
+test('with no closes_at_ms and no closed, Chat stays as it was', async ({ page }) => {
+  await openInbox(page);
+  await openRow(page, HOTEL);
+  await expect(composer(page)).toBeVisible();
+  await expect(page.getByText('This chat is closed')).toHaveCount(0);
+});

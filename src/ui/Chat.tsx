@@ -1,5 +1,5 @@
 import { useDateBoundary } from './useDateBoundary';
-import { chatTime, viaSuffix } from '../state/message';
+import { chatTime, chatTimedOut, viaSuffix } from '../state/message';
 import { isIncomingReply, isOwnTurn } from '../v2/model';
 import type { Ref } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -208,7 +208,7 @@ export function Chat(p: ChatProps) {
   useReplyReadPosition(list, p.thread, p.onReplyVisible, list);
 
   const availability = p.message.v2?.availability ?? p.thread?.availability ?? null;
-  const closed = p.message.v2?.shared?.chat_writable === false;
+  const closed = p.message.v2?.shared?.chat_writable === false || chatTimedOut(p.message);
   const away = availability === 'not_listening' || availability === 'gone';
   const shown = turns.filter(isConversationTurn);
   const empty = shown.length === 0 && pending.length === 0;
