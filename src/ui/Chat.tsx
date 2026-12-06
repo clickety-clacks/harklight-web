@@ -281,7 +281,7 @@ export function Chat(p: ChatProps) {
                   {s.reason?.startsWith('upload_cap_exceeded') ? 'Not sent. A file is over the size limit.' : 'Not sent.'}
                   {p.paused || s.reason === 'inactive_account' ? (
                     ' Messages are paused for this account.'
-                  ) : (
+                  ) : closed ? null : (
                     <button type="button" class="link-btn" onClick={() => p.onRetry(s.op_id)}>
                       Retry
                     </button>

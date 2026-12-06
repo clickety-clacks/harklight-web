@@ -249,7 +249,12 @@ export function chatClosesIn(m: HeldMessage | undefined, now: number = Date.now(
 }
 
 export function canReplyToChat(m: HeldMessage | undefined): boolean {
-  return !!m?.chat && !isProcessNotice(m) && m.v2?.shared?.chat_writable !== false && !chatTimedOut(m);
+  return !!m?.chat && !isProcessNotice(m) && m.v2?.shared?.chat_writable !== false;
+}
+
+/** Where a person starts or retries a send: also closed once the close time has passed. A send already under way is the Server's to refuse. */
+export function canStartChatSend(m: HeldMessage | undefined): boolean {
+  return canReplyToChat(m) && !chatTimedOut(m);
 }
 
 export function senderLabel(m: { sender_id: string; payload: JsonObject }): string {

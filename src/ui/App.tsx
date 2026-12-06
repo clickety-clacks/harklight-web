@@ -7,7 +7,7 @@ import { accountAgentSetup, integratedAgentSetup, type Config } from '../config'
 import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession } from '../client';
 import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
-import { answerForm, canReplyToChat, chatClosesIn, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
+import { answerForm, canStartChatSend, chatClosesIn, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
 import { chatOpen, hasUnread, type State, type Store } from '../state/store';
 import type { Json, WireFile } from '../state/types';
 import { imageUrlFor } from './images';
@@ -181,14 +181,15 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const message = selected ? s.messages.get(selected) : undefined;
   const oneWay = !!message && isProcessNotice(message);
   // Chat closes on the clock with no Server event: re-render when it does.
-  const [, setClosedTick] = useState(0);
+  const [closedTick, setClosedTick] = useState(0);
   const closesAt = message?.v2?.chatClosesAt;
   useEffect(() => {
     const wait = chatClosesIn(message);
     if (wait === null) return;
-    const t = setTimeout(() => setClosedTick((n) => n + 1), wait);
+    // A timer waits at most 2^31-1 ms; the tick re-checks, so an early wake sets the next one.
+    const t = setTimeout(() => setClosedTick((n) => n + 1), Math.min(wait, 2 ** 31 - 1));
     return () => clearTimeout(t);
-  }, [closesAt, message?.v2?.chatClosed]);
+  }, [closesAt, message?.v2?.chatClosed, closedTick]);
 
   useEffect(() => {
     const on = () => {
@@ -605,7 +606,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       available={s.chatAvailable}
       attachments={config.flags.attachments}
       uploadCap={s.fileLimits?.cap ?? null}
-      canSend={canWrite && canReplyToChat(message)}
+      canSend={canWrite && canStartChatSend(message)}
       paused={s.connection === 'inactive'}
       column={panel}
       draft={drafts.current.get(selected!) ?? { text: '', files: [] }}
