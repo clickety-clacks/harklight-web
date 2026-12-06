@@ -217,12 +217,24 @@
   min-height: 0;
   overflow-y: auto;
 }
-/* Each run of rows, and each group, paints on its own (InboxList), so a row
-   arriving or changing does not make the browser revisit every row of a long list. */
-.rows > :is(.row-run, .thread, .retracted-group) {
+/* Each run of rows paints on its own (InboxList), so a row arriving or
+   changing does not make the browser revisit every row of a long list.
+   Containment clips at the padding box, so 5px of padding, cancelled by
+   negative margins, keeps room for a row's focus ring (3px outline, 2px
+   offset) in every browser. Adjacent runs' margins collapse to the larger,
+   hence -10px between two runs. */
+.rows > .row-run {
   contain: paint;
-  /* Room for a row's focus ring (3px outline, 2px offset). */
-  overflow-clip-margin: 5px;
+  padding-block: 5px;
+  margin-block: -5px;
+}
+.rows > .row-run + .row-run {
+  margin-top: -10px;
+}
+/* The list ends where its last row does, as without runs. */
+.rows > .row-run:last-child {
+  padding-bottom: 0;
+  margin-bottom: 0;
 }
 .rows-empty {
   padding: 32px 16px;

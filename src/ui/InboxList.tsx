@@ -51,6 +51,31 @@ export const InboxList = memo(function InboxList(props: {
   const openMessage = useCallback((key: string) => actions.current.onOpen(key), []);
   const openReply = useCallback((row: ReplyRow) => actions.current.onOpenReply(row), []);
   const list = useRef<HTMLDivElement>(null);
+  // A row whose run was redrawn is a new element: focus goes back to the same
+  // control on that row, if the row is still listed. Runs before the
+  // dismissal check, which handles a row that left.
+  const focused = useRef<{ el: HTMLElement; row: string; control: string | null } | null>(null);
+  useLayoutEffect(() => {
+    const held = focused.current;
+    if (!held || held.el.isConnected) return;
+    focused.current = null;
+    if (document.activeElement !== document.body && document.activeElement !== null) return;
+    const row = [...(list.current?.querySelectorAll<HTMLElement>('[data-row-key]') ?? [])].find((r) => r.dataset.rowKey === held.row);
+    const target = held.control ? row?.querySelector<HTMLElement>(held.control) : row;
+    target?.focus({ preventScroll: true });
+  });
+  const onFocusIn = (event: FocusEvent) => {
+    const el = event.target as HTMLElement;
+    const row = el.closest<HTMLElement>('[data-row-key]');
+    if (!row) return void (focused.current = null);
+    const control = el === row ? null : el.matches('[data-testid="row"]') ? '[data-testid="row"]'
+      : el.matches('.progress-dismiss button') ? '.progress-dismiss button' : null;
+    focused.current = control || el === row ? { el, row: row.dataset.rowKey!, control } : null;
+  };
+  // Removal fires no focusout with somewhere to go, so the row is kept until focus really moves.
+  const onFocusOut = (event: FocusEvent) => {
+    if (event.relatedTarget && !list.current?.contains(event.relatedTarget as Node)) focused.current = null;
+  };
   const dismissedFocus = useRef<{ row: HTMLElement; index: number } | null>(null);
   useLayoutEffect(() => {
     const previous = dismissedFocus.current;
@@ -164,6 +189,8 @@ export const InboxList = memo(function InboxList(props: {
         id={`${id}-panel-${props.tab}`}
         aria-labelledby={`${id}-tab-${props.tab}`}
         tabIndex={0}
+        onFocusIn={onFocusIn}
+        onFocusOut={onFocusOut}
         onScroll={(e) => {
           const el = e.currentTarget as HTMLElement;
           if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) props.onNearEnd();
@@ -280,7 +307,7 @@ function RowWithActions(props: {
 }) {
   const r = props.row;
   return (
-    <div class="row-with-actions">
+    <div class="row-with-actions" data-row-key={`m:${r.key}`}>
       <MessageRow
         dateKey={props.dateKey} message={r.message} messageKey={r.key} priority={r.priority} history={r.history}
         selected={props.selected} unread={props.unread} seen={props.seen} needsAnswer={props.needsAnswer}
@@ -399,7 +426,7 @@ const ReplyRowView = memo(function ReplyRowView(p: Omit<ReplyRow, 'key'> & {
   const prio = row.priority === 'urgent' ? 'Urgent' : row.priority === 'high' ? 'High priority' : null;
   if (prio) meta.push(row.historical ? `Previous priority: ${prio}` : prio);
   return (
-    <button type="button" class={cls.join(' ')} onClick={() => p.onOpen(row)} data-testid="reply-row">
+    <button type="button" class={cls.join(' ')} onClick={() => p.onOpen(row)} data-testid="reply-row" data-row-key={`r:${row.key}`}>
       <span class="row-head">
         <Icon name="row-reply" class="reply-ic" />
         <span class="sender">

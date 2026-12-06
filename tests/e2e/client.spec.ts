@@ -1104,3 +1104,27 @@ test('a custom answer screen the web cannot draw falls back to the plain Reply, 
   await expect(page.getByTestId('answered')).toContainText('The harbour room');
   expect((await control(page, 'state')).lastAnswer.answer).toBe('The harbour room');
 });
+
+test('a focused row keeps focus when a nearby row leaves and its run is redrawn', async ({ page }) => {
+  await control(page, 'bulk', { count: 120 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openInbox(page);
+  // Load older pages until the list holds well over one run of rows.
+  const rows = page.locator('.rows');
+  await expect(async () => {
+    await rows.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    expect(await page.getByTestId('row').count()).toBeGreaterThan(100);
+  }).toPass();
+  // A run that ends at a boundary row, followed by another run: removing
+  // that row merges the two runs, so the first run's rows are redrawn.
+  const { first, boundary } = await page.evaluate(() => {
+    const run = [...document.querySelectorAll('.rows > .row-run')].find((r) => r.nextElementSibling?.classList.contains('row-run'))!;
+    const titles = [...run.querySelectorAll('[data-testid=row] .t')].map((t) => t.textContent!);
+    return { first: titles[0], boundary: titles[titles.length - 1] };
+  });
+  expect(first).not.toBe(boundary);
+  await page.getByTestId('row').filter({ hasText: first }).first().focus();
+  await control(page, 'remove', { title: boundary });
+  await expect(page.getByTestId('row').filter({ hasText: boundary })).toHaveCount(0);
+  await expect(page.getByTestId('row').filter({ hasText: first }).first()).toBeFocused();
+});
