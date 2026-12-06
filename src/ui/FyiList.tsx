@@ -13,18 +13,37 @@ import { useDateKey, useEvent } from './listHooks';
 
 /** One tab's FYIs: Inbox's are not marked Seen, Replied's are. */
 export function fyiItems(state: State, tab: Tab) {
-  return [...state.messages].flatMap(([key, message]) => {
-    if (fyiTab(state, key) !== tab) return [];
+  const out: FyiItem[] = [];
+  for (const [key, message] of state.messages) {
+    if (fyiTab(state, key) !== tab) continue;
     const local = state.answers.get(key);
-    return [{
+    // Kept while the message and its local answer are the same objects.
+    const held = itemsOf.get(message);
+    if (held && held.local === local && held.item.key === key) {
+      out.push(held.item);
+      continue;
+    }
+    const item = {
       key,
       message,
       seen: fyiSeen(message),
       sending: local?.state === 'sending',
       failed: !!(local?.seen && local.state === 'failed'),
-    }];
-  });
+    };
+    itemsOf.set(message, { local, item });
+    out.push(item);
+  }
+  return out;
 }
+
+interface FyiItem {
+  key: string;
+  message: State['messages'] extends Map<string, infer M> ? M : never;
+  seen: boolean;
+  sending: boolean;
+  failed: boolean;
+}
+const itemsOf = new WeakMap<object, { local: unknown; item: FyiItem }>();
 
 /** Per-mounted-list selector. An unrelated message can change the messages
  * Map without changing any FYI record; keep that output stable for readers.
@@ -35,6 +54,7 @@ export function createFyiSelector() {
   return (state: State, tab: Tab) => {
     const next = fyiItems(state, tab);
     if (next.length === previous.length && next.every((item, i) => {
+      if (item === previous[i]) return true;
       const keys = Object.keys(item) as (keyof typeof item)[];
       return keys.length === Object.keys(previous[i]).length && keys.every(key => item[key] === previous[i][key]);
     })) return previous;

@@ -1104,3 +1104,48 @@ test('a custom answer screen the web cannot draw falls back to the plain Reply, 
   await expect(page.getByTestId('answered')).toContainText('The harbour room');
   expect((await control(page, 'state')).lastAnswer.answer).toBe('The harbour room');
 });
+
+/** Load enough rows for several runs, and name the first row and the
+ * boundary row of a run followed by another run: removing that boundary row
+ * merges the two runs, so the first run's rows are redrawn. */
+async function runToRedraw(page: Page) {
+  await control(page, 'bulk', { count: 120 });
+  await openInbox(page);
+  const rows = page.locator('.rows');
+  await expect(async () => {
+    await rows.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    expect(await page.getByTestId('row').count()).toBeGreaterThan(100);
+  }).toPass();
+  const names = await page.evaluate(() => {
+    const run = [...document.querySelectorAll('.rows > .row-run')].find((r) => r.nextElementSibling?.classList.contains('row-run'))!;
+    const titles = [...run.querySelectorAll('[data-testid=row] .t')].map((t) => t.textContent!);
+    return { first: titles[0], boundary: titles[titles.length - 1] };
+  });
+  expect(names.first).not.toBe(names.boundary);
+  return names;
+}
+
+test('a focused row keeps focus when a nearby row leaves and its run is redrawn', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { first, boundary } = await runToRedraw(page);
+  await page.getByTestId('row').filter({ hasText: first }).first().focus();
+  await control(page, 'remove', { title: boundary });
+  await expect(page.getByTestId('row').filter({ hasText: boundary })).toHaveCount(0);
+  await expect(page.getByTestId('row').filter({ hasText: first }).first()).toBeFocused();
+});
+
+test('a row the person clicked away from is not refocused when its run is redrawn', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const { first, boundary } = await runToRedraw(page);
+  await page.getByTestId('row').filter({ hasText: first }).first().click();
+  // Clicking a blank part of the message leaves focus on the page itself.
+  const detail = page.locator('.detail');
+  const box = (await detail.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 20);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await control(page, 'remove', { title: boundary });
+  await expect(page.getByTestId('row').filter({ hasText: boundary })).toHaveCount(0);
+  // Let the redraw and any focus recovery settle before checking nothing moved.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))));
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+});

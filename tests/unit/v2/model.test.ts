@@ -325,3 +325,50 @@ it('keeps a decoded choice note on the held answered card', () => {
   applyItem(s, new Model(), item({ terminal: { state: 'answered', at_ms: 1, answer: { kind: 'choice', id: 'yes', label: 'Yes', note: 'Keep the date' } } }));
   expect([...s.messages.values()][0].terminal?.outcome).toMatchObject({ kind: 'choice', choice: { id: 'yes', label: 'Yes' }, note: 'Keep the date' });
 });
+
+describe('the view across live changes', () => {
+  const ids = (s: ReturnType<typeof initialState>) => s.view!.listItems!.map((i) => `${i.kind}:${i.key.split('\u0000')[1]}`);
+
+  it('keeps the order and the unchanged items when no rank key moves', () => {
+    const s = initialState();
+    const m = new Model();
+    for (const [id, key] of [['it_a', 'c'], ['it_b', 'a'], ['it_c', 'b']]) applyItem(s, m, item({ item_id: id, rank: { key } }));
+    s.view = viewOf(s);
+    const before = s.view;
+    applyItem(s, m, item({ item_id: 'it_c', rev: 2, rank: { key: 'b' }, message: { title: 'Edited', message_type: 'request' } }));
+    s.view = viewOf(s);
+    expect(ids(s)).toEqual(['message:it_b', 'message:it_c', 'message:it_a']);
+    expect(s.view.listItems![0]).toBe(before.listItems![0]);
+    expect(s.view.listItems![2]).toBe(before.listItems![2]);
+    expect(entries(s, 'inbox')[0]).toBe(entries({ ...s, view: before }, 'inbox')[0]);
+  });
+
+  it('sorts again when a rank key moves, an item arrives or one leaves', () => {
+    const s = initialState();
+    const m = new Model();
+    for (const [id, key] of [['it_a', 'c'], ['it_b', 'a'], ['it_c', 'b']]) applyItem(s, m, item({ item_id: id, rank: { key } }));
+    s.view = viewOf(s);
+    applyItem(s, m, item({ item_id: 'it_b', rev: 2, rank: { key: 'd' } }));
+    s.view = viewOf(s);
+    expect(ids(s)).toEqual(['message:it_c', 'message:it_a', 'message:it_b']);
+    applyItem(s, m, item({ item_id: 'it_d', rank: { key: '0' } }));
+    s.view = viewOf(s);
+    expect(ids(s)).toEqual(['message:it_d', 'message:it_c', 'message:it_a', 'message:it_b']);
+    applyRemoved(s, m, 'it_c', 5);
+    s.view = viewOf(s);
+    expect(ids(s)).toEqual(['message:it_d', 'message:it_a', 'message:it_b']);
+  });
+
+  it('moves a reply row when its own rank key changes', () => {
+    const s = initialState();
+    const m = new Model();
+    const chat = (key: string) => ({ available: true, started: true, last_origin_reply: 'en_4', read_position: null, unread_replies: 1, reply_rank_key: key });
+    applyItem(s, m, item({ item_id: 'it_a', rank: { key: 'b' } }));
+    applyItem(s, m, item({ item_id: 'it_b', rank: { key: 'c' }, chat: chat('d') }));
+    s.view = viewOf(s);
+    expect(ids(s)).toEqual(['message:it_a', 'message:it_b', 'reply:it_b']);
+    applyItem(s, m, item({ item_id: 'it_b', rev: 2, rank: { key: 'c' }, chat: chat('a') }));
+    s.view = viewOf(s);
+    expect(ids(s)).toEqual(['reply:it_b', 'message:it_a', 'message:it_b']);
+  });
+});

@@ -289,7 +289,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   useLayoutEffect(() => {
     const sel = unchecked.current;
     if (!s.loaded || !sel) return;
-    if (sel === selected && layout !== 'phone' && s.messages.has(sel) && !progressDismissed(s.messages.get(sel)) && !onTab(s, sel, tab, groupFyi)) {
+    if (sel === selected && layout !== 'phone' && s.messages.has(sel) && !progressDismissed(s.messages.get(sel)) && !onTab(s, sel, tab, groupFyi, listEntries)) {
       history.replaceState({ selected: null, chat: false, fyi: showFyi, tab }, '', location.href);
       setSelected(null);
       setChatWanted(false);

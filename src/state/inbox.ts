@@ -8,7 +8,7 @@ import type { Speaker, Via } from '../v2/wire';
 import type { State } from './store';
 import type { HeldMessage } from './types';
 import { keyOf } from './types';
-import type { FreeSection, ListItem } from './view';
+import { viewIndex, type FreeSection, type ListItem, type ServerView, type ViewEntry } from './view';
 
 export type Tab = 'inbox' | 'replied';
 export type ListOrder = 'priority' | 'posted';
@@ -66,10 +66,38 @@ function localAnswered(s: State, key: string): boolean {
   return !!a && !a.seen && a.state === 'accepted';
 }
 
+/** What a message's lists depend on that its own revision decides. Held
+ * messages are never edited in place, so this is worked out once per revision. */
+interface Placement {
+  visible: boolean;
+  fyi: boolean;
+  /** Progress still under way: its FYI stays in Inbox. */
+  progressOpen: boolean;
+  fyiSeen: boolean;
+  /** In Replied without a local answer. */
+  replied: boolean;
+}
+const placementOf = new WeakMap<HeldMessage, Placement>();
+
+function placement(m: HeldMessage): Placement {
+  let p = placementOf.get(m);
+  if (!p) {
+    p = {
+      visible: visible(m),
+      fyi: isFyi(m.payload),
+      progressOpen: !m.terminal && isProgress(m.payload) && !progressFinished(m.payload),
+      fyiSeen: fyiSeen(m),
+      replied: belongsToReplied(m, false),
+    };
+    placementOf.set(m, p);
+  }
+  return p;
+}
+
 export function inReplied(s: State, key: string): boolean {
   const m = s.messages.get(key);
   if (!m) return false;
-  return belongsToReplied(m, localAnswered(s, key));
+  return placement(m).replied || localAnswered(s, key);
 }
 
 /**
@@ -79,16 +107,19 @@ export function inReplied(s: State, key: string): boolean {
  */
 export function fyiTab(s: State, key: string): Tab | null {
   const m = s.messages.get(key);
-  if (!m || !visible(m) || !isFyi(m.payload)) return null;
-  if (!m.terminal && isProgress(m.payload) && !progressFinished(m.payload)) return 'inbox';
-  if (fyiSeen(m)) return 'replied';
+  if (!m) return null;
+  const p = placement(m);
+  if (!p.visible || !p.fyi) return null;
+  if (p.progressOpen) return 'inbox';
+  if (p.fyiSeen) return 'replied';
   return m.terminal || inReplied(s, key) ? null : 'inbox';
 }
 
-/** Whether a message is on a tab: in its list, its FYI list, or a chat reply row there. */
-export function onTab(s: State, key: string, tab: Tab, groupFyi: boolean): boolean {
+/** Whether a message is on a tab: in its list, its FYI list, or a chat reply row there.
+ * `list` is that tab's entries when the caller already has them, in either order. */
+export function onTab(s: State, key: string, tab: Tab, groupFyi: boolean, list?: Entry[]): boolean {
   if (groupFyi && fyiTab(s, key) === tab) return true;
-  return entries(s, tab, groupFyi).some((e) =>
+  return (list ?? entries(s, tab, groupFyi)).some((e) =>
     e.type === 'thread' || e.type === 'retracted'
       ? e.members.some((m) => m.key === key)
       : e.type !== 'heading' && e.key === key,
@@ -100,16 +131,69 @@ function visible(m: HeldMessage): boolean {
   return m.terminal?.state !== 'superseded' && !progressDismissed(m);
 }
 
-function rowDetails(s: State) {
-  const priority = new Map<string, Priority>();
-  const thread = new Map<string, string | null>();
-  for (const e of s.view?.entries ?? []) {
-    if (!priority.has(e.key)) {
-      priority.set(e.key, e.priority);
-      thread.set(e.key, e.thread);
-    }
+type RowDetails = { priority: (key: string) => Priority | undefined; thread: (key: string) => string | null | undefined };
+const NO_DETAILS: RowDetails = { priority: () => undefined, thread: () => undefined };
+const detailsOf = new WeakMap<ServerView, RowDetails>();
+
+function rowDetails(s: State): RowDetails {
+  if (!s.view) return NO_DETAILS;
+  const held = detailsOf.get(s.view);
+  if (held) return held;
+  let entry = viewIndex.get(s.view);
+  if (!entry) {
+    const index = new Map<string, ViewEntry>();
+    for (const e of s.view.entries) if (!index.has(e.key)) index.set(e.key, e);
+    entry = (key) => index.get(key);
   }
-  return { priority, thread };
+  const lookup = entry;
+  const details = { priority: (key: string) => lookup(key)?.priority, thread: (key: string) => lookup(key)?.thread };
+  detailsOf.set(s.view, details);
+  return details;
+}
+
+// Rows keep their identity while what they show is unchanged, so the list
+// redraws only the rows a live change touched.
+const messageRowsOf = new WeakMap<HeldMessage, MessageRow[]>();
+const replyRowsOf = new WeakMap<ListItem, ReplyRow>();
+// The groups the last projection drew, and those this one draws: only groups
+// still drawn are kept.
+let groupsBefore = new Map<string, ThreadGroup>();
+let groupsNow = new Map<string, ThreadGroup>();
+let retractedGroup: RetractedGroup | null = null;
+const headingsOf = new Map<string, Heading>();
+
+function sameMembers(a: MessageRow[], b: MessageRow[]): boolean {
+  return a.length === b.length && a.every((row, i) => row === b[i]);
+}
+
+function stableMessageRow(row: MessageRow): MessageRow {
+  const held = messageRowsOf.get(row.message);
+  const same = held?.find((r) => r.key === row.key && r.priority === row.priority && r.history === row.history);
+  if (same) return same;
+  messageRowsOf.set(row.message, [...(held ?? []).slice(-3), row]);
+  return row;
+}
+
+function stableReplyRow(item: ListItem, row: ReplyRow): ReplyRow {
+  const held = replyRowsOf.get(item);
+  if (held && (Object.keys(row) as (keyof ReplyRow)[]).every((k) => held[k] === row[k]) && Object.keys(held).length === Object.keys(row).length) return held;
+  replyRowsOf.set(item, row);
+  return row;
+}
+
+function stableGroup(group: ThreadGroup): ThreadGroup {
+  const held = groupsNow.get(group.id) ?? groupsBefore.get(group.id);
+  const kept = held && held.label === group.label && sameMembers(held.members, group.members) ? held : group;
+  groupsNow.set(group.id, kept);
+  return kept;
+}
+
+function stableHeading(heading: Heading): Heading {
+  const id = `${heading.title}\u0000${heading.note ?? ''}`;
+  const held = headingsOf.get(id);
+  if (held) return held;
+  headingsOf.set(id, heading);
+  return heading;
 }
 
 /** Every row of a tab, flattened: the messages the detail can step through. */
@@ -139,7 +223,10 @@ export function entries(s: State, tab: Tab, groupFyi = false, order: ListOrder =
     if (entry.type === 'message' && entry.message.terminal?.retracted) retracted.push(entry);
     else current.push(entry);
   }
-  if (retracted.length) current.push({ type: 'retracted', members: retracted });
+  if (retracted.length) {
+    if (!retractedGroup || !sameMembers(retractedGroup.members, retracted)) retractedGroup = { type: 'retracted', members: retracted };
+    current.push(retractedGroup);
+  }
   return current;
 }
 
@@ -163,8 +250,8 @@ function byDate(priority: Entry[]): Entry[] {
 
 function messageRow(s: State, key: string, m: HeldMessage, sc: ReturnType<typeof rowDetails>, history: boolean): MessageRow {
   const open = m.terminal === null && !inReplied(s, key);
-  const mark = m.payload.alarm === true ? 'alarm' : sc.priority.get(key) ?? null;
-  return { type: 'message', key, message: m, priority: open ? mark : null, history };
+  const mark = m.payload.alarm === true ? 'alarm' : sc.priority(key) ?? null;
+  return stableMessageRow({ type: 'message', key, message: m, priority: open ? mark : null, history });
 }
 
 function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean, groupFyi: boolean): Entry[] {
@@ -177,16 +264,16 @@ function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean
   const heading = (title: string, note?: string) => {
     if (headed.has(title)) return;
     headed.add(title);
-    flat.push({ type: 'heading', title, note });
+    flat.push(stableHeading({ type: 'heading', title, note }));
   };
 
   for (const it of items) {
     if (it.kind === 'message') {
       const m = s.messages.get(it.key);
-      if (!m || !visible(m) || (groupFyi && fyiTab(s, it.key) !== null)) continue;
+      if (!m || !placement(m).visible || (groupFyi && fyiTab(s, it.key) !== null)) continue;
       // Shared settlements and FYIs answered some other way belong to Replied,
       // even when the Server's free-order Inbox includes resolved items.
-      if (tab === 'inbox' && (m.v2?.shared || (groupFyi && isFyi(m.payload))) && inReplied(s, it.key)) continue;
+      if (tab === 'inbox' && (m.v2?.shared || (groupFyi && placement(m).fyi)) && inReplied(s, it.key)) continue;
       if (!freeOrder && (tab === 'replied') !== inReplied(s, it.key)) continue;
       if (tab === 'inbox' && m.terminal?.retracted) {
         withdrawn.push(messageRow(s, it.key, m, sc, false));
@@ -224,7 +311,7 @@ function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean
       const reply = s.threads.get(it.key)?.turns.find((turn) =>
         it.conversationSeq > 0 ? turn.seq === it.conversationSeq : turn.id === message?.v2?.lastOriginReply
       );
-      flat.push({
+      flat.push(stableReplyRow(it, {
         type: 'reply',
         key: it.key,
         message,
@@ -236,7 +323,7 @@ function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean
         priority: it.priority,
         historical: it.historical,
         history,
-      });
+      }));
     }
   }
   return [...groupThreads(s, flat, thread), ...withdrawn];
@@ -251,7 +338,11 @@ function speakerLine(speaker: Speaker, via: Via | undefined): string {
  * Adjacent open Inbox messages from one sender in the same thread collapse
  * into one group, as on the phone. Never inside History.
  */
-function groupThreads(s: State, flat: (MessageRow | ReplyRow | Heading)[], thread: Map<string, string | null>): Entry[] {
+function groupThreads(s: State, flat: (MessageRow | ReplyRow | Heading)[], thread: RowDetails['thread']): Entry[] {
+  if (groupsNow.size) {
+    groupsBefore = groupsNow;
+    groupsNow = new Map();
+  }
   const out: Entry[] = [];
   let run: MessageRow[] = [];
   const groupable = (e: MessageRow | ReplyRow | Heading): e is MessageRow =>
@@ -259,24 +350,23 @@ function groupThreads(s: State, flat: (MessageRow | ReplyRow | Heading)[], threa
     !e.history &&
     e.message.terminal === null &&
     !inReplied(s, e.key) &&
-    thread.has(e.key) &&
-    !!thread.get(e.key);
+    !!thread(e.key);
   const flush = () => {
     if (run.length >= 2) {
       const first = run[0];
-      out.push({
+      out.push(stableGroup({
         type: 'thread',
-        id: `${first.message.sender_id}\u0000${thread.get(first.key)}`,
+        id: `${first.message.sender_id}\u0000${thread(first.key)}`,
         label: `${run.length} messages from ${senderLabel(first.message)}${viaSuffix(senderLabel(first.message), first.message.v2?.via)}`,
         members: run,
-      });
+      }));
     } else out.push(...run);
     run = [];
   };
   for (const e of flat) {
     if (groupable(e)) {
       const prev = run[run.length - 1];
-      if (prev && (prev.message.sender_id !== e.message.sender_id || thread.get(prev.key) !== thread.get(e.key))) flush();
+      if (prev && (prev.message.sender_id !== e.message.sender_id || thread(prev.key) !== thread(e.key))) flush();
       run.push(e);
     } else {
       flush();
@@ -293,7 +383,7 @@ function fallback(s: State, tab: Tab, groupFyi: boolean): Entry[] {
   const out: MessageRow[] = [];
   for (const m of s.messages.values()) {
     const key = keyOf(m);
-    if (!visible(m) || (groupFyi && fyiTab(s, key) !== null)) continue;
+    if (!placement(m).visible || (groupFyi && fyiTab(s, key) !== null)) continue;
     if ((tab === 'replied') !== inReplied(s, key)) continue;
     out.push(messageRow(s, key, m, sc, false));
   }
