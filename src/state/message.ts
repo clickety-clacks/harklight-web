@@ -248,6 +248,16 @@ export function senderLabel(m: { sender_id: string; payload: JsonObject }): stri
   return afterSlash || id;
 }
 
+/**
+ * The ' · via <connection>' that follows a sender label: empty without a via
+ * (an older Server) or when the label already names the connection.
+ */
+export function viaSuffix(label: string, via: { label: string } | undefined | null): string {
+  if (!via) return '';
+  if (label.trim().toLowerCase() === via.label.trim().toLowerCase()) return '';
+  return ` · via ${via.label}`;
+}
+
 export function initials(label: string): string {
   const words = label.split(/[^\p{L}]+/u).filter(Boolean);
   return words

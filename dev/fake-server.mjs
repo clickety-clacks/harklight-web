@@ -93,6 +93,8 @@ export function addMessage(w, payload, opts = {}) {
     terminal: null,
     files: opts.files ?? [],
     eventId: String(1000 + w.seq),
+    // The connection the message came through (Item.via); absent like an older Server.
+    ...(opts.via ? { via: opts.via } : {}),
   };
   w.messages.set(k, m);
   const ev = pushEvent(w, {
@@ -338,6 +340,7 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
             ],
             answered: { kind: 'choice', id: 'thu', label: 'Thursday' },
             files: [{ name: 'schedule.txt', fixtureBytesBase64: 'VGh1cnNkYXkK' }],
+            via: { kind: 'connector', label: 'Release desk', id: 'example-connector' },
           });
           m.revision = 2;
           m.shared = {

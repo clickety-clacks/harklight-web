@@ -90,7 +90,6 @@ for (const viewport of [{ width: 390, height: 850 }, { width: 1280, height: 850 
         releases_url: 'https://example.com/releases',
         devices_url: '/devices',
         invitation_label: 'Create Agent invitation',
-        sender_prefix: 'app:agent/',
         enrollment_mode: 'agent_only',
         skills: [{ label: 'Hosted Agent guide', url: '/agent-skills/guide.md', version: '1.0' }],
         setup_links: [],
@@ -100,6 +99,7 @@ for (const viewport of [{ width: 390, height: 850 }, { width: 1280, height: 850 
     await expect(page).toHaveURL(/\/connect-agent$/);
     await expect(page.getByRole('heading', { name: 'Connect an agent', exact: true })).toBeVisible();
     await expect(page.getByText('Create Agent invitation', { exact: true })).toBeVisible();
+    await expect(page.getByText(/sender IDs begin with/)).toHaveCount(0);
     await expect.poll(() => actions).toEqual(['opened']);
     await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Open Devices' })).toHaveAttribute('href', '/devices');

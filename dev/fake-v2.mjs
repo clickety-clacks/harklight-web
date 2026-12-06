@@ -175,6 +175,9 @@ function visibleChange(change, shared, w) {
   return shared || !w.sharedFixture || change.data.item_id !== itemIdOf(w.sharedFixture);
 }
 
+/** The Server's own entries come through Harklight itself. */
+const HARKLIGHT_VIA = { kind: 'harklight', label: 'Harklight', id: 'example-harklight' };
+
 function entriesOf(w, m) {
   const itemId = itemIdOf(m);
   const conv = convOf(w, m);
@@ -200,10 +203,12 @@ function entriesOf(w, m) {
     }
     const files = (e.files ?? []).map((f) => fileRef(w, f));
     const person = e.author === 'person';
+    const via = person ? null : e.author === 'server' ? HARKLIGHT_VIA : m.via;
     out.push({
       ...base,
       kind: 'reply',
       author: e.author === 'server' ? 'server' : person ? 'person' : 'origin',
+      ...(via ? { via } : {}),
       text: e.text ?? '',
       ...(files.length ? { files } : {}),
       ...(!person && e.in_reply_to ? { in_reply_to: `en_${e.in_reply_to}` } : {}),
@@ -252,6 +257,7 @@ function itemOf(w, m) {
   return {
     item_id: itemIdOf(m),
     sender: m.sender_id,
+    ...(m.via ? { via: m.via } : {}),
     request_revision: m.revision,
     message: m.payload,
     files: (m.files ?? []).map((f) => fileRef(w, f)),

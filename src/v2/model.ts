@@ -76,6 +76,7 @@ function toHeld(item: Item, personId: string | null): HeldMessage {
     chat: item.chat.available,
     v2: {
       item_id: item.item_id,
+      ...(item.via ? { via: item.via } : {}),
       ...(item.shared ? { shared: { ...item.shared, members: item.shared.members.filter((member) => member.person.id !== personId) } } : {}),
       rev: item.rev,
       rankKey: item.rank.key,
@@ -154,6 +155,7 @@ function toTurn(e: Entry, personId: string | null): Turn {
     ...(e.at_ms !== undefined ? { postedAt: e.at_ms } : {}),
     kind,
     author: e.author,
+    ...(e.via && !mine ? { via: e.via } : {}),
     ...(e.speaker ? { speaker: e.speaker, mine } : {}),
     text: e.text ?? '',
     files: (e.files ?? []).map(toWireFile),

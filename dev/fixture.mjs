@@ -28,6 +28,7 @@ export function fixture(now) {
         answer_ui: seenDescriptor,
       },
       chat: false,
+      via: { kind: 'device', label: 'Build server', id: 'example-device-1' },
     },
     {
       message: {
@@ -99,6 +100,7 @@ export function fixture(now) {
         { author: 'person', text: 'Does the Avenida have a desk in the room?', delivered: true },
         { author: 'origin', text: 'Yes. Every room has a desk and wired internet.' },
       ],
+      via: { kind: 'device', label: 'Office laptop', id: 'example-device-2' },
     },
     {
       message: {
@@ -120,6 +122,8 @@ export function fixture(now) {
           ],
         },
       },
+      // The agent named itself after its connection: the label shows once.
+      via: { kind: 'device', label: 'deploy agent ', id: 'example-device-3' },
     },
   ];
 }

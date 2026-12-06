@@ -80,6 +80,8 @@ export interface HeldMessage extends MessageKey {
  * place in the inbox and its chat read state. */
 export interface V2Item {
   shared?: import('../v2/wire').SharedItem;
+  /** The connection the item came through; absent from an older Server. */
+  via?: import('../v2/wire').Via;
   item_id: string;
   /** The change that last wrote the item; a snapshot or change applies only if newer. */
   rev: number;
@@ -116,6 +118,8 @@ export type TurnAuthor = 'person' | 'origin' | 'agent' | 'server';
 
 export interface Turn {
   speaker?: import('../v2/wire').Speaker;
+  /** The connection an agent, connector or Harklight entry came through. */
+  via?: import('../v2/wire').Via;
   mine?: boolean;
   /** The person's turn: what is recorded of it reaching the agent, as of this rev. */
   delivery?: import('../v2/wire').Delivery;

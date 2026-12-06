@@ -104,11 +104,12 @@ test('chats with the agent and sees the reply live', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Chat' }).getByText('Yes, until 10 AM.')).toBeVisible();
   await expect(page.locator('.turn--me', { hasText: 'Is breakfast included?' })).toContainText('Delivered');
   // Each Chat message names its sender and a friendly time on one line.
-  await expect(page.locator('.turn--me', { hasText: 'Is breakfast included?' }).locator('.who')).toHaveText(/^You · Today, \d{1,2}:\d{2}/);
+  const mine = page.locator('.turn--me', { hasText: 'Is breakfast included?' }).locator('.who');
+  await expect(mine).toHaveText(/^You · Today, \d{1,2}:\d{2}/);
+  expect((await mine.boundingBox())!.height).toBeLessThan(30);
+  // An agent's line also names the connection it came through, so it may wrap in the narrow column.
   const agent = page.locator('.turn:not(.turn--me)', { hasText: 'Yes, until 10 AM.' }).locator('.who');
-  await expect(agent).toHaveText(/ · Today, \d{1,2}:\d{2}/);
-  const box = await agent.boundingBox();
-  expect(box!.height).toBeLessThan(30);
+  await expect(agent).toHaveText(/^Research agent · via Office laptop · Today, \d{1,2}:\d{2}/);
 });
 
 test('uploads both small and large files for a chat message', async ({ page }) => {

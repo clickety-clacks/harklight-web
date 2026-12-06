@@ -1,6 +1,6 @@
 import { useDateBoundary } from './useDateBoundary';
 import { useEffect, useState } from 'preact/hooks';
-import { body, chatTime, initials, isProcessNotice, messageType, senderLabel, title, TYPE_ICON } from '../state/message';
+import { body, chatTime, initials, isProcessNotice, messageType, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import type { HeldMessage } from '../state/types';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
@@ -22,7 +22,7 @@ export function MessageHeading({ message, timestamp }: {
       {heading}
       <div class="msg-head">
         <span class="initials" aria-hidden="true">{initials(sender)}</span>
-        <span>{sender}{isProcessNotice(message) && ' · Automated notice'}{timestamp !== null && ` · ${chatTime(timestamp)}`}</span>
+        <span>{sender}{viaSuffix(sender, message.v2?.via)}{isProcessNotice(message) && ' · Automated notice'}{timestamp !== null && ` · ${chatTime(timestamp)}`}</span>
         <CopyMessageId id={message.message_id} />
       </div>
     </>

@@ -13,7 +13,6 @@ interface Setup {
   releases_url: string;
   devices_url: string;
   invitation_label: string;
-  sender_prefix: string;
   enrollment_mode: 'agent_only' | 'device_and_agent';
   skills: SetupLink[];
   setup_links: SetupLink[];
@@ -30,7 +29,7 @@ function readSetup(value: unknown): Setup | null {
   if (!data || typeof data.install_command !== 'string' || !data.install_command ||
       !httpsUrl(data.releases_url) ||
       !sameOriginPath(data.devices_url) || typeof data.invitation_label !== 'string' ||
-      typeof data.sender_prefix !== 'string' || !['agent_only', 'device_and_agent'].includes(data.enrollment_mode ?? '') ||
+      !['agent_only', 'device_and_agent'].includes(data.enrollment_mode ?? '') ||
       !Array.isArray(data.skills) || !data.skills.every(setupLink) ||
       !Array.isArray(data.setup_links) || !data.setup_links.every(setupLink)) return null;
   return data as Setup;
@@ -97,7 +96,7 @@ export function ConnectAgentPage({ contentPath, sessionEndedPath, onReady, onBac
             <ol>
               <li>Open Devices and choose <strong>{setup.invitation_label}</strong>.</li>
               <li>Follow the instructions shown with the invitation to connect your agent.</li>
-              <li>Return to Devices and approve the matching request. Agent sender IDs begin with <code>{setup.sender_prefix}</code>.</li>
+              <li>Return to Devices and approve the matching request.</li>
             </ol>
             <a class="btn" href={setup.devices_url}>Open Devices</a>
           </section>
