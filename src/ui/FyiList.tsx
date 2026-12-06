@@ -2,7 +2,7 @@ import { memo } from 'preact/compat';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ClientSession } from '../client';
 import { fyiTab, type ListOrder, type Tab } from '../state/inbox';
-import { body, fyiSeen, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
+import { body, fyiSeen, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import type { Dismissal, State } from '../state/store';
 import { compareCodePoints } from '../v2/model';
 import { DigestMarkdown, withoutDigestLabel } from './DigestMarkdown';
@@ -200,7 +200,7 @@ const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
             onClick={() => p.onOpen(key)}>
             <span class="row-head">
               <span class="initials" aria-hidden="true">{initials(senderLabel(message))}</span>
-              <span class="sender">{senderLabel(message)}{isProcessNotice(message) && ' · Automated notice'}</span>
+              <span class="sender">{senderLabel(message)}{viaSuffix(senderLabel(message), message.v2?.via)}{isProcessNotice(message) && ' · Automated notice'}</span>
               <time class="time">{friendlyTime(postedAt(message))}</time>
             </span>
             <span class="row-title">

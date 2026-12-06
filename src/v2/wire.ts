@@ -64,6 +64,13 @@ export interface Speaker {
   handle?: string | null;
 }
 
+/** The approved connection an item or entry came through; the sender label is only a name the agent picked. */
+export interface Via {
+  kind: 'device' | 'connector' | 'harklight';
+  label: string;
+  id: string;
+}
+
 export interface SharedMember {
   person: Speaker;
   seen_revision: number | null;
@@ -94,6 +101,7 @@ export interface Item {
   item_id: string;
   rev: number;
   sender: string;
+  via?: Via;
   request_revision: number;
   message: JsonObject;
   files: FileRef[];
@@ -151,6 +159,7 @@ export interface Entry {
   position: number;
   kind: EntryKind;
   author: 'person' | 'origin' | 'server';
+  via?: Via;
   /** Absent on entries from before the cut-over. */
   at_ms?: number;
   request_revision: number;
@@ -304,6 +313,14 @@ function readSpeaker(value: unknown): Speaker | undefined {
   };
 }
 
+/** Lenient: a missing, malformed or unknown-kind via is "not provided". */
+export function readVia(value: unknown): Via | undefined {
+  const o = obj(value);
+  if (!o || typeof o.label !== 'string' || typeof o.id !== 'string') return;
+  if (o.kind !== 'device' && o.kind !== 'connector' && o.kind !== 'harklight') return;
+  return { kind: o.kind, label: o.label, id: o.id };
+}
+
 function readShared(value: unknown): SharedItem | undefined {
   const o = obj(value);
   const sharedId = id(o?.shared_id);
@@ -380,10 +397,12 @@ export function readItem(v: unknown): Item | null {
   const replyScore = readScore(replyPriority?.score);
   const rankScore = readScore(rank.score);
   const shared = readShared(o.shared);
+  const via = readVia(o.via);
   return {
     item_id,
     rev,
     sender: o.sender,
+    ...(via ? { via } : {}),
     request_revision,
     ...(shared ? { shared } : {}),
     message: message as JsonObject,
@@ -432,6 +451,7 @@ export function readEntry(v: unknown): Entry | null {
   const speaker = readSpeaker(o.speaker);
   const shared_entry_id = id(o.shared_entry_id);
   const result = o.kind === 'result' ? readResult(o.result) : undefined;
+  const via = author === 'person' ? undefined : readVia(o.via);
   return {
     ...(result ? { result } : {}),
     entry_id,
@@ -441,6 +461,7 @@ export function readEntry(v: unknown): Entry | null {
     position,
     kind: o.kind as EntryKind,
     author,
+    ...(via ? { via } : {}),
     ...(int(o.at_ms, 0) !== null ? { at_ms: o.at_ms as number } : {}),
     request_revision: int(o.request_revision, 1) ?? 1,
     ...(typeof o.text === 'string' ? { text: o.text } : {}),

@@ -3,7 +3,8 @@
 // free-order section headings and thread groups, as the iPhone app draws it.
 // Without a view it falls back to open messages first, newest first.
 
-import { belongsToReplied, fyiSeen, progressDismissed, isFyi, isProgress, postedAt, progressFinished, senderLabel, type Priority } from './message';
+import { belongsToReplied, fyiSeen, progressDismissed, isFyi, isProgress, postedAt, progressFinished, senderLabel, viaSuffix, type Priority } from './message';
+import type { Speaker, Via } from '../v2/wire';
 import type { State } from './store';
 import type { HeldMessage } from './types';
 import { keyOf } from './types';
@@ -230,7 +231,7 @@ function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean
         conversationSeq: it.conversationSeq,
         openAt: it.openAt,
         postedAt: reply?.postedAt ?? null,
-        ...(reply?.speaker ? { speakerName: reply.speaker.display_name } : {}),
+        ...(reply?.speaker ? { speakerName: speakerLine(reply.speaker, reply.via) } : {}),
         unseen: it.unseen ?? 0,
         priority: it.priority,
         historical: it.historical,
@@ -239,6 +240,11 @@ function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean
     }
   }
   return [...groupThreads(s, flat, thread), ...withdrawn];
+}
+
+/** A reply's speaker, with the connection an agent, connector or Harklight entry came through. */
+function speakerLine(speaker: Speaker, via: Via | undefined): string {
+  return speaker.kind === 'person' ? speaker.display_name : `${speaker.display_name}${viaSuffix(speaker.display_name, via)}`;
 }
 
 /**
@@ -261,7 +267,7 @@ function groupThreads(s: State, flat: (MessageRow | ReplyRow | Heading)[], threa
       out.push({
         type: 'thread',
         id: `${first.message.sender_id}\u0000${thread.get(first.key)}`,
-        label: `${run.length} messages from ${senderLabel(first.message)}`,
+        label: `${run.length} messages from ${senderLabel(first.message)}${viaSuffix(senderLabel(first.message), first.message.v2?.via)}`,
         members: run,
       });
     } else out.push(...run);

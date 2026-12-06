@@ -3,7 +3,7 @@ import harklightMist from '../brand/harklight-mist.svg?no-inline';
 import { memo } from 'preact/compat';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
-import { body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON } from '../state/message';
+import { body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
@@ -234,7 +234,7 @@ const MessageRow = memo(function MessageRow(props: {
         <span class="initials" aria-hidden="true">
           {initials(sender)}
         </span>
-        <span class="sender">{sender}{isProcessNotice(m) && ' · Automated notice'}</span>
+        <span class="sender">{sender}{viaSuffix(sender, m.v2?.via)}{isProcessNotice(m) && ' · Automated notice'}</span>
         <span class="time">{friendlyTime(postedAt(m))}</span>
       </span>
       <span class="row-title">
@@ -281,7 +281,7 @@ const ReplyRowView = memo(function ReplyRowView(p: Omit<ReplyRow, 'key'> & {
       <span class="row-head">
         <Icon name="row-reply" class="reply-ic" />
         <span class="sender">
-          Reply · {row.speakerName ?? sender} · {parent}
+          Reply · {row.speakerName ?? `${sender}${m ? viaSuffix(sender, m.v2?.via) : ''}`} · {parent}
         </span>
         {row.postedAt !== null && <time class="time">{friendlyTime(row.postedAt)}</time>}
       </span>

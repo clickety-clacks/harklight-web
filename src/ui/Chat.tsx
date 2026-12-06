@@ -1,5 +1,5 @@
 import { useDateBoundary } from './useDateBoundary';
-import { chatTime } from '../state/message';
+import { chatTime, viaSuffix } from '../state/message';
 import { isIncomingReply, isOwnTurn } from '../v2/model';
 import type { Ref } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -69,6 +69,13 @@ function isConversationTurn(turn: Turn): boolean {
   return turn.kind === 'discussion' || turn.kind === 'reply';
 }
 
+/** An incoming turn's speaker, with the connection an agent, connector or Harklight entry came through. */
+function whoLabel(turn: Turn, sender: string): string {
+  const label = turn.speaker?.display_name ?? sender;
+  const person = turn.author === 'person' || turn.speaker?.kind === 'person';
+  return person ? label : `${label}${viaSuffix(label, turn.via)}`;
+}
+
 function ConversationTurn(p: {
   turn: Turn;
   turns: Turn[];
@@ -83,7 +90,7 @@ function ConversationTurn(p: {
   return (
     <div ref={p.turnRef} class={mine ? 'turn turn--me' : 'turn'}
       data-seq={isIncomingReply(turn) && turn.seq !== null ? turn.seq : undefined}>
-      <span class="who">{mine ? 'You' : (turn.speaker?.display_name ?? p.sender)}{turn.postedAt != null && ` · ${chatTime(turn.postedAt)}`}</span>
+      <span class="who">{mine ? 'You' : whoLabel(turn, p.sender)}{turn.postedAt != null && ` · ${chatTime(turn.postedAt)}`}</span>
       <span class="turn-text">{turn.text}</span>
       {turn.files.map((f, i) => (
         <FileRow key={`${i}\u0000${f.name}`} file={f} download={p.attachments} fileHref={p.fileHref} />

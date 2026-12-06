@@ -36,6 +36,18 @@ test('uses /v2 for messaging with one EventSource and no WebSocket', async ({ pa
   expect((await control(page, 'state')).feeds).toBe(1);
 });
 
+test('shows the connection a message and its agent replies came through beside the sender label', async ({ page }) => {
+  await openInbox(page);
+  await expect(row(page, 'The hosting card expires next month').locator('.sender')).toHaveText('Finance agent · via Build server');
+  await expect(row(page, 'Production deploy failed').locator('.sender')).toHaveText('Deploy agent');
+  await expect(row(page, 'Approve the survey questions?').locator('.sender')).toHaveText('Research agent');
+  await openRow(page, 'Which hotel should I book for Lisbon?');
+  await expect(page.locator('.msg-head')).toContainText('Research agent · via Office laptop');
+  const who = page.locator('.chat-col .who');
+  await expect(who.filter({ hasText: 'Research agent' }).first()).toContainText('Research agent · via Office laptop');
+  await expect(who.filter({ hasText: 'You' })).not.toContainText('via');
+});
+
 test('the chat composer stays usable when answered, when the agent is not listening, and when retracted', async ({ page }) => {
   await openInbox(page);
   await openRow(page, 'Which hotel should I book for Lisbon?');
