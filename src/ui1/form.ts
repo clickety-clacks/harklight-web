@@ -32,10 +32,20 @@ export interface Draft {
   text: Record<string, string>;
   /** point input id -> point */
   points: Record<string, Point | undefined>;
+  /** response input id -> the person's note on its picked value action */
+  notes?: Record<string, string>;
 }
 
 export function emptyDraft(): Draft {
   return { selected: {}, actionText: {}, text: {}, points: {} };
+}
+
+/** A response input's note on its picked value action, when it has content. */
+export function noteOf(input: Input, draft: Draft): string | undefined {
+  if (input.kind !== 'response') return undefined;
+  const action = input.actions.find((a) => a.id === draft.selected[input.id]);
+  const note = action?.kind === 'value' ? draft.notes?.[input.id]?.trim() : undefined;
+  return note ? note : undefined;
 }
 
 export const actionTextKey = (inputId: string, actionId: string) => `${inputId}\u0000${actionId}`;
@@ -111,6 +121,8 @@ export interface SummaryPart {
   heading: string | null;
   line: string;
   action?: Action;
+  /** The person's note on the picked action. */
+  note?: string;
 }
 
 /** Each input's answer, labelled when there are several, as the app
@@ -132,7 +144,8 @@ export function summaryParts(doc: Obj, draft: Draft): SummaryPart[] {
       if (p) line = `Horizontal ${p.x}, vertical ${p.y}`;
     }
     if (line === null) continue;
-    parts.push({ input, heading: inputs.length > 1 && input.label !== 'Response' ? input.label : null, line, ...(picked ? { action: picked } : {}) });
+    const note = noteOf(input, draft);
+    parts.push({ input, heading: inputs.length > 1 && input.label !== 'Response' ? input.label : null, line, ...(picked ? { action: picked } : {}), ...(note ? { note } : {}) });
   }
   return parts;
 }
@@ -151,6 +164,8 @@ export interface Selection {
   action?: string;
   text?: string;
   point?: Point;
+  /** The person's note on the picked action. */
+  note?: string;
 }
 
 /** The selections a sent answer carries: each input and what it produced,
@@ -166,6 +181,8 @@ export function selectionsOf(doc: Obj, draft: Draft): Selection[] {
           ? { input: input.id, action: action.id, text: draft.actionText[actionTextKey(input.id, action.id)] ?? '' }
           : { input: input.id, action: action.id },
       );
+      const note = noteOf(input, draft);
+      if (note) out[out.length - 1].note = note;
     } else if (input.kind === 'text') {
       out.push({ input: input.id, text: draft.text[input.id] ?? '' });
     } else {
@@ -190,6 +207,7 @@ export function draftFromSelections(doc: Obj, selections: Selection[]): Draft | 
       if (!action) return null;
       draft.selected[input.id] = action.id;
       if (action.kind === 'text') draft.actionText[actionTextKey(input.id, action.id)] = s.text ?? '';
+      else if (s.note) draft.notes = { ...draft.notes, [input.id]: s.note };
     } else if (input.kind === 'text') {
       draft.text[input.id] = s.text ?? '';
     } else {
