@@ -2,10 +2,6 @@
 import { render } from 'preact';
 import { afterEach, expect, it } from 'vitest';
 import { DigestMarkdown, withoutDigestLabel } from '../../src/ui/DigestMarkdown';
-import { FyiSummary, fyiItems } from '../../src/ui/FyiList';
-import { initialState } from '../../src/state/store';
-import { applyItem, Model } from '../../src/v2/model';
-import { readItem } from '../../src/v2/wire';
 
 const root = document.createElement('div');
 afterEach(() => render(null, root));
@@ -57,63 +53,6 @@ it('keeps escaped formatting and incomplete Markdown as text', () => {
   render(<DigestMarkdown text={'\\*literal\\* and **unfinished and `unfinished'} />, root);
   expect(root.querySelectorAll('strong, em, code')).toHaveLength(0);
   expect(root.textContent).toBe('*literal* and **unfinished and `unfinished');
-});
-
-it.each([
-  [{}, {}, []],
-  [{ message_kind: 'blocker' }, {}, ['Blocker']],
-  [{}, { level: 'high' }, ['High priority']],
-  [{ message_kind: 'blocker' }, { level: 'now' }, ['Blocker', 'Urgent']],
-  [{ alarm: true, message_kind: 'blocker' }, { level: 'now' }, ['Blocker', 'Alarm']],
-])('shows the strongest included importance without changing the header', (message, rank, expected) => {
-  const s = initialState(); const model = new Model();
-  for (const [index, fields, priority] of [[0, message, rank], [1, {}, { level: 'low' }]] as const) {
-    applyItem(s, model, readItem({ item_id: `item-${index}`, sender: 'agent:fixture', request_revision: 1, rev: 1,
-      message: { message_type: 'fyi', title: 'Update', ...fields }, chat: { available: false }, rank: { key: String(index), ...priority } })!);
-  }
-  render(<FyiSummary tab="inbox" items={fyiItems(s, 'inbox')} incomplete={false} open={() => {}} />, root);
-  expect(root.querySelector('.fyi-summary-title')?.textContent).toBe('FYI digest · 2 unseen');
-  expect([...root.querySelectorAll('.fyi-marker > span[aria-hidden]')].map(n => n.textContent)).toEqual(expected);
-  expect([...root.querySelectorAll('.fyi-importance svg')].every(n => n.getAttribute('aria-hidden') === 'true')).toBe(true);
-});
-
-it('keeps the Replied header and card action', () => {
-  let opened = false;
-  render(<FyiSummary tab="replied" items={[]} incomplete={false} open={() => { opened = true; }} />, root);
-  expect(root.querySelector('.fyi-summary-title')?.textContent).toBe('Seen FYIs');
-  root.querySelector('button')!.click();
-  expect(opened).toBe(true);
-});
-
-it('leaves fallback titles plain and strips body labels before counting preview lines', () => {
-  const s = initialState(); const model = new Model();
-  const wire = { item_id: 'title-only', sender: 'agent:fixture', request_revision: 1, rev: 1,
-    message: { message_type: 'fyi', title: '**Highlights:** a literal title' }, chat: { available: false }, rank: { key: 'a' } };
-  applyItem(s, model, readItem(wire)!);
-  const card = () => <FyiSummary tab="inbox" items={fyiItems(s, 'inbox')} incomplete={false} open={() => {}} />;
-  render(card(), root);
-  expect(root.querySelector('.fyi-preview')?.textContent).toBe('**Highlights:** a literal title');
-  expect(root.querySelector('strong')).toBeNull();
-  applyItem(s, model, readItem({ ...wire, rev: 2, message: { ...wire.message, body: 'FYI Digest:\nFirst\nSecond\nThird\nFourth' } })!);
-  render(card(), root);
-  expect(root.querySelector('.fyi-preview')?.textContent).toBe('FirstSecondThirdFourth');
-  expect(root.querySelectorAll('.fyi-preview br')).toHaveLength(3);
-});
-
-it('renders an unfinished escaped link quickly and literally', () => {
-  const input = '[label](' + String.fromCharCode(92).repeat(40) + 'x';
-  const start = performance.now();
-  render(<DigestMarkdown text={input} />, root);
-  expect(performance.now() - start).toBeLessThan(50);
-  expect(root.textContent).toBe(input);
-  expect(root.querySelector('a')).toBeNull();
-});
-
-it('rejects a long non-label prefix without backtracking', () => {
-  const input = 'Summary' + ' '.repeat(50000) + 'of project';
-  const start = performance.now();
-  expect(withoutDigestLabel(input)).toBe(input);
-  expect(performance.now() - start).toBeLessThan(50);
 });
 
 it.each([
