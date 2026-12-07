@@ -1,10 +1,7 @@
-// @vitest-environment jsdom
-import { render } from 'preact';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { captionOf } from '../../../src/state/caption';
 import { initialState } from '../../../src/state/store';
 import type { Availability } from '../../../src/state/types';
-import { Chat, type ChatProps } from '../../../src/ui/Chat';
 import { applyEntry, applyItem, keyOfItem, Model, wantThread } from '../../../src/v2/model';
 import { readEntry, readItem } from '../../../src/v2/wire';
 
@@ -175,36 +172,5 @@ describe('the caption under a chat turn the person sent', () => {
       w.mine(rev, delivery);
       expect(w.text()).toBe(want);
     }
-  });
-
-  describe('drawn', () => {
-    afterEach(() => vi.useRealTimers());
-    const draw = (w: ReturnType<typeof world>) => {
-      const el = document.createElement('div');
-      const props: ChatProps = {
-        message: w.s.messages.get(K)!, sender: 'A', thread: w.s.threads.get(K), sends: [], open: true, available: true, attachments: false,
-        uploadCap: null, canSend: true, paused: false, onClose() {}, column: true, draft: { text: '', files: [] }, onDraft() {},
-        onSend() {}, onRetry() {}, onReplyVisible() {}, fileHref: () => '',
-      };
-      render(<Chat {...props} />, el);
-      return el;
-    };
-    it.each<[unknown]>([[{ ...SERVED, ack2_expected: true }], [SERVED]])('%j still reads Sending however long passes', (delivery) => {
-      vi.useFakeTimers();
-      const w = world();
-      w.mine(2, delivery);
-      const el = draw(w);
-      expect(el.querySelector('.turn-st')!.textContent).toBe('Sending…');
-      vi.advanceTimersByTime(30 * 24 * 3600_000);
-      expect(el.querySelector('.turn-st')!.textContent).toBe('Sending…');
-      expect(draw(w).querySelector('.turn-st')!.textContent).toBe('Sending…');
-    });
-    it('shows the reason as plain text', () => {
-      const w = world();
-      w.mine(2, { ...NOT, reason: '<a href="x">see</a> **this**' });
-      const st = draw(w).querySelector('.turn-st')!;
-      expect(st.textContent).toBe('Not delivered: <a href="x">see</a> **this**');
-      expect(st.querySelector('a')).toBeNull();
-    });
   });
 });

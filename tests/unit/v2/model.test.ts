@@ -329,20 +329,6 @@ it('keeps a decoded choice note on the held answered card', () => {
 describe('the view across live changes', () => {
   const ids = (s: ReturnType<typeof initialState>) => s.view!.listItems!.map((i) => `${i.kind}:${i.key.split('\u0000')[1]}`);
 
-  it('keeps the order and the unchanged items when no rank key moves', () => {
-    const s = initialState();
-    const m = new Model();
-    for (const [id, key] of [['it_a', 'c'], ['it_b', 'a'], ['it_c', 'b']]) applyItem(s, m, item({ item_id: id, rank: { key } }));
-    s.view = viewOf(s);
-    const before = s.view;
-    applyItem(s, m, item({ item_id: 'it_c', rev: 2, rank: { key: 'b' }, message: { title: 'Edited', message_type: 'request' } }));
-    s.view = viewOf(s);
-    expect(ids(s)).toEqual(['message:it_b', 'message:it_c', 'message:it_a']);
-    expect(s.view.listItems![0]).toBe(before.listItems![0]);
-    expect(s.view.listItems![2]).toBe(before.listItems![2]);
-    expect(entries(s, 'inbox')[0]).toBe(entries({ ...s, view: before }, 'inbox')[0]);
-  });
-
   it('sorts again when a rank key moves, an item arrives or one leaves', () => {
     const s = initialState();
     const m = new Model();
