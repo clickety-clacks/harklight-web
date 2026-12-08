@@ -102,7 +102,7 @@ for (const viewport of [{ width: 390, height: 850 }, { width: 1280, height: 850 
     await expect(page.getByText(/sender IDs begin with/)).toHaveCount(0);
     await expect.poll(() => actions).toEqual(['opened']);
     await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Open Devices' })).toHaveAttribute('href', '/devices');
+    await expect(page.getByRole('link', { name: 'Open Connections' })).toHaveAttribute('href', '/devices');
     await page.getByRole('button', { name: 'Copy install command' }).click();
     await expect(page.getByText('Copied', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);

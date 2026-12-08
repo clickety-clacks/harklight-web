@@ -114,7 +114,7 @@ export function Settings(props: {
           {config.devicesPath && (
             <a class="grow" href={config.devicesPath}>
               <Icon name="phone" />
-              <span class="grow-l">Devices</span>
+              <span class="grow-l">Connections</span>
               <span class="grow-v">
                 <Icon name="chev" />
               </span>

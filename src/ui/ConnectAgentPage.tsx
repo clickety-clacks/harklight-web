@@ -94,11 +94,11 @@ export function ConnectAgentPage({ contentPath, sessionEndedPath, onReady, onBac
           <section class="group">
             <h2 class="group-title">Connect your agent</h2>
             <ol>
-              <li>Open Devices and choose <strong>{setup.invitation_label}</strong>.</li>
+              <li>Open Connections and choose <strong>{setup.invitation_label}</strong>.</li>
               <li>Follow the instructions shown with the invitation to connect your agent.</li>
-              <li>Return to Devices and approve the matching request.</li>
+              <li>Return to Connections and approve the matching request.</li>
             </ol>
-            <a class="btn" href={setup.devices_url}>Open Devices</a>
+            <a class="btn" href={setup.devices_url}>Open Connections</a>
           </section>
           {(setup.skills.length > 0 || setup.setup_links.length > 0) && <section class="group">
             <h2 class="group-title">Agent guides</h2>
