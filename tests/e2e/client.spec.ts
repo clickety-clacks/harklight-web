@@ -417,6 +417,9 @@ test('shows a new message live', { tag: ['@feed'] }, async ({ page, world }) => 
   await openInbox(page);
   await (await world.agent()).send({ from: 'New agent', title: 'Fresh news', reply: true });
   await expect(page.getByTestId('row').filter({ hasText: 'Fresh news' })).toBeVisible();
+  // A reply that arrives on an open inbox gets its own row.
+  await sample.survey.by.reply(sample.survey, 'One question was added.');
+  await expect(page.getByTestId('reply-row').filter({ hasText: 'One question was added.' })).toBeVisible();
 });
 
 test('phone width shows one column at a time', { tag: ['@inbox'] }, async ({ page }) => {
