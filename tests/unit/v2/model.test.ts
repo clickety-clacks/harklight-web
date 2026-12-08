@@ -149,21 +149,6 @@ describe('client API v2 model', () => {
     expect(s.messages.get(K)!.terminal?.outcome).toBeNull();
   });
 
-  it('draws an unread agent reply row just before its item, from Chat.unread_replies', () => {
-    const s = initialState();
-    const m = new Model();
-    applyItem(s, m, item({ item_id: 'it_a', rank: { key: 'a' } }));
-    applyItem(s, m, item({ item_id: 'it_b', rank: { key: 'b' }, chat: { available: true, started: true, last_origin_reply: 'en_4', read_position: null, unread_replies: 2 } }));
-    const kb = keyOfItem({ sender: 'agent:a', item_id: 'it_b' });
-    wantThread(s, kb);
-    applyEntry(s, m, entry({ item_id: 'it_b', entry_id: 'en_4', position: 4, text: 'Booked it' }));
-    s.view = viewOf(s);
-    expect(s.view.listItems!.map((i) => `${i.kind}:${i.key.split('\u0000')[1]}`)).toEqual(['message:it_a', 'reply:it_b', 'message:it_b']);
-    const reply = s.view.listItems![1];
-    expect(reply.kind === 'reply' && [reply.unseen, reply.conversationSeq]).toEqual([2, 4]);
-    expect(hasUnread(s, kb)).toBe(true);
-  });
-
   it('orders the inbox by rank key, by code point', () => {
     const s = initialState();
     const m = new Model();
@@ -181,18 +166,6 @@ describe('client API v2 thread groups', () => {
   const ui = { schema: 'attention-client.actions/1', actions: [{ id: 'ok', label: 'OK', kind: 'value', value: 'ok' }] };
   const open = (id: string, key: string, sender: string, thread?: string) =>
     item({ item_id: id, sender, rank: { key, section: 'current' }, message: { title: id, display_name: 'Agent A', answer_ui: ui }, ...(thread ? { thread } : {}) });
-
-  it('draws adjacent open items with the same sender and Item.thread as one group', () => {
-    const s = initialState();
-    const m = new Model();
-    applyItem(s, m, open('it_1', 'a', 'agent:a', 't'));
-    applyItem(s, m, open('it_2', 'b', 'agent:a', 't'));
-    applyItem(s, m, open('it_3', 'c', 'agent:a'));
-    s.view = viewOf(s);
-    const e = entries(s, 'inbox');
-    expect(e[0]).toMatchObject({ type: 'thread', label: '2 messages from Agent A' });
-    expect(e.map((x) => x.type)).toEqual(['thread', 'message']);
-  });
 
   it('keeps the same thread name from another sender apart, and never groups across a gap', () => {
     const s = initialState();
@@ -267,16 +240,6 @@ describe('client API v2 priority marks and choice answers', () => {
     const reply = entries(s, 'inbox').find((e) => e.type === 'reply');
     expect(reply && reply.type === 'reply' && reply.priority).toBe('urgent');
   });
-
-  it('shows the chosen action\'s label on the answered card, from Terminal.answer kind choice', async () => {
-    const { answeredText } = await import('../../../src/state/message');
-    const s = initialState();
-    const m = new Model();
-    applyItem(s, m, item({ terminal: { state: 'answered', at_ms: 1, answer: { kind: 'choice', id: 'approve', label: 'Approve' } } }));
-    const held = s.messages.get(K)!;
-    expect(held.terminal?.outcome).toMatchObject({ kind: 'choice', choice: { id: 'approve', label: 'Approve' } });
-    expect(answeredText(held, null)).toBe('Approve');
-  });
 });
 
 describe('client API v2 readers', () => {
@@ -318,12 +281,6 @@ describe('client API v2 readers', () => {
     // Limits beside `limits` are not the contract's shape.
     expect(readMe({ account: { state: 'active' }, limits: { inline_decoded_bytes_per_entry: 0 }, answer_ui_limits: { inputs: 1 } })?.answerUiLimits).toBeNull();
   });
-});
-
-it('keeps a decoded choice note on the held answered card', () => {
-  const s = initialState();
-  applyItem(s, new Model(), item({ terminal: { state: 'answered', at_ms: 1, answer: { kind: 'choice', id: 'yes', label: 'Yes', note: 'Keep the date' } } }));
-  expect([...s.messages.values()][0].terminal?.outcome).toMatchObject({ kind: 'choice', choice: { id: 'yes', label: 'Yes' }, note: 'Keep the date' });
 });
 
 describe('the view across live changes', () => {

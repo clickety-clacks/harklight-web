@@ -31,17 +31,23 @@ test('uses /v2 for messaging with one EventSource and no WebSocket', { tag: ['@f
   await page.goto('about:blank');
   const sockets: string[] = [];
   const paths: string[] = [];
+  const feeds: string[] = [];
+  page.on('request', (r) => { if (new URL(r.url()).pathname === '/v2/changes') feeds.push(r.url()); });
   page.on('websocket', (ws) => sockets.push(ws.url()));
   page.on('request', (r) => {
     const p = new URL(r.url()).pathname;
     if (!p.startsWith('/app/') && p !== '/inbox') paths.push(`${r.method()} ${p.replace(/items\/[^/]+/, 'items/{id}')}`);
   });
   await page.goto('/inbox');
+  // The most urgent open message comes first.
+  await expect(page.getByTestId('row').first()).toContainText('Production deploy failed');
   await openRow(page, LISBON);
   await expect(page.locator('.chat-col').getByText('I can hold either room until 6 PM today.')).toBeVisible();
   expect(paths).not.toContain('POST /v2/items/{id}/seen');
   expect(sockets).toEqual([]);
   expect(paths.filter((p) => p === 'GET /v2/changes')).toHaveLength(1);
+  // The feed starts where the inbox read ended.
+  expect(Number(new URL(feeds[0]).searchParams.get('after'))).toBeGreaterThan(0);
   // The only other read is the account's profile.
   expect(paths.filter((p) => !p.includes('/v2/') && p !== 'GET /api/profile')).toEqual([]);
 });
@@ -143,7 +149,16 @@ test('adjacent messages of one sender’s thread draw as one group', { tag: ['@i
   for (const step of ['one', 'two']) {
     await agent.send({ from: 'Ops agent', title: `Approve step ${step}`, thread: 'rollout-7', choices: [{ id: 'ok', label: 'OK' }] });
   }
-  await expect(page.getByText('2 messages from Ops agent')).toBeVisible();
+  await expect(page.getByText('2 messages from Ops agent · via Office laptop', { exact: true })).toBeVisible();
+  // An agent named after its connection shows the name once.
+  const deploy = await world.agent('deploy agent ');
+  for (const step of ['three', 'four']) {
+    await deploy.send({ from: 'Deploy agent', title: `Approve step ${step}`, thread: 'rollout-8', choices: [{ id: 'ok', label: 'OK' }] });
+  }
+  await expect(page.getByText('2 messages from Deploy agent', { exact: true })).toBeVisible();
+  // Messages outside a thread stay on their own rows.
+  await expect(page.getByText(/^\d+ messages from /)).toHaveCount(2);
+  await expect(row(page, SURVEY)).toBeVisible();
 });
 
 test('an urgent item is marked, and another device\'s choice shows its label', { tag: ['@inbox', '@answer'] }, async ({ page, world }) => {

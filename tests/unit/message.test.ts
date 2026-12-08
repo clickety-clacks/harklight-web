@@ -26,9 +26,6 @@ describe('message type', () => {
 });
 
 describe('answer form', () => {
-  it('recognises the Seen descriptor', () => {
-    expect(answerForm({ answer_ui: seen }).kind).toBe('seen');
-  });
   it('offers a text reply when the message has no answer controls', () => {
     const f = answerForm({ title: 't' });
     expect(f).toEqual({ kind: 'choices', choices: [{ id: 'reply', label: 'Reply', kind: 'text', suggested: false }] });

@@ -76,21 +76,6 @@ afterEach(async () => {
 });
 
 describe('client API v2 session', () => {
-  it('reads the inbox, opens one feed from its rev, and lists items in rank order', async () => {
-    const h = session();
-    h.s.start();
-    await until(() => h.store.state.connection === 'connected');
-    expect(h.store.state.messages.size).toBe(6);
-    expect(h.sources).toHaveLength(1);
-    const after = Number(new URL(h.sources[0].url).searchParams.get('after'));
-    expect(after).toBeGreaterThan(0);
-    // The most urgent open item comes first; the answered one last.
-    const order = h.store.state.view!.listItems!.map((i) => i.key);
-    expect(order[0]).toBe(DEPLOY);
-    expect(h.store.state.messages.get(order[order.length - 1])!.terminal?.outcome?.kind).toBe('seen');
-    h.s.stop();
-  });
-
   it('runs reads and writes in parallel while the feed is open', async () => {
     const h = session();
     h.s.start();
