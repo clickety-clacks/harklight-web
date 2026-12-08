@@ -163,6 +163,15 @@ test('uploads both small and large files for a chat message', { tag: ['@chat', '
   // The agent reads both files on the person's message, under their names.
   const turn = async () => (await sample.lisbon.by.entries(sample.lisbon)).find((e) => e.text === 'Two files');
   await expect.poll(async () => (await turn())?.files?.map((f: { name: string }) => f.name)).toEqual(['note.txt', 'plan.pdf']);
+  expect((await turn())!.files).toMatchObject([{ size: 20_000, content_type: 'text/plain' }, { size: 600_000, content_type: 'application/pdf' }]);
+  // What the person downloads from their own turn is the file they chose.
+  const links = page.locator('.turn--me', { hasText: 'Two files' }).getByRole('link', { name: 'Download' });
+  await expect(links).toHaveCount(2);
+  for (const [i, file] of [small, big].entries()) {
+    const got = await page.request.get((await links.nth(i).getAttribute('href'))!);
+    expect(got.headers()['content-disposition']).toContain(file.name);
+    expect((await got.body()).equals(file.buffer)).toBe(true);
+  }
 });
 
 test('sends a chat turn with a file and no text', { tag: ['@chat', '@files'] }, async ({ page }) => {
@@ -613,6 +622,8 @@ test('a blank note on a picture pick sends no note', { tag: ['@answer'] }, async
 
 test('draws the Server view: a chat reply row opens the chat without reporting an open, and finished messages sit under History', { tag: ['@chat', '@inbox'] }, async ({ page, world }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  const conversationReads: string[] = [];
+  page.on('request', (r) => { if (new URL(r.url()).pathname === `/v2/items/${sample.lisbon.itemId}/entries`) conversationReads.push(r.url()); });
   await openInbox(page);
   await (await world.device()).answer(sample.survey, { choice: 'approve' });
   const reply = page.getByTestId('reply-row').filter({ hasText: 'Which hotel should I book for Lisbon?' });
@@ -620,8 +631,12 @@ test('draws the Server view: a chat reply row opens the chat without reporting a
   await expect(page.getByText('History', { exact: true })).toBeVisible();
   const seenWrites: string[] = [];
   page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/seen')) seenWrites.push(r.url()); });
+  // The row needs only the newest page, read once even as other changes arrive.
+  expect(conversationReads).toHaveLength(1);
   await reply.click();
   await expect(page.getByRole('region', { name: 'Chat' })).toBeVisible();
+  // Opening the message reads the conversation whole.
+  await expect.poll(() => conversationReads.length).toBe(2);
   // Reading the chat moves its read position, so nothing is unread; it does not mark the message Seen.
   await expect.poll(async () => (await (await page.request.get('/v2/inbox')).json()).items
     .find((i: any) => i.item_id === sample.lisbon.itemId).chat.unread_replies).toBe(0);
