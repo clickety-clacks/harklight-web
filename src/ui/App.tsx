@@ -838,7 +838,7 @@ export function NotYet({ config }: { config: Config }) {
         <p>For now, read and answer your messages in the Harklight iPhone app.</p>
         {config.devicesPath && (
           <a class="btn" href={config.devicesPath}>
-            Go to your devices
+            Go to your connections
           </a>
         )}
       </main>

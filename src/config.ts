@@ -4,7 +4,7 @@
 
 export interface Flags {
   /** The web client itself. Off for customers until the release: the page
-   * shows a short "coming soon" note linking to Devices and opens no
+   * shows a short "coming soon" note linking to Connections and opens no
    * connection. A tester can turn it on
    * in their own browser with `#preview` (and off with `#preview-off`). */
   webClient: boolean;

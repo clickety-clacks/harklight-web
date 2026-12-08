@@ -458,7 +458,7 @@ test('with the web client off for customers, the page opens no connection; #prev
   page.on('request', (r) => new URL(r.url()).pathname.startsWith('/v2/') && reads++);
   await page.goto('/inbox');
   await expect(page.getByRole('heading', { name: 'Web messaging is coming soon' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Go to your devices' })).toHaveAttribute('href', '/devices');
+  await expect(page.getByRole('link', { name: 'Go to your connections' })).toHaveAttribute('href', '/devices');
   await page.waitForTimeout(300);
   expect(reads).toBe(0);
   expect((await control(page, 'state')).feeds).toBe(0);

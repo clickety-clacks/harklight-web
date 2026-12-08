@@ -23,12 +23,12 @@ function shown(overrides: Record<string, string | null>) {
 describe('settings links', () => {
   it('shows every link with the hosted defaults', () => {
     const t = shown({});
-    for (const s of ['Plan and billing', 'Devices', 'Connect an agent', 'Sign out']) expect(t).toContain(s);
+    for (const s of ['Plan and billing', 'Connections', 'Connect an agent', 'Sign out']) expect(t).toContain(s);
   });
   it('hides a link whose path a deployment leaves empty', () => {
     const t = shown({ billingUrl: '' });
     expect(t).not.toContain('Plan and billing');
-    expect(t).toContain('Devices');
+    expect(t).toContain('Connections');
   });
 });
 
