@@ -71,9 +71,12 @@ test('completed Progress is dismissible', { tag: ['@fyi-progress'] }, async ({ p
   await world.signIn(page);
   const row = page.getByTestId('row').filter({ hasText: title });
   await expect(row).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Dismiss: Quarterly report is ready', exact: true })).toHaveCount(0);
   await dismiss(page).click();
   await expect(row).toHaveCount(0);
+  // An ordinary FYI, on screen in the list, offers no Dismiss.
+  await page.getByRole('button', { name: /^Open FYIs/ }).click();
+  await expect(page.getByRole('button', { name: 'Quarterly report is ready', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Dismiss: Quarterly report is ready', exact: true })).toHaveCount(0);
 });
 
 for (const width of [390, 1280]) {
