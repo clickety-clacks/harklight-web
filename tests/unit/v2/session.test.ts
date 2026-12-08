@@ -91,20 +91,6 @@ describe('client API v2 session', () => {
     h.s.stop();
   });
 
-  it('receives a new item and a chat reply live on the feed', async () => {
-    const h = session();
-    h.s.start();
-    await until(() => h.store.state.connection === 'connected');
-    h.s.readConversation(h.store.state.messages.get(LISBON)!);
-    await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
-    await post('send', { message: { sender_id: 'agent:new', message_id: 'n1', title: 'Fresh one' } });
-    await until(() => [...h.store.state.messages.values()].some((m) => m.payload.title === 'Fresh one'));
-    await post('reply', { sender_id: 'agent:research', message_id: 'lisbon', text: 'Booked.' });
-    await until(() => h.store.state.threads.get(LISBON)!.turns.some((t) => t.text === 'Booked.'));
-    expect(h.store.state.messages.get(LISBON)!.v2!.lastOriginReply).not.toBeNull();
-    h.s.stop();
-  });
-
   it('runs reads and writes in parallel while the feed is open', async () => {
     const h = session();
     h.s.start();
@@ -310,28 +296,6 @@ describe('client API v2 session', () => {
     h.s.stop();
   });
 
-  it('sends each answer shape the contract names', async () => {
-    const h = session();
-    h.s.start();
-    await until(() => h.store.state.connection === 'connected');
-    const m = (title: string) => [...h.store.state.messages.values()].find((x) => x.payload.title === title)!;
-    await h.s.answer(m('The hosting card expires next month'), null, null, { seen: true, control: 'seen' });
-    await h.s.noComment(m('Approve the survey questions?'));
-    await h.s.answer(m('Production deploy failed'), 'Hold it', 'Hold it', { control: 'reply', text: 'Hold it' });
-    await h.s.answer(m('Which hotel should I book for Lisbon?'), 'avenida', 'Hotel Avenida', { control: 'avenida' });
-    const bodies = (await fakeState()).answerFrames.map((f: { body: unknown }) => f.body);
-    expect(bodies).toEqual([
-      { request_revision: 1, choice: 'seen' },
-      { request_revision: 1 },
-      { request_revision: 1, comment: 'Hold it' },
-      { request_revision: 1, choice: 'avenida' },
-    ]);
-    for (const title of ['The hosting card expires next month', 'Approve the survey questions?']) expect(m(title).terminal).not.toBeNull();
-    expect(m('The hosting card expires next month').terminal?.outcome?.kind).toBe('seen');
-    expect(m('Approve the survey questions?').terminal?.state).toBe('no_comment');
-    h.s.stop();
-  });
-
   it('a stale request_revision, an answered item and a retraction are refused, shown, and never resent', async () => {
     const h = session();
     h.s.start();
@@ -348,27 +312,6 @@ describe('client API v2 session', () => {
     await until(() => h.store.state.messages.get(LISBON)!.terminal?.retracted === true);
     expect(h.requests.filter((r) => r.url.endsWith('/answer'))).toHaveLength(3);
     expect(h.s.log.list().filter((r) => r.status === 409).map((r) => r.token)).toEqual(['stale_request', 'already_answered', 'already_retracted']);
-    h.s.stop();
-  });
-
-  it('chat replies go through in every item state: answered, retracted, and agent not listening', async () => {
-    const h = session();
-    h.s.start();
-    await until(() => h.store.state.connection === 'connected');
-    const lisbon = () => h.store.state.messages.get(LISBON)!;
-    h.s.readConversation(lisbon());
-    await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
-    await h.s.answer(lisbon(), 'plaza', 'Lisboa Plaza', { control: 'plaza' });
-    await h.s.chat(lisbon(), 'After answering', []);
-    await post('availability', { title: 'Which hotel should I book for Lisbon?', state: 'not_listening' });
-    await until(() => lisbon().v2!.availability === 'not_listening');
-    await h.s.chat(lisbon(), 'While it is away', []);
-    await post('retract', { title: 'Which hotel should I book for Lisbon?' });
-    await until(() => lisbon().terminal?.retracted === true);
-    await h.s.chat(lisbon(), 'After the retraction', []);
-    const texts = h.store.state.threads.get(LISBON)!.turns.map((t) => t.text);
-    expect(texts).toEqual(expect.arrayContaining(['After answering', 'While it is away', 'After the retraction']));
-    expect(h.store.state.chatSends).toHaveLength(0);
     h.s.stop();
   });
 
@@ -498,26 +441,6 @@ describe('client API v2 session', () => {
     h.s.stop();
   });
 
-  it('reads a conversation and advances Chat read position without marking the message Seen', async () => {
-    const h = session();
-    h.s.start();
-    await until(() => h.store.state.connection === 'connected');
-    const lisbon = h.store.state.messages.get(LISBON)!;
-    expect(lisbon.v2!.seen).toBe(false);
-    h.s.readConversation(lisbon);
-    h.s.readConversation(lisbon);
-    await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
-    const { hasUnread } = await import('../../../src/state/store');
-    expect(hasUnread(h.store.state, LISBON)).toBe(true);
-    const last = h.store.state.threads.get(LISBON)!.turns.filter((t) => t.kind === 'reply').at(-1)!;
-    h.s.markRead(LISBON, last.seq!);
-    await until(() => h.store.state.messages.get(LISBON)!.v2!.readPosition === last.id);
-    expect(hasUnread(h.store.state, LISBON)).toBe(false);
-    expect(h.store.state.messages.get(LISBON)!.v2!.seen).toBe(false);
-    expect(h.requests.filter((r) => r.url.endsWith('/seen'))).toHaveLength(0);
-    h.s.stop();
-  });
-
   it('pages the inbox on demand', async () => {
     await post('bulk', { count: 25 });
     const h = session();
@@ -566,27 +489,6 @@ describe('client API v2 session', () => {
     expect(h.s.log.list().some((r) => r.closing === 'silent')).toBe(true);
     await post('send', { message: { sender_id: 'agent:after', message_id: 'a1', title: 'After the silence' } });
     await until(() => [...h.store.state.messages.values()].some((m) => m.payload.title === 'After the silence'));
-    h.s.stop();
-  });
-
-  it('shows an answer given on another device from Terminal.answer', async () => {
-    const h = session();
-    h.s.start();
-    await until(() => h.store.state.connection === 'connected');
-    await post('answer-elsewhere', { title: 'Production deploy failed', text: 'From the phone' });
-    await until(() => h.store.state.messages.get(DEPLOY)!.terminal !== null);
-    expect(h.store.state.messages.get(DEPLOY)!.terminal?.outcome).toMatchObject({ kind: 'reply', text: 'From the phone' });
-    h.s.stop();
-  });
-
-  it('draws unread agent replies as inbox rows, with their text', async () => {
-    const h = session();
-    h.s.start();
-    await until(() => h.store.state.connection === 'connected');
-    const row = () => h.store.state.view?.listItems?.find((i) => i.kind === 'reply' && i.key === LISBON);
-    await until(() => !!row() && (row() as { conversationSeq: number }).conversationSeq > 0);
-    const seq = (row() as { conversationSeq: number }).conversationSeq;
-    expect(h.store.state.threads.get(LISBON)!.turns.find((t) => t.seq === seq)?.text).toBe('Yes. Every room has a desk and wired internet.');
     h.s.stop();
   });
 

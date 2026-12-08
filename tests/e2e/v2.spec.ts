@@ -67,6 +67,9 @@ test('the chat composer stays usable when answered, when the agent is not listen
   await page.getByRole('button', { name: 'Send answer' }).click();
   await expect(page.getByTestId('answered')).toContainText('Lisboa Plaza');
   await write(page, 'Answered, still writing');
+  // A turn that was not sent also draws as mine, so ask the agent what arrived.
+  await expect.poll(async () => (await sample.lisbon.by.entries(sample.lisbon)).map((e) => e.text))
+    .toContain('Answered, still writing');
 
   // No agent is waiting for these messages.
   await openRow(page, 'Production deploy failed');
@@ -151,6 +154,13 @@ test('an urgent item is marked, and another device\'s choice shows its label', {
   await page.getByRole('tab', { name: 'Replied' }).click();
   await openRow(page, SURVEY);
   await expect(page.getByTestId('answered')).toContainText('Approve');
+});
+
+test('an answer written on another device shows on the open message', { tag: ['@answer', '@feed'] }, async ({ page, world }) => {
+  await world.signIn(page);
+  await openRow(page, 'Production deploy failed');
+  await (await world.device()).answer(sample.deploy, { comment: 'From the phone' });
+  await expect(page.getByTestId('answered')).toContainText('From the phone');
 });
 
 test('a message that has not closed keeps its Chat open', { tag: ['@chat'] }, async ({ page, world }) => {

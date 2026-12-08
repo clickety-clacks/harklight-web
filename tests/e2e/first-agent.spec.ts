@@ -14,8 +14,10 @@ const settingsRead = (page: Page) => page.waitForResponse('**/account/web-settin
 async function openInbox(page: Page) {
   const settings = settingsRead(page);
   await page.goto('/inbox');
-  await settings;
+  await (await settings).finished();
   await expect(page.getByRole('tab', { name: 'Inbox' })).toBeVisible();
+  // Let the page draw what the answer decided, so that "no prompt" means something.
+  await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
 }
 
 for (const width of [390, 1280]) {
