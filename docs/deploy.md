@@ -50,7 +50,7 @@ feed's 25 s heartbeat.
 | `GET /api/profile` | the account's display name, `{"display_name": ...}` (`accountInfoPath`) |
 | `GET /account/web-settings.json` | hosted only: `{"admin_url": "/account/..." or null}` (`webSettingsPath`); a path under `/account/` shows an Admin button in the Settings header, anything else (null, 401, an error) shows nothing |
 
-Pages it links to: `/devices`, `/components`, the hosted account page.
+Pages it links to: `/connections`, `/devices` (when a sign-in ends), `/components`, the hosted account page.
 
 ## `config.json`
 
@@ -68,7 +68,7 @@ the control that leads there.
 | `billingUrl` | `/account/billing`; `null`, empty or an empty `accountUrl` hides the Plan and billing row |
 | `componentsPath` | `/components`. Set to `/connect-agent` for the integrated setup route. |
 | `connectAgentContentPath` | Empty. Set to the same-origin authenticated setup data endpoint when enabling `/connect-agent`. |
-| `devicesPath` | `/devices` |
+| `devicesPath` | `/connections` |
 | `accountInfoPath` | `/api/profile` |
 | `webSettingsPath` | `/account/web-settings.json`; `null`, empty or an empty `accountUrl` skips it (a self-hosted Server has no hosted account) |
 | `flags.webClient` | `false`: customers see a short "Web messaging is coming soon" note linking to `devicesPath`, and the page opens no connection |

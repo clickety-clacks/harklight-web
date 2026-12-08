@@ -39,7 +39,7 @@ export interface Config {
   componentsPath: string;
   /** Optional same-origin data endpoint for the integrated agent setup page. */
   connectAgentContentPath: string;
-  /** The Server's Devices page (E-1, E-3). */
+  /** The Server's Connections page (E-1, E-3). */
   devicesPath: string;
   /** JSON read of the signed-in account's display name (E-1, contract Q2):
    * an authenticated GET answering {"display_name": ...}. */
@@ -61,7 +61,7 @@ export const DEFAULT_CONFIG: Config = {
   billingUrl: '/account/billing',
   componentsPath: '/components',
   connectAgentContentPath: '',
-  devicesPath: '/devices',
+  devicesPath: '/connections',
   accountInfoPath: '/api/profile',
   webSettingsPath: '/account/web-settings.json',
   flags: { webClient: false, attachments: false, answerForms: false, fyiInbox: true },
