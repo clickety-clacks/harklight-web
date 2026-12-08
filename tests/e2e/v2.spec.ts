@@ -150,6 +150,10 @@ test('adjacent messages of one sender’s thread draw as one group', { tag: ['@i
     await agent.send({ from: 'Ops agent', title: `Approve step ${step}`, thread: 'rollout-7', choices: [{ id: 'ok', label: 'OK' }] });
   }
   await expect(page.getByText('2 messages from Ops agent · via Office laptop', { exact: true })).toBeVisible();
+  // The same sender's next message, outside the thread, keeps its own row.
+  await agent.send({ from: 'Ops agent', title: 'Unrelated question', choices: [{ id: 'ok', label: 'OK' }] });
+  await expect(row(page, 'Unrelated question')).toBeVisible();
+  await expect(page.getByText('2 messages from Ops agent · via Office laptop', { exact: true })).toBeVisible();
   // An agent named after its connection shows the name once.
   const deploy = await world.agent('deploy agent ');
   for (const step of ['three', 'four']) {
