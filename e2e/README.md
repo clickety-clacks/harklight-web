@@ -1,0 +1,34 @@
+# The web client against a real Server
+
+`tests/e2e/` drives the built web client in Chromium against a real Harklight
+Server, with a real `harklight-agent` doing the sending. `tests/fake/` holds the
+cases that need conditions a real Server does not produce on demand (held or
+failed sends, refusals, deployment settings, clocks); `npm run test:e2e` runs
+those against `dev/fake-server.mjs`.
+
+```
+e2e/run --stack <stack.json> --select <areas|all> --out <dir>
+```
+
+The stack comes from the e2e stack fixture (`scripts/e2e-stack/` in
+harklight-server). Start it with the bundle under test laid over the Server's:
+
+```
+npm ci && npm run build
+stack up --root R --server-package <package> --web "$PWD/dist"
+HARKLIGHT_E2E_STACK_TOOL=<path to stack> HARKLIGHT_E2E_AGENT=<path to harklight-agent> \
+  e2e/run --stack R/stack.json --select all --out out
+stack down --root R
+```
+
+| Variable | Meaning |
+|---|---|
+| `HARKLIGHT_E2E_STACK_TOOL` | The fixture's `stack` script |
+| `HARKLIGHT_E2E_AGENT` | The `harklight-agent` the tests act with (default: one the stack already names) |
+| `HARKLIGHT_E2E_WEB_VERSION` | The tag or commit of the bundle under test, for the report |
+| `HARKLIGHT_E2E_SKIP_BROWSER_INSTALL` | Set it to skip installing Chromium, for a run by hand |
+
+`e2e/run` installs Chromium and its system libraries, which needs root.
+
+Each test enrols its own person, so it starts with an empty inbox. Enrolling a
+person restarts the Server, so the suite runs one test at a time.

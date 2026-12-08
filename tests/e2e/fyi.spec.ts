@@ -1,7 +1,32 @@
-import { expect, test, type Page } from '@playwright/test';
+// FYIs and Progress that a real agent sends. Cases that need a failing or held
+// response, or a message shape a real agent cannot send, are in
+// tests/fake/fyi.spec.ts.
 
-test('FYI preview, full list and Seen actions at phone width using the keyboard', async ({ page }) => {
-  await page.request.post('/__fake/reset');
+import type { Page } from '@playwright/test';
+import { sampleInbox } from './support/sample';
+import { expect, test, type Sent, type World } from './support/stack';
+
+const sendProgress = async (world: World, title: string, percent: number) =>
+  (await world.agent()).send({ type: 'progress', title, progress: { percent, stage: 'Build' } });
+/** The Seen writes sent for these messages, as "<title> <seen|answer>". */
+function seenWrites(page: Page, ...sent: Sent[]): string[] {
+  const titles = new Map(sent.map((s) => [s.itemId, s.title]));
+  const writes: string[] = [];
+  page.on('request', (r) => {
+    const m = r.method() === 'POST' && new URL(r.url()).pathname.match(/items\/([^/]+)\/(answer|seen)$/);
+    if (m && titles.has(m[1])) writes.push(`${titles.get(m[1])} ${m[2]}`);
+  });
+  return writes;
+}
+const article = (page: Page, title: string) => page.getByRole('article').filter({ hasText: title });
+const tabTo = (page: Page, name: 'Inbox' | 'Replied') => page.getByRole('tab', { name, exact: true }).click();
+async function openFyis(page: Page, world: World): Promise<void> {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await world.signIn(page);
+  await page.getByRole('button', { name: /Open FYIs/ }).click();
+}
+
+test('FYI preview, full list and Seen actions at phone width using the keyboard', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   const writes: string[] = [];
   page.on('request', (request) => {
@@ -10,26 +35,14 @@ test('FYI preview, full list and Seen actions at phone width using the keyboard'
     }
   });
 
-  // Move FYIs across pages and make priority differ from posting order.
-  await page.route(/\/v2\/inbox(?:\?|$)/, async (route) => {
-    const url = new URL(route.request().url());
-    url.searchParams.set('limit', '2');
-    const response = await route.fetch({ url: url.href });
-    const json = await response.json();
-    for (const item of json.items) {
-      item.created_at_ms = item.message.created_at;
-      if (item.message.title === 'Quarterly report is ready') {
-        item.message.body = '**Highlights:** All **twelve sections** are written';
-      }
-      if (item.message.title === 'The hosting card expires next month') {
-        delete item.message.message_type; // Legacy Seen-descriptor FYI.
-        item.rank.level = 'high';
-        item.rank.score = 0.8;
-      }
-    }
-    await route.fulfill({ response, json });
-  });
-  await page.goto('/inbox#preview');
+  const agent = await world.agent();
+  await agent.send({ type: 'fyi', importance: 'high', title: 'The hosting card expires next month',
+    body: 'Renewals after December 1 will fail unless the card is replaced.' });
+  await agent.send({ type: 'fyi', title: 'Quarterly report is ready', body: '**Highlights:** All **twelve sections** are written' });
+  const week = await agent.send({ type: 'fyi', title: 'Your week ahead', body: 'Nine meetings, two of them moved.' });
+  await (await world.device()).answer(week, { choice: 'seen' });
+  await world.signIn(page);
+  await page.goto('/inbox');
   const summary = page.getByRole('button', { name: 'Open FYIs, 2 unseen' });
   await expect(summary).toContainText('All twelve sections are written');
   await expect(summary.locator('.fyi-preview strong')).toHaveText('twelve sections');
@@ -81,29 +94,21 @@ test('FYI preview, full list and Seen actions at phone width using the keyboard'
   await expect(page.getByRole('button', { name: 'Open seen FYIs' })).toBeFocused();
 });
 
-test('opening a FYI shows detail and reads its history without marking Seen', async ({ page }) => {
-  await page.request.post('/__fake/reset');
+test('opening a FYI shows detail and reads its history without marking Seen', { tag: ['@fyi-progress', '@chat'] }, async ({ page, world }) => {
   await page.setViewportSize({ width: 320, height: 700 });
-  await page.route(/\/v2\/inbox(?:\?|$)/, async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    const item = json.items.find((candidate: { message: { title: string } }) =>
-      candidate.message.title === 'Which hotel should I book for Lisbon?');
-    item.message.message_type = 'fyi';
-    item.chat.unread_replies = 0;
-    await route.fulfill({ response, json });
-  });
+  const agent = await world.agent();
+  const hotel = await agent.send({ type: 'fyi', title: 'Which hotel should I book for Lisbon?' });
+  await agent.reply(hotel, 'I can hold either room until 6 PM today.');
   const operations: string[] = [];
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
     if (/\/(entries|answer|seen)$/.test(path)) operations.push(`${request.method()} ${path}`);
   });
-
-  await page.goto('/inbox#preview');
-  await page.getByRole('button', { name: 'Open FYIs, 3 unseen' }).press('Enter');
-  await page.getByRole('article').filter({ hasText: 'Which hotel should I book for Lisbon?' })
-    .getByRole('button', { name: 'Which hotel should I book for Lisbon?', exact: true }).press('Enter');
-  await expect(page.getByRole('heading', { name: 'Which hotel should I book for Lisbon?' })).toBeFocused();
+  await world.signIn(page);
+  await page.getByRole('button', { name: /^Open FYIs/ }).press('Enter');
+  await page.getByRole('article').filter({ hasText: hotel.title })
+    .getByRole('button', { name: hotel.title, exact: true }).press('Enter');
+  await expect(page.getByRole('heading', { name: hotel.title })).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: /^Chat/ }).press('Enter');
   await expect(page.getByRole('dialog').getByText('I can hold either room until 6 PM today.')).toBeVisible();
@@ -111,11 +116,11 @@ test('opening a FYI shows detail and reads its history without marking Seen', as
   expect(operations.filter((entry) => entry.startsWith('POST '))).toEqual([]);
 });
 
-test('desktop FYI keeps the real Inbox and Replied tabs with the approved row treatments', async ({ page }) => {
-  await page.request.post('/__fake/reset');
+test('desktop FYI keeps the real Inbox and Replied tabs with the approved row treatments', { tag: ['@fyi-progress', '@inbox'] }, async ({ page, world }) => {
+  await sampleInbox(world);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.request.post('/__fake/standard-order');
-  await page.goto('/inbox#preview');
+  await world.signIn(page);
+  await page.goto('/inbox');
   const digest = page.getByRole('button', { name: 'Open FYIs, 2 unseen' });
   await expect(digest.locator('.fyi-summary-title')).toHaveText('FYI digest · 2 unseen');
 
@@ -141,13 +146,16 @@ test('desktop FYI keeps the real Inbox and Replied tabs with the approved row tr
   await expect(request.locator('.row-tile--check')).toBeVisible();
   await page.getByRole('tab', { name: 'Inbox', exact: true }).click();
   await expect(digest).toBeVisible();
-  await expect(request).toHaveCount(0);
+  // The answered request stays listed, under History.
+  await expect(page.getByRole('tabpanel', { name: 'Inbox' }).getByText('History', { exact: true })).toBeVisible();
+  await expect(request).toHaveCount(1);
 });
 
-test('Back pressed as the FYI list opens returns focus to the summary', async ({ page }) => {
-  await page.request.post('/__fake/reset');
+test('Back pressed as the FYI list opens returns focus to the summary', { tag: ['@fyi-progress', '@inbox'] }, async ({ page, world }) => {
+  await sampleInbox(world);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/inbox#preview');
+  await world.signIn(page);
+  await page.goto('/inbox');
   await expect(page.getByRole('button', { name: /Open FYIs/ })).toBeVisible();
   // In the page, so nothing is painted between the two presses.
   await page.evaluate(async () => {
@@ -158,77 +166,52 @@ test('Back pressed as the FYI list opens returns focus to the summary', async ({
   await expect(page.getByRole('button', { name: /Open FYIs/ })).toBeFocused();
 });
 
-const SEEN_ACTION = { schema: 'attention-client.actions/1', actions: [{ id: 'seen', label: 'Seen', kind: 'value', value: 'seen' }] };
-const progressAt = (percent: number) => ({ percent, stage: 'Build', updated_at: '2026-11-24T12:00:00Z', segments: [{ stage: 'Build', width: percent }] });
-const fake = (page: Page, what: string, data: unknown = {}) => page.request.post(`/__fake/${what}`, { data });
-const sendProgress = (page: Page, message_id: string, title: string, percent: number, answer_ui: unknown = SEEN_ACTION) =>
-  fake(page, 'send', { chat: true, message: { sender_id: 'agent:build', message_id, title, message_type: 'fyi', progress: progressAt(percent), ...(answer_ui ? { answer_ui } : {}) } });
-/** The Seen writes sent, as "<message id> <seen|answer>". */
-function seenWrites(page: Page): string[] {
-  const writes: string[] = [];
-  page.on('request', (r) => {
-    const m = r.method() === 'POST' && new URL(r.url()).pathname.match(/items\/it_([^/]+)\/(answer|seen)$/);
-    if (m) writes.push(`${Buffer.from(m[1], 'base64url').toString().split('\u0000')[1]} ${m[2]}`);
-  });
-  return writes;
-}
-const article = (page: Page, title: string) => page.getByRole('article').filter({ hasText: title });
-async function openFyis(page: Page): Promise<void> {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/inbox#preview');
-  await page.getByRole('button', { name: /Open FYIs/ }).click();
-}
-
-test('Seen and Mark All Seen leave unfinished Progress open, so the agent can keep updating it', async ({ page }) => {
-  await fake(page, 'reset');
-  await sendProgress(page, 'p-one', 'Progress one', 30);
-  await sendProgress(page, 'p-two', 'Progress two', 60);
-  await sendProgress(page, 'p-done', 'Progress done', 100);
-  const writes = seenWrites(page);
-  await openFyis(page);
+test('Seen and Mark All Seen leave unfinished Progress open, so the agent can keep updating it', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+  const one = await sendProgress(world, 'Progress one', 30);
+  const two = await sendProgress(world, 'Progress two', 60);
+  const done = await sendProgress(world, 'Progress done', 100);
+  const writes = seenWrites(page, one, two, done);
+  await openFyis(page, world);
   await page.getByRole('button', { name: 'Mark seen: Progress one' }).click();
   await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
   await expect(page.locator('button.fyi-seen:focus, #fyi-title:focus')).toHaveCount(1);
-  expect(writes).toEqual(['p-one seen']);
+  expect(writes).toEqual(['Progress one seen']);
   await page.getByRole('button', { name: 'Mark All Seen' }).click();
   await expect(page.getByRole('button', { name: 'Mark All Seen' })).toBeDisabled();
   await expect(page.locator('.fyi-unseen')).toHaveText('0 unseen');
-  expect(writes.filter((w) => w.startsWith('p-')).sort()).toEqual(['p-done answer', 'p-one seen', 'p-two seen']);
+  await expect.poll(() => [...writes].sort()).toEqual(['Progress done answer', 'Progress one seen', 'Progress two seen']);
   // The agent can still update the unfinished ones, and only those.
-  expect((await fake(page, 'revise', { title: 'Progress one', message: { progress: progressAt(40) } })).status()).toBe(200);
+  await one.by.progress(one, 40, 'Build');
   await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
-  expect((await fake(page, 'revise', { title: 'Progress one', message: { progress: progressAt(100) } })).status()).toBe(200);
+  await one.by.progress(one, 100, 'Build');
   await expect(article(page, 'Progress one')).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to Inbox' }).click();
   await tabTo(page, 'Replied');
   await page.getByRole('button', { name: 'Open seen FYIs' }).click();
   await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
-  expect((await fake(page, 'revise', { title: 'Progress done', message: { progress: progressAt(100) } })).status()).toBe(409);
+  await expect(done.by.progress(done, 100, 'Build')).rejects.toThrow();
 });
 
-test('Seen on the message itself leaves unfinished Progress open', async ({ page }) => {
-  await fake(page, 'reset');
-  await sendProgress(page, 'p-one', 'Progress one', 30);
-  const writes = seenWrites(page);
-  await openFyis(page);
+test('Seen on the message itself leaves unfinished Progress open', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+  const one = await sendProgress(world, 'Progress one', 30);
+  const writes = seenWrites(page, one);
+  await openFyis(page, world);
   await article(page, 'Progress one').getByRole('button', { name: 'Progress one', exact: true }).click();
   expect(writes).toEqual([]);
   await page.locator('button.seen-under').click();
   await expect(page.getByTestId('seen-done')).toBeVisible();
   await expect(page.locator('button.seen-under')).toHaveCount(0);
-  expect(writes).toEqual(['p-one seen']);
+  expect(writes).toEqual(['Progress one seen']);
+  await one.by.progress(one, 50, 'Build');
 });
 
-test('finished Progress that is already marked Seen offers nothing on its own page', async ({ page }) => {
-  await fake(page, 'reset');
-  await sendProgress(page, 'p-done', 'Progress done', 100);
-  const id = `it_${Buffer.from('agent:build\u0000p-done').toString('base64url')}`;
-  await page.goto('/inbox#preview');
-  await page.request.post(`/v2/items/${id}/seen`, { data: {}, headers: { 'idempotency-key': crypto.randomUUID(), origin: new URL(page.url()).origin } });
-  const writes = seenWrites(page);
+test('finished Progress that is already marked Seen offers nothing on its own page', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+  const done = await sendProgress(world, 'Progress done', 100);
+  await (await world.device()).seen(done);
+  const writes = seenWrites(page, done);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.reload();
-  await page.getByRole('tab', { name: 'Replied', exact: true }).click();
+  await world.signIn(page);
+  await tabTo(page, 'Replied');
   await page.getByRole('button', { name: 'Open seen FYIs' }).click();
   await article(page, 'Progress done').getByRole('button', { name: 'Progress done', exact: true }).click();
   await expect(page.getByTestId('seen-done')).toBeVisible();
@@ -236,140 +219,35 @@ test('finished Progress that is already marked Seen offers nothing on its own pa
   expect(writes).toEqual([]);
 });
 
-test('a Seen that failed while Progress was unfinished is sent as the answer once it has finished', async ({ page }) => {
-  await fake(page, 'reset');
-  await sendProgress(page, 'p-one', 'Progress one', 30);
-  const writes = seenWrites(page);
-  await page.route(/\/seen$/, (route) => route.fulfill({ status: 400, json: { error: 'invalid_field', retryable: false } }));
-  await openFyis(page);
-  await page.getByRole('button', { name: 'Mark seen: Progress one' }).click();
-  await expect(article(page, 'Progress one').getByText('Retry Seen')).toBeVisible();
-  await fake(page, 'revise', { title: 'Progress one', message: { progress: progressAt(100), body: 'Finished now' } });
-  await expect(article(page, 'Progress one')).toContainText('Finished now');
-  await page.getByRole('button', { name: 'Mark seen: Progress one' }).click();
-  await expect(article(page, 'Progress one')).toHaveCount(0);
-  expect(writes).toEqual(['p-one seen', 'p-one answer']);
-});
-
-test('a Seen whose response was lost is resent as it was, never as an answer, after Progress finishes', async ({ page }) => {
-  await fake(page, 'reset');
-  await sendProgress(page, 'p-one', 'Progress one', 30);
-  const writes = seenWrites(page);
-  const keys: (string | undefined)[] = [];
-  await page.route(/\/seen$/, async (route) => {
-    keys.push(route.request().headers()['idempotency-key']);
-    if (keys.length > 1) return route.fallback();
-    // The Server takes it, the agent finishes, and the response never arrives.
-    await route.fetch();
-    await fake(page, 'revise', { title: 'Progress one', message: { progress: progressAt(100), body: 'Finished now' } });
-    await route.abort('connectionreset');
-  });
-  await openFyis(page);
-  await page.getByRole('button', { name: 'Mark seen: Progress one' }).click();
-  await expect.poll(() => keys.length, { timeout: 15000 }).toBe(2);
-  await expect(article(page, 'Progress one')).toContainText('Finished now');
-  expect(writes).toEqual(['p-one seen', 'p-one seen']);
-  expect(keys[1]).toBe(keys[0]);
-  // Still open: the agent can revise it again.
-  expect((await fake(page, 'revise', { title: 'Progress one', message: { body: 'One more thing' } })).status()).toBe(200);
-});
-
-test('Progress that is closed, or offers no Seen, reads as any other message', async ({ page }) => {
-  await fake(page, 'reset');
-  await sendProgress(page, 'p-ans', 'Answered elsewhere', 30);
-  await sendProgress(page, 'p-ret', 'Retracted later', 30);
-  await sendProgress(page, 'p-plain', 'No Seen action', 30, null);
-  await openFyis(page);
-  await page.getByRole('button', { name: 'Mark All Seen' }).click();
-  await expect(page.locator('.fyi-unseen')).toHaveText('0 unseen');
-  await expect(article(page, 'No Seen action').locator('.fyi-seen')).toHaveText('Seen');
-  await fake(page, 'answer-elsewhere', { title: 'Answered elsewhere', text: 'From the phone' });
-  await fake(page, 'retract', { title: 'Retracted later' });
-  await page.goto('/inbox#preview');
-  const row = (t: string) => page.getByTestId('row').filter({ hasText: t });
-  await page.locator('.retracted-group summary').click();
-  await row('Retracted later').click();
-  await expect(page.getByText('The sender retracted this message.')).toBeVisible();
-  await expect(page.getByTestId('seen-done')).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Replied', exact: true }).click();
-  await row('Answered elsewhere').click();
-  await expect(page.getByTestId('answered')).toContainText('From the phone');
-  await expect(page.getByTestId('seen-done')).toHaveCount(0);
-  await tabTo(page, 'Inbox');
-  await page.getByRole('button', { name: /Open FYIs/ }).click();
-  await expect(article(page, 'Answered elsewhere')).toHaveCount(0);
-  await expect(article(page, 'Retracted later')).toHaveCount(0);
-  await article(page, 'No Seen action').getByRole('button', { name: 'No Seen action', exact: true }).click();
-  await expect(page.getByRole('radio', { name: 'Reply' }).or(page.getByRole('textbox', { name: 'Reply' })).first()).toBeVisible();
-  await expect(page.getByTestId('seen-done')).toHaveCount(0);
-});
-
-test('a substantive edit clears flag-only Progress Seen in the same tab', async ({ page }) => {
-  await fake(page, 'reset');
-  await sendProgress(page, 'p-plain', 'No Seen action', 30, null);
-  await openFyis(page);
-  const item = article(page, 'No Seen action');
-  await item.getByRole('button', { name: 'Mark seen: No Seen action' }).click();
-  await expect(item.locator('.fyi-seen')).toHaveText('Seen');
-  expect((await fake(page, 'revise', { title: 'No Seen action', message: { body: 'New request details' } })).ok()).toBe(true);
-  await expect(item.getByRole('button', { name: 'Mark seen: No Seen action' })).toBeVisible();
-  await item.getByRole('button', { name: 'No Seen action', exact: true }).click();
-  await expect(page.getByTestId('seen-done')).toHaveCount(0);
-  await expect(page.getByRole('radio', { name: 'Reply' }).or(page.getByRole('textbox', { name: 'Reply' })).first()).toBeVisible();
-});
-
-const tabTo = (page: Page, name: 'Inbox' | 'Replied') => page.getByRole('tab', { name, exact: true }).click();
-const sendFyi = (page: Page, message_id: string, title: string, answer_ui: unknown = SEEN_ACTION) =>
-  fake(page, 'send', { chat: true, message: { sender_id: 'agent:build', message_id, title, message_type: 'fyi', ...(answer_ui ? { answer_ui } : {}) } });
-
-test('the digest preserves the literal title of a bodyless FYI', async ({ page }) => {
-  await fake(page, 'reset');
-  expect((await sendFyi(page, 'title-only', 'Summary: Renew the hosting card')).ok()).toBe(true);
-  await page.goto('/inbox#preview');
+test('the digest preserves the literal title of a bodyless FYI', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+  await (await world.agent()).send({ type: 'fyi', title: 'Summary: Renew the hosting card' });
+  await world.signIn(page);
   await expect(page.locator('.fyi-summary .fyi-preview')).toHaveText('Summary: Renew the hosting card');
 });
 
-test('a FYI stays in Inbox until Seen is confirmed, then moves to Replied', async ({ page }) => {
-  await fake(page, 'reset');
-  await fake(page, 'hold-answers');
-  await openFyis(page);
-  const report = article(page, 'Quarterly report is ready');
-  await report.getByRole('button', { name: /Mark seen/ }).click();
-  await expect(report.getByText('Marking…')).toBeVisible();
-  await expect(page.locator('.fyi-unseen')).toHaveText('2 unseen');
-  await fake(page, 'release-answers');
-  await expect(report).toHaveCount(0);
-  await expect(page.locator('.fyi-unseen')).toHaveText('1 unseen');
-  await expect(page.getByRole('button', { name: 'Open FYIs, 1 unseen' })).toBeVisible();
-  await tabTo(page, 'Replied');
-  await expect(report).toBeVisible();
-  await expect(article(page, 'The hosting card expires next month')).toHaveCount(0);
-});
-
-test('opening a FYI that offers Seen does not take it out of Inbox', async ({ page }) => {
-  await fake(page, 'reset');
-  await page.goto('/inbox#preview');
-  await expect(page.getByRole('button', { name: 'Open FYIs, 2 unseen' })).toBeVisible();
-  // Another client explicitly marks it Seen.
-  const id = `it_${Buffer.from('agent:build\u0000quarterly').toString('base64url')}`;
-  const res = await page.request.post(`/v2/items/${id}/seen`, { data: {}, headers: { 'idempotency-key': crypto.randomUUID(), origin: new URL(page.url()).origin } });
-  expect(res.status()).toBe(200);
-  const item = await (await page.request.get(`/v2/items/${id}`)).json();
-  expect((item.item ?? item).seen).toBe(true);
-  const writes = seenWrites(page);
-  await openFyis(page);
+test('opening a FYI that offers Seen does not take it out of Inbox', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+  const { quarterly } = await sampleInbox(world);
+  // Another device explicitly marks it Seen.
+  await (await world.device()).seen(quarterly);
+  const writes = seenWrites(page, quarterly);
+  await openFyis(page, world);
   await article(page, 'Quarterly report is ready').getByRole('button', { name: /Mark seen/ }).click();
   await expect(article(page, 'Quarterly report is ready')).toHaveCount(0);
-  expect(writes).toEqual(['quarterly answer']);
+  expect(writes).toEqual(['Quarterly report is ready answer']);
 });
 
-test('FYIs that ended or were answered without Seen stay reachable and uncounted', async ({ page }) => {
-  await fake(page, 'reset');
-  await sendFyi(page, 'f-ret', 'Retracted notice');
-  await sendFyi(page, 'f-ans', 'Answered notice');
-  await fake(page, 'retract', { title: 'Retracted notice' });
-  await fake(page, 'answer-elsewhere', { title: 'Answered notice', text: 'From the phone' });
-  await openFyis(page);
+test('FYIs that ended or were answered without Seen stay reachable and uncounted', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+  const agent = await world.agent();
+  await agent.send({ type: 'fyi', title: 'First open notice' });
+  await agent.send({ type: 'fyi', title: 'Second open notice' });
+  const retracted = await agent.send({ type: 'fyi', title: 'Retracted notice' });
+  const answered = await agent.send({ type: 'fyi', title: 'Answered notice' });
+  await agent.retract(retracted);
+  await agent.lifecycle(answered, 'answered');
+  // One already Seen, so that Replied has its seen list.
+  const seen = await agent.send({ type: 'fyi', title: 'Seen notice' });
+  await (await world.device()).answer(seen, { choice: 'seen' });
+  await openFyis(page, world);
   await expect(page.locator('.fyi-unseen')).toHaveText('2 unseen');
   const ended = article(page, 'Retracted notice');
   await expect(ended).toHaveCount(0);
@@ -387,10 +265,10 @@ test('FYIs that ended or were answered without Seen stay reachable and uncounted
   await expect(ended).toHaveCount(0);
 });
 
-test('the open FYI list follows the tab, and Back restores the tab with the pane', async ({ page }) => {
-  await fake(page, 'reset');
-  await fake(page, 'answer-elsewhere', { title: 'Approve the survey questions?', text: 'Approved' });
-  await openFyis(page);
+test('the open FYI list follows the tab, and Back restores the tab with the pane', { tag: ['@fyi-progress', '@inbox'] }, async ({ page, world }) => {
+  const sample = await sampleInbox(world);
+  await (await world.device()).answer(sample.survey, { choice: 'approve' });
+  await openFyis(page, world);
   const pane = page.locator('.main-col');
   await expect(pane.getByRole('heading', { name: 'FYIs', exact: true })).toBeVisible();
   await tabTo(page, 'Replied');
@@ -415,41 +293,11 @@ test('the open FYI list follows the tab, and Back restores the tab with the pane
   await expect(pane.getByRole('heading', { name: 'FYIs', exact: true })).toBeVisible();
 });
 
-test('a message open beside the list gives way to what was last open on the other tab', async ({ page }) => {
-  await fake(page, 'reset');
-  await fake(page, 'standard-order');
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/inbox#preview');
-  const pane = page.locator('.main-col');
-  const empty = pane.getByText('Select a message');
-  const title = (t: string) => pane.getByRole('heading', { name: t }).first();
-  await page.getByTestId('row').filter({ hasText: 'Production deploy failed' }).click();
-  await expect(title('Production deploy failed')).toBeVisible();
-  await tabTo(page, 'Replied');
-  await expect(empty).toBeVisible();
-  await tabTo(page, 'Inbox');
-  await expect(title('Production deploy failed')).toBeVisible();
-  // Answered, it is no longer on Inbox: coming back shows the empty state, and Replied has it.
-  await page.getByRole('radio', { name: 'Reply' }).click();
-  await page.getByRole('textbox', { name: 'Reply' }).fill('Roll it back');
-  await page.getByRole('button', { name: 'Send answer' }).click();
-  await expect(page.getByTestId('answered')).toBeVisible();
-  await tabTo(page, 'Replied');
-  await expect(empty).toBeVisible();
-  await tabTo(page, 'Inbox');
-  await expect(empty).toBeVisible();
-  await tabTo(page, 'Replied');
-  await page.getByTestId('row').filter({ hasText: 'Production deploy failed' }).click();
-  await tabTo(page, 'Inbox');
-  await expect(empty).toBeVisible();
-  await tabTo(page, 'Replied');
-  await expect(title('Production deploy failed')).toBeVisible();
-});
-
-test('at phone width each tab has its own FYI card and list', async ({ page }) => {
-  await fake(page, 'reset');
+test('at phone width each tab has its own FYI card and list', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+  await sampleInbox(world);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/inbox#preview');
+  await world.signIn(page);
+  await page.goto('/inbox');
   await tabTo(page, 'Replied');
   await page.getByRole('button', { name: 'Open seen FYIs' }).click();
   await expect(article(page, 'Your week ahead')).toBeVisible();
@@ -460,26 +308,12 @@ test('at phone width each tab has its own FYI card and list', async ({ page }) =
   await expect(article(page, 'Your week ahead')).toHaveCount(0);
 });
 
-test('an answered message the Inbox still lists under History is still shown on return', async ({ page }) => {
-  await fake(page, 'reset');
+test('Back to the list never leaves Harklight, however the FYI list was reached', { tag: ['@fyi-progress', '@inbox'] }, async ({ page, world }) => {
+  await sampleInbox(world);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/inbox#preview');
-  const pane = page.locator('.main-col');
-  await page.getByTestId('row').filter({ hasText: 'Production deploy failed' }).click();
-  await fake(page, 'answer-elsewhere', { title: 'Production deploy failed', text: 'Rolled back' });
-  await expect(page.getByTestId('answered')).toBeVisible();
-  await tabTo(page, 'Replied');
-  await expect(pane.getByText('Select a message')).toBeVisible();
-  await tabTo(page, 'Inbox');
-  await expect(pane.getByRole('heading', { name: 'Production deploy failed' }).first()).toBeVisible();
-  await expect(page.getByTestId('row').filter({ hasText: 'Production deploy failed' })).toBeVisible();
-});
-
-test('Back to the list never leaves Harklight, however the FYI list was reached', async ({ page }) => {
-  await fake(page, 'reset');
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/__fake/state');
-  await page.goto('/inbox#preview');
+  await world.signIn(page);
+  await page.goto('/app/config.json');
+  await page.goto('/inbox');
   await page.getByRole('button', { name: /Open FYIs/ }).click();
   await tabTo(page, 'Replied');
   await page.getByRole('button', { name: 'Back to Replied' }).click();
@@ -523,126 +357,12 @@ test('Back to the list never leaves Harklight, however the FYI list was reached'
   await expect(page.getByRole('button', { name: /Open FYIs/ })).toBeVisible();
 });
 
-test('Forward does not bring back a message that has left the tab', async ({ page }) => {
-  await fake(page, 'reset');
-  await fake(page, 'standard-order');
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/inbox#preview');
-  const row = page.getByTestId('row').filter({ hasText: 'Production deploy failed' });
-  await row.click();
-  await expect(page.locator('.main-col').getByRole('heading', { name: 'Production deploy failed' }).first()).toBeVisible();
-  await page.goBack();
-  await fake(page, 'answer-elsewhere', { title: 'Production deploy failed', text: 'Rolled back' });
-  await expect(row).toHaveCount(0);
-  await page.goForward();
-  await expect(page.getByText('Select a message')).toBeVisible();
-  await expect(page.locator('.chat-col')).toHaveCount(0);
-});
-
-test('a step taken before the messages load does not bring back one that has left the tab', async ({ page }) => {
-  await fake(page, 'reset');
-  await fake(page, 'standard-order');
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/inbox#preview');
-  await page.getByTestId('row').filter({ hasText: 'Production deploy failed' }).click();
-  await page.goBack();
-  await fake(page, 'answer-elsewhere', { title: 'Production deploy failed', text: 'Rolled back' });
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route(/\/v2\/inbox(?:\?|$)/, async (route) => {
-    await held;
-    await route.fallback();
-  });
-  await page.reload();
-  await expect(page.getByRole('tab', { name: 'Inbox' })).toBeVisible();
-  await page.goForward();
-  release();
-  await expect(page.getByTestId('row').first()).toBeVisible();
-  await expect(page.getByText('Select a message')).toBeVisible();
-  await expect(page.locator('.chat-col')).toHaveCount(0);
-});
-
-test('a FYI answered some other way is one Replied row, under History or not', async ({ page }) => {
-  await fake(page, 'reset');
-  await sendFyi(page, 'f-ans', 'Answered notice');
-  await sendFyi(page, 'f-flag', 'Flagged notice', null);
-  await openFyis(page);
-  await article(page, 'Flagged notice').getByRole('button', { name: /Mark seen/ }).click();
-  await expect(article(page, 'Flagged notice')).toHaveCount(0);
-  for (const t of ['Answered notice', 'Flagged notice']) await fake(page, 'answer-elsewhere', { title: t, text: 'In writing' });
-  const row = (t: string) => page.getByTestId('row').filter({ hasText: t });
-  for (const order of ['free', 'standard']) {
-    if (order === 'standard') await fake(page, 'standard-order');
-    await page.goto('/inbox#preview');
-    await expect(page.getByRole('button', { name: /Open FYIs/ })).toBeVisible();
-    for (const t of ['Answered notice', 'Flagged notice']) await expect(row(t), `${order} inbox`).toHaveCount(0);
-    await tabTo(page, 'Replied');
-    for (const t of ['Answered notice', 'Flagged notice']) await expect(row(t), `${order} replied`).toHaveCount(1);
-  }
-});
-
-test('a Seen FYI whose chat reply is still in Inbox comes back with the tab', async ({ page }) => {
-  await fake(page, 'reset');
-  await fake(page, 'standard-order');
-  await sendFyi(page, 'f-flag', 'Flagged notice', null);
-  await page.setViewportSize({ width: 900, height: 800 });
-  await page.route(/\/read-position$/, () => {}); // The reply stays unread.
-  await page.goto('/inbox#preview');
-  await page.getByRole('button', { name: /Open FYIs/ }).click();
-  await article(page, 'Flagged notice').getByRole('button', { name: /Mark seen/ }).click();
-  await expect(article(page, 'Flagged notice')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back to Inbox' }).click();
-  await fake(page, 'reply', { sender_id: 'agent:build', message_id: 'f-flag', text: 'One more thing' });
-  await page.getByTestId('reply-row').filter({ hasText: 'Flagged notice' }).click();
-  await page.keyboard.press('Escape');
-  const title = page.locator('.main-col').getByRole('heading', { name: 'Flagged notice' }).first();
-  await expect(title).toBeVisible();
-  await tabTo(page, 'Replied');
-  await expect(title).toHaveCount(0);
-  await tabTo(page, 'Inbox');
-  await expect(title).toBeVisible();
-});
-
-test('an unread chat reply marks its row with a chat bubble, never a flag', async ({ page }) => {
-  await fake(page, 'reset');
-  await sendFyi(page, 'f-bubble', 'Bubble notice', null);
-  await page.route(/\/read-position$/, () => {}); // The reply stays unread.
-  await page.goto('/inbox#preview');
-  await fake(page, 'reply', { sender_id: 'agent:build', message_id: 'f-bubble', text: 'A reply to read' });
-  const marked = page.getByTestId('row').filter({ hasText: 'Unread chat reply' });
-  await expect(marked.first()).toBeVisible();
-  await expect(marked.first().locator('.chat-unread')).toBeVisible();
-  await expect(page.locator('.row-title .flag, .row-title .flag--unread')).toHaveCount(0);
-});
-
-test('Mark All Seen skips a FYI that is retracted while it runs', async ({ page }) => {
-  await fake(page, 'reset');
-  await sendFyi(page, 'f-a', 'First notice');
-  await sendFyi(page, 'f-b', 'Second notice', null);
-  await fake(page, 'hold-answers');
-  const writes = seenWrites(page);
-  await openFyis(page);
-  await page.getByRole('navigation', { name: 'FYI list controls' }).getByRole('button', { name: 'Sort: Priority' }).click(); // newest first
-  await page.getByRole('button', { name: 'Mark All Seen' }).click();
-  await expect.poll(() => writes.length).toBeGreaterThan(0);
-  const pending = ['First notice', 'Second notice', 'Quarterly report is ready', 'The hosting card expires next month'];
-  const later = pending.filter((t) => !writes.some((w) => w.startsWith({ 'First notice': 'f-a', 'Second notice': 'f-b', 'Quarterly report is ready': 'quarterly', 'The hosting card expires next month': 'card-expiry' }[t]!)));
-  expect(later.length).toBeGreaterThan(0);
-  for (const t of later) await fake(page, 'retract', { title: t });
-  for (const t of later) await expect(article(page, t)).toHaveCount(0);
-  const before = writes.length;
-  await fake(page, 'release-answers');
-  await expect(page.getByText('All FYIs are seen')).toBeVisible();
-  await page.waitForTimeout(400);
-  expect(writes.length).toBe(before);
-});
-
 for (const width of [390, 1280]) {
-  test(`FYI detail Back restores the sort, scroll and row focus at ${width}px`, async ({ page }) => {
-    await fake(page, 'reset');
-    for (let i = 0; i < 16; i++) await sendFyi(page, `scroll-${i}`, `FYI notice ${i}`);
+  test(`FYI detail Back restores the sort, scroll and row focus at ${width}px`, { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+    const agent = await world.agent();
+    for (let i = 0; i < 16; i++) await agent.send({ type: 'fyi', title: `FYI notice ${i}` });
     await page.setViewportSize({ width, height: 650 });
-    await page.goto('/inbox#preview');
+    await world.signIn(page);
     await page.getByRole('button', { name: /Open FYIs/ }).click();
     await page.getByRole('navigation', { name: 'FYI list controls' }).getByRole('button', { name: 'Sort: Priority' }).click();
     const list = page.getByRole('main', { name: 'FYIs', exact: true });
@@ -666,71 +386,11 @@ for (const width of [390, 1280]) {
   });
 }
 
-test('main Inbox and Replied remember independent orders and keep their details', async ({ page }) => {
-  await fake(page, 'reset');
-  await fake(page, 'standard-order');
-  const titles = ['Older request', 'Newer request', 'Older answered', 'Newer answered'];
-  for (const [index, title] of titles.entries()) {
-    await fake(page, 'send', { message: { sender_id: 'agent:order', message_id: `sort-${index}`, title, message_type: 'request' } });
-    if (index >= 2) expect((await fake(page, 'answer-elsewhere', { title, text: 'Done' })).ok()).toBe(true);
-  }
-  await page.route(/\/v2\/inbox(?:\?|$)/, async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    for (const item of json.items) {
-      const index = titles.indexOf(item.message.title);
-      if (index < 0) continue;
-      item.rank.key = `000${index}`;
-      item.created_at_ms = 1000 * (index + 1);
-    }
-    await route.fulfill({ response, json });
-  });
-  const writes = seenWrites(page);
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/inbox#preview');
-  const sidebar = page.getByRole('complementary', { name: 'Inbox' });
-  const sort = sidebar.getByRole('button', { name: /^Sort:/ });
-  const rows = sidebar.getByTestId('row').filter({ hasText: /(?:Older|Newer) (?:request|answered)/ });
-  const titlesInOrder = (first: string, second: string) =>
-    expect(rows.locator('.row-title .t')).toHaveText([first, second]);
-  const detail = (title: string) => page.locator('.detail').getByRole('heading', { name: title, exact: true });
-
-  await titlesInOrder('Older request', 'Newer request');
-  await sort.press('Space');
-  await expect(sort).toHaveAccessibleName('Sort: Posted');
-  await titlesInOrder('Newer request', 'Older request');
-  await rows.filter({ hasText: 'Newer request' }).click();
-  await expect(detail('Newer request')).toBeVisible();
-  await sort.click();
-  await expect(sort).toHaveAccessibleName('Sort: Priority');
-  await expect(detail('Newer request')).toBeVisible();
-  await rows.filter({ hasText: 'Older request' }).click();
-  await expect(detail('Older request')).toBeVisible();
-  expect(writes).toEqual([]);
-  await sort.click();
-
-  await tabTo(page, 'Replied');
-  await expect(sort).toHaveAccessibleName('Sort: Priority');
-  await titlesInOrder('Older answered', 'Newer answered');
-  await sort.click();
-  await titlesInOrder('Newer answered', 'Older answered');
-  await rows.filter({ hasText: 'Older answered' }).click();
-  await expect(detail('Older answered')).toBeVisible();
-
-  await tabTo(page, 'Inbox');
-  await expect(sort).toHaveAccessibleName('Sort: Posted');
-  await expect(detail('Older request')).toBeVisible();
-  await sort.click();
-  await tabTo(page, 'Replied');
-  await expect(sort).toHaveAccessibleName('Sort: Posted');
-  await expect(detail('Older answered')).toBeVisible();
-});
-
-test('narrowing closes FYI Chat and Back restores the list across layouts', async ({ page }) => {
-  await fake(page, 'reset');
-  for (let i = 0; i < 16; i++) await sendFyi(page, `resize-${i}`, `FYI resize ${i}`);
+test('narrowing closes FYI Chat and Back restores the list across layouts', { tag: ['@fyi-progress', '@chat'] }, async ({ page, world }) => {
+  const agent = await world.agent();
+  for (let i = 0; i < 16; i++) await agent.send({ type: 'fyi', title: `FYI resize ${i}` });
   await page.setViewportSize({ width: 1280, height: 650 });
-  await page.goto('/inbox#preview');
+  await world.signIn(page);
   await page.getByRole('button', { name: /Open FYIs/ }).click();
   const toolbar = page.getByRole('navigation', { name: 'FYI list controls' });
   await toolbar.getByRole('button', { name: 'Sort: Priority' }).click();
@@ -768,35 +428,38 @@ test('narrowing closes FYI Chat and Back restores the list across layouts', asyn
   await expect(row).toBeFocused();
 });
 
-test('review: a flag-only FYI stays unseen through Settings, reload and Forward', async ({ page }) => {
-  await fake(page, 'reset');
-  await sendFyi(page, 'flag-only', 'Flag-only FYI', null);
-  const writes = seenWrites(page);
-  await openFyis(page);
-  const heading = page.locator('.detail').getByRole('heading', { name: 'Flag-only FYI', exact: true });
-  await page.getByRole('button', { name: 'Flag-only FYI', exact: true }).click();
-  await expect(heading).toBeVisible();
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Back to inbox' }).click();
-  await expect(heading).toBeVisible();
-  await expect(page.getByRole('button', { name: /Open FYIs, 3 unseen/ })).toBeVisible();
-  expect(writes).toEqual([]);
-  await page.reload();
-  await expect(heading).toBeVisible();
-  await page.getByRole('button', { name: 'Back to FYIs' }).click();
+test('Back from a Forward-revisited collapsed FYI Chat restores row focus', { tag: ['@fyi-progress', '@chat'] }, async ({ page, world }) => {
+  await (await world.agent()).send({ type: 'fyi', title: 'Forward resize FYI' });
+  await page.setViewportSize({ width: 390, height: 650 });
+  await world.signIn(page);
+  await page.getByRole('button', { name: /Open FYIs/ }).click();
+  const row = page.getByRole('button', { name: 'Forward resize FYI', exact: true });
+  const detail = page.locator('.detail');
+  const chat = detail.getByRole('button', { name: /^Chat/ });
+  await row.click();
+  await chat.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 650 });
+  await expect(page.locator('.chat-col')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 650 });
+  await expect(chat).toBeVisible();
+  await page.goBack();
+  await expect(row).toBeFocused();
   await page.goForward();
-  await expect(heading).toBeVisible();
-  expect(writes).toEqual([]);
-  await page.getByRole('button', { name: 'Back to FYIs' }).click();
-  await page.getByRole('button', { name: 'Mark seen: Flag-only FYI' }).click();
-  await expect.poll(() => writes).toEqual(['flag-only seen']);
+  await expect(detail).toBeVisible();
+  await page.goForward();
+  await expect(chat).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await detail.getByRole('button', { name: 'Back to FYIs' }).click();
+  await expect(row).toBeFocused();
 });
 
-test('review: switching away from FYI detail restores the other tab pane', async ({ page }) => {
-  await fake(page, 'reset');
-  await fake(page, 'answer-elsewhere', { title: 'Approve the survey questions?', text: 'Approved' });
+test('switching away from FYI detail restores the other tab pane', { tag: ['@fyi-progress', '@inbox'] }, async ({ page, world }) => {
+  const sample = await sampleInbox(world);
+  await (await world.device()).answer(sample.survey, { choice: 'approve' });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/inbox#preview');
+  await world.signIn(page);
+  await page.goto('/inbox');
   const pane = page.locator('.main-col');
   const fyiTitle = 'Quarterly report is ready';
   const fyiDetail = pane.getByRole('heading', { name: fyiTitle, exact: true });
@@ -824,53 +487,11 @@ test('review: switching away from FYI detail restores the other tab pane', async
   await expect(pane.getByRole('heading', { name: 'Seen FYIs', exact: true })).toBeVisible();
 });
 
-test('review: Back from a Forward-revisited collapsed FYI Chat restores row focus', async ({ page }) => {
-  await fake(page, 'reset');
-  await sendFyi(page, 'forward-resize', 'Forward resize FYI', null);
-  await page.setViewportSize({ width: 390, height: 650 });
-  await page.goto('/inbox#preview');
-  await page.getByRole('button', { name: /Open FYIs/ }).click();
-  const row = page.getByRole('button', { name: 'Forward resize FYI', exact: true });
-  const detail = page.locator('.detail');
-  const chat = detail.getByRole('button', { name: /^Chat/ });
-  await row.click();
-  await chat.click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.setViewportSize({ width: 1280, height: 650 });
-  await expect(page.locator('.chat-col')).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 650 });
-  await expect(chat).toBeVisible();
-  await page.goBack();
-  await expect(row).toBeFocused();
-  await page.goForward();
-  await expect(detail).toBeVisible();
-  await page.goForward();
-  await expect(chat).toBeVisible();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await detail.getByRole('button', { name: 'Back to FYIs' }).click();
-  await expect(row).toBeFocused();
-});
-
-test('opening an expired flag-only FYI never marks it Seen', async ({ page }) => {
-  await fake(page, 'reset');
-  const title = 'Expired flag-only FYI';
-  await sendFyi(page, 'expired-flag-only', title, null);
-  expect((await fake(page, 'expire', { title })).ok()).toBe(true);
-  const writes = seenWrites(page);
+test('Back after the first tab switch returns to Inbox', { tag: ['@inbox'] }, async ({ page, world }) => {
+  await sampleInbox(world);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/inbox#preview');
-  const row = page.getByTestId('row').filter({ hasText: title });
-  await expect(row).toContainText('Expired');
-  await row.click();
-  await expect(page.getByText('This message expired.')).toBeVisible();
-  expect(writes).toEqual([]);
-  await expect(row).toBeVisible();
-});
-
-test('Back after the first tab switch returns to Inbox', async ({ page }) => {
-  await fake(page, 'reset');
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/inbox#preview');
+  await world.signIn(page);
+  await page.goto('/inbox');
   await page.getByTestId('row').filter({ hasText: 'Production deploy failed' }).click();
   await tabTo(page, 'Replied');
   await page.goBack();
@@ -878,54 +499,17 @@ test('Back after the first tab switch returns to Inbox', async ({ page }) => {
   await expect(page.getByText('Select a message')).toBeVisible();
 });
 
-for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as const) {
-  test(`digest markers and Markdown at ${width}px ${colorScheme}`, async ({ page }) => {
-    await page.request.post('/__fake/reset');
-    await page.setViewportSize({ width, height: 850 });
-    await page.emulateMedia({ colorScheme });
-    let mode: 'blocker-urgent' | 'high' | 'plain' | 'alarm' = 'blocker-urgent';
-    await page.route(/\/v2\/inbox(?:\?|$)/, async route => {
-      const response = await route.fetch(); const json = await response.json();
-      json.items = json.items.filter((item: any) => item.message.message_type === 'fyi' && !item.terminal).map((item: any, index: number) => ({
-        ...item, created_at_ms: index + 1,
-        message: { ...item.message, message_kind: mode === 'blocker-urgent' && index === 0 ? 'blocker' : 'success', alarm: mode === 'alarm',
-          body: '**FYI Digest:**\n- **Build shipped** with _fixes_\n- Read [the notes](https://example.com) and `status`\n- All checks passed\n- Ready for review',
-        },
-        rank: { ...item.rank, level: mode === 'blocker-urgent' ? 'now' : mode === 'high' ? 'high' : 'normal' },
-      }));
-      await route.fulfill({ response, json });
-    });
-    await page.goto('/inbox#preview');
-    const card = page.locator('.fyi-summary');
-    await expect(card).toContainText('FYI digest');
-    await expect(card.locator('.fyi-marker [aria-hidden=true]').filter({ hasText: 'Blocker' })).toBeVisible();
-    await expect(card).toHaveAccessibleDescription(/Includes a blocker.*Includes Urgent/);
-    await expect(card.locator('.fyi-importance .icon')).toHaveCount(2);
-    await expect(card.locator('[role=listitem]')).toHaveCount(4);
-    await expect(card.locator('strong')).toHaveText('Build shipped');
-    await expect(card.locator('em')).toHaveText('fixes');
-    await expect(card.locator('code')).toHaveText('status');
-    await expect(card.locator('a')).toHaveCount(0);
-    await expect(card.locator('.fyi-preview')).not.toContainText('Digest:');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-    const marker = await card.locator('.fyi-importance').boundingBox();
-    const preview = await card.locator('.fyi-preview').boundingBox();
-    expect(preview!.y).toBeGreaterThan(marker!.y);
-    const lineHeight = await card.locator('.fyi-preview').evaluate(el => parseFloat(getComputedStyle(el).lineHeight));
-    expect(preview!.height).toBeLessThanOrEqual(4 * lineHeight + 1);
-    const fourthLine = await card.locator('[role=listitem]').last().boundingBox();
-    expect(fourthLine!.y + fourthLine!.height).toBeLessThanOrEqual(preview!.y + preview!.height + 1);
-    await page.screenshot({ path: `../evidence/digest-parity-${width}-${colorScheme}.png`, fullPage: true });
-    await card.click();
-    await expect(page.getByRole('heading', { name: 'FYIs', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Mark All Seen' })).toBeVisible();
-    for (const next of ['high', 'plain', 'alarm'] as const) {
-      mode = next; await page.goto('/inbox');
-      if (mode === 'plain') await expect(card.locator('.fyi-importance')).toHaveCount(0);
-      else {
-        await expect(card.locator('.fyi-marker')).toHaveCount(1);
-        await expect(card).toHaveAccessibleDescription(new RegExp(`Includes ${mode === 'high' ? 'High priority' : 'Alarm'}`));
-      }
-    }
-  });
-}
+test('an answered message the Inbox still lists under History is still shown on return', { tag: ['@inbox'] }, async ({ page, world }) => {
+  const { deploy } = await sampleInbox(world);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await world.signIn(page);
+  const pane = page.locator('.main-col');
+  await page.getByTestId('row').filter({ hasText: 'Production deploy failed' }).click();
+  await (await world.device()).answer(deploy, { choice: 'hold' });
+  await expect(page.getByTestId('answered')).toBeVisible();
+  await tabTo(page, 'Replied');
+  await expect(pane.getByText('Select a message')).toBeVisible();
+  await tabTo(page, 'Inbox');
+  await expect(pane.getByRole('heading', { name: 'Production deploy failed' }).first()).toBeVisible();
+  await expect(page.getByTestId('row').filter({ hasText: 'Production deploy failed' })).toBeVisible();
+});

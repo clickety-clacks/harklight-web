@@ -25,6 +25,10 @@ npm run test:e2e   # browser tests against the built site and the fake
 sample messages. It follows the API's field contract closely enough to develop
 and test against; it is not a Server.
 
+`e2e/run` drives the same client against a real Harklight Server and
+`harklight-agent`; see [e2e/README.md](e2e/README.md). `npm run test:e2e` runs
+only the cases that stay on the fake (`tests/fake/`).
+
 ## Configuration
 
 Every address is a path on the origin the page is served from. A deployment

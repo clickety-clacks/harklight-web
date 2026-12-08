@@ -1,11 +1,13 @@
-import { expect, test, type Page } from '@playwright/test';
-const control = (page: Page, path: string, data: unknown = {}) => page.request.post(`/__fake/${path}`, { data }).then(r => r.json());
+// Keyboard use of the Inbox tabs and the answer choices.
+
+import { sampleInbox } from './support/sample';
+import { expect, test } from './support/stack';
 
 for (const width of [390, 1280]) {
-  test(`tabs have one stop, wrap with arrows, and label panels at ${width}`, async ({ page }) => {
+  test(`tabs have one stop, wrap with arrows, and label panels at ${width}`, { tag: ['@inbox'] }, async ({ page, world }) => {
     await page.setViewportSize({ width, height: 844 });
-    await control(page, 'reset');
-    await page.goto('/inbox');
+    await sampleInbox(world);
+    await world.signIn(page);
     const inbox = page.getByRole('tab', { name: 'Inbox', exact: true });
     const replied = page.getByRole('tab', { name: 'Replied', exact: true });
     await expect(inbox).toHaveAttribute('tabindex', '0');
@@ -23,7 +25,7 @@ for (const width of [390, 1280]) {
       await expect(panel).toHaveAttribute('id', (await selected.getAttribute('aria-controls'))!);
       await expect(panel).toHaveAttribute('aria-labelledby', (await selected.getAttribute('id'))!);
       // Inactive tabs also reference a real, hidden panel.
-      expect(await page.locator('[role=tab]').evaluateAll(tabs => tabs.every(tab => document.getElementById(tab.getAttribute('aria-controls')!) !== null))).toBe(true);
+      expect(await page.locator('[role=tab]').evaluateAll((tabs) => tabs.every((tab) => document.getElementById(tab.getAttribute('aria-controls')!) !== null))).toBe(true);
     }
     await page.keyboard.press('Tab');
     await expect(page.getByRole('tabpanel')).toBeFocused();
@@ -35,19 +37,17 @@ for (const width of [390, 1280]) {
       expect(tabs!.y).toBeGreaterThanOrEqual(panel!.y + panel!.height - 1);
     }
   });
-  test(`answer arrows select drafts, wrap and leave editors usable at ${width}`, async ({ page }) => {
+
+  test(`answer arrows select drafts, wrap and leave editors usable at ${width}`, { tag: ['@answer'] }, async ({ page, world }) => {
     await page.setViewportSize({ width, height: 844 });
-    await control(page, 'reset');
-    await control(page, 'choice-notes', { on: true });
-    await control(page, 'send', { message: { sender_id: 'example:keyboard', message_id: 'keys', title: 'Keyboard choice', message_type: 'request', answer_ui: { schema: 'attention-client.actions/1', actions: [
-      { id: 'yes', kind: 'value', label: 'Yes', value: 'yes' },
-      { id: 'no', kind: 'value', label: 'No', value: 'no' },
-      { id: 'text', kind: 'text', label: 'Explain' },
-    ] } } });
-    await page.goto('/inbox');
+    const sent = await (await world.agent()).send({ title: 'Keyboard choice', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }] });
+    await world.signIn(page);
+    const answers: string[] = [];
+    page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/answer')) answers.push(r.url()); });
     await page.getByTestId('row').filter({ hasText: 'Keyboard choice' }).click();
     const group = page.getByRole('radiogroup', { name: 'Answer', exact: true });
     const radios = group.getByRole('radio');
+    await expect(radios).toHaveText(['Yes', 'No', 'Other', 'No comment']);
     const count = await radios.count();
     await expect(radios.first()).toHaveAttribute('tabindex', '0');
     await radios.first().focus();
@@ -55,7 +55,7 @@ for (const width of [390, 1280]) {
     await page.keyboard.press('Tab');
     await expect(radios.first()).toBeFocused();
     for (const key of ['ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowLeft']) {
-      const prior = await radios.evaluateAll(nodes => nodes.indexOf(document.activeElement!));
+      const prior = await radios.evaluateAll((nodes) => nodes.indexOf(document.activeElement as HTMLElement));
       const next = (prior + (key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1) + count) % count;
       await page.keyboard.press(key);
       await expect(radios.nth(next)).toBeFocused();
@@ -85,10 +85,12 @@ for (const width of [390, 1280]) {
     await page.keyboard.press('Shift+Tab');
     await expect(radios.first()).toBeFocused();
     await page.keyboard.press('Space');
-    expect((await control(page, 'state')).answerFrames).toHaveLength(0);
+    // Choosing with the keyboard drafts; only the send button answers.
+    expect(answers).toEqual([]);
     await expect(page.getByRole('button', { name: 'Send answer' })).toBeEnabled();
     await page.getByRole('button', { name: 'Send answer' }).click();
     await expect(page.getByTestId('answered')).toContainText('Yes');
-    expect((await control(page, 'state')).answerFrames).toHaveLength(1);
+    await expect.poll(async () => (await sent.by.message(sent)).terminal?.outcome).toMatchObject({ kind: 'choice', id: 'yes' });
+    expect(answers).toHaveLength(1);
   });
 }
