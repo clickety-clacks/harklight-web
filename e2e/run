@@ -1,0 +1,58 @@
+#!/usr/bin/env node
+// The suite entry point (contract C2 in clickety-clacks/harklight-e2e):
+//   e2e/run --stack <stack.json> --select <areas|all> --out <dir>
+// See e2e/README.md.
+const { spawnSync } = require('node:child_process');
+const { existsSync, mkdirSync, readFileSync, rmSync } = require('node:fs');
+const { join, resolve } = require('node:path');
+
+const usage = 'usage: e2e/run --stack <stack.json> --select <areas|all> --out <dir>';
+const options = {};
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i += 2) options[argv[i]] = argv[i + 1];
+const [stack, select, out] = ['--stack', '--select', '--out'].map((name) => options[name]);
+// Any area name is accepted: one with no tests here runs nothing and passes.
+const selected = select === 'all' ? 'all' : (select ?? '').split(',');
+if (!stack || !select || !out || argv.length !== 6 || !existsSync(stack) || (selected !== 'all' && selected.some((a) => !/^[a-z-]+$/.test(a)))) {
+  console.error(usage);
+  process.exit(2);
+}
+const tool = process.env.HARKLIGHT_E2E_STACK_TOOL;
+if (!tool) {
+  console.error('HARKLIGHT_E2E_STACK_TOOL must name the stack fixture script');
+  process.exit(2);
+}
+
+// The agent the tests act with: the one under test, else the stack's own.
+const agent = process.env.HARKLIGHT_E2E_AGENT ?? Object.values(JSON.parse(readFileSync(stack, 'utf8')).servers)
+  .flatMap((server) => Object.values(server.people))
+  .flatMap((person) => Object.values(person.identities))
+  .map((identity) => identity.agent)
+  .find(Boolean);
+if (!agent) {
+  console.error('HARKLIGHT_E2E_AGENT must name the harklight-agent binary');
+  process.exit(2);
+}
+
+// A report left by an earlier run must not stand for this one.
+rmSync(join(out, 'result.json'), { force: true });
+
+const root = resolve(__dirname, '..');
+const run = (command, args, env) => spawnSync(command, args, { cwd: root, stdio: 'inherit', env: { ...process.env, ...env } }).status;
+if (!existsSync(join(root, 'node_modules')) && run('npm', ['ci']) !== 0) process.exit(1);
+// The browser and its system libraries (needs root, which hosted CI runners give).
+if (!process.env.HARKLIGHT_E2E_SKIP_BROWSER_INSTALL && run('npx', ['playwright', 'install', '--with-deps', 'chromium']) !== 0) process.exit(1);
+
+mkdirSync(out, { recursive: true });
+const args = ['playwright', 'test', '--config', 'playwright.stack.config.ts', '--pass-with-no-tests',
+  '--reporter', 'list,./tests/e2e/support/result-reporter.ts', '--output', join(resolve(out), 'evidence')];
+if (selected !== 'all') args.push('--grep', `@(${selected.join('|')})(?![a-z-])`);
+const status = run('npx', args, {
+  HARKLIGHT_E2E_STACK: resolve(stack),
+  HARKLIGHT_E2E_STACK_TOOL: resolve(tool),
+  HARKLIGHT_E2E_AGENT: resolve(agent),
+  HARKLIGHT_E2E_OUT: resolve(out),
+  HARKLIGHT_E2E_SELECT: selected === 'all' ? 'all' : selected.join(','),
+});
+const result = join(resolve(out), 'result.json');
+process.exit(status === 0 && existsSync(result) && JSON.parse(readFileSync(result, 'utf8')).passed ? 0 : 1);

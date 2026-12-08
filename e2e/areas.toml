@@ -1,0 +1,42 @@
+# Which functional areas a changed path belongs to (contract C3 in
+# clickety-clacks/harklight-e2e). Each test names its areas as Playwright tags.
+
+[areas.enroll]
+paths = ["src/ui/SignOutDialog.tsx", "src/ui/Settings.tsx", "src/ui/ConnectAgentPage.tsx"]
+
+[areas.answer]
+paths = ["src/ui/Detail.tsx", "src/ui/AnswerRadioGroup.tsx", "src/ui/choiceNote.tsx", "src/ui1/**", "src/state/message.ts"]
+
+[areas.chat]
+paths = ["src/ui/Chat.tsx", "src/state/caption.ts"]
+
+[areas.feed]
+paths = ["src/v2/**", "src/client.ts", "src/state/store.ts", "src/state/inbox.ts"]
+major = true
+
+[areas.files]
+paths = ["src/ui/FileRow.tsx", "src/ui/images.ts"]
+
+[areas.inbox]
+paths = ["src/ui/InboxList.tsx", "src/ui/App.tsx", "src/ui/SortButton.tsx", "src/ui/listHooks.ts", "src/ui/MessageContent.tsx",
+         "src/ui/format.ts", "src/ui/useDateBoundary.ts", "src/ui/Icon.tsx", "src/ui/icon-data.ts", "src/ui/*.css", "src/brand/**",
+         "src/config.ts", "src/state/view.ts", "src/state/date-format.ts", "src/state/types.ts", "src/state/json.ts", "src/main.tsx", "index.html"]
+
+[areas.fyi-progress]
+paths = ["src/ui/FyiList.tsx", "src/ui/DigestMarkdown.tsx", "src/ui/DismissProgress.tsx"]
+
+[areas.focus-priority]
+paths = ["src/v2/focus.ts", "src/v2/focusTabs.ts"]
+
+[areas.hosted-onboarding]
+paths = ["src/ui/FirstAgentDialog.tsx"]
+
+[areas.upgrade]
+paths = ["src/config.ts", "src/state/store.ts", "src/ui1/submissions.ts"]
+major = true
+
+[major]
+paths = ["src/v2/wire.ts", "vite.config.ts", "package.json", "package-lock.json"]
+
+[ignore]
+paths = ["**/*.md", "docs/**", "tests/**", "dev/**", "LICENSE", ".github/**"]

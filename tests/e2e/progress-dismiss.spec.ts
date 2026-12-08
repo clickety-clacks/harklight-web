@@ -1,130 +1,74 @@
-import { expect, test, type Page } from '@playwright/test';
-const control = (page: Page, what: string, body: unknown = {}) => page.request.post(`/__fake/${what}`, { data: body });
+// Dismissing a Progress message that a real agent sends and updates. Lost
+// responses, refusals and missing capabilities are in
+// tests/fake/progress-dismiss.spec.ts.
+
+import type { Page } from '@playwright/test';
+import { expect, test, type Sent, type World } from './support/stack';
+
 const title = 'Build progress';
-const progress = (percent: number) => ({ percent, stage: 'Build', segments: [{ width: 100, stage: 'Build' }], updated_at: '2026-01-01T00:00:00Z' });
-async function setup(page: Page, enabled = true) {
-  await control(page, 'reset');
-  if (enabled) await control(page, 'progress-dismissal', { on: true });
-  await control(page, 'send', { message: { sender_id: 'agent:fixture', message_id: 'progress', title, message_type: 'fyi', progress: progress(30) }, chat: true });
-  await control(page, 'send', { message: { sender_id: 'agent:fixture', message_id: 'process', title: 'Automated progress', message_type: 'fyi', sender_kind: 'process', progress: progress(40) }, chat: true });
+const other = 'Test progress';
+
+async function setup(world: World): Promise<{ build: Sent; tests: Sent }> {
+  const agent = await world.agent();
+  const build = await agent.send({ type: 'progress', title, progress: { percent: 30, stage: 'Build' } });
+  const tests = await agent.send({ type: 'progress', title: other, progress: { percent: 40, stage: 'Test' } });
+  return { build, tests };
 }
+
 async function openList(page: Page) {
-  await page.goto('/inbox#preview');
+  // A whole new load, from a blank page: nothing kept in memory or in history.
+  await page.goto('about:blank');
+  await page.goto('/inbox');
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
 }
 const dismiss = (page: Page) => page.getByRole('button', { name: `Dismiss: ${title}`, exact: true });
+const entry = (page: Page) => page.getByRole('button', { name: title, exact: true });
+const inboxItem = async (page: Page, sent: Sent) =>
+  (await (await page.request.get('/v2/inbox')).json()).items.find((i: any) => i.item_id === sent.itemId);
 
 for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as const) {
-  test(`dismiss, reload, same-item reappearance and Chat at ${width} ${colorScheme}`, async ({ page }) => {
+  test(`dismiss, reload, same-item reappearance and Chat at ${width} ${colorScheme}`, { tag: ['@fyi-progress'] }, async ({ page, world }, info) => {
     await page.setViewportSize({ width, height: 850 });
     await page.emulateMedia({ colorScheme });
-    await setup(page);
+    const { build } = await setup(world);
+    await world.signIn(page);
     await openList(page);
     await expect(dismiss(page)).toBeVisible();
-    await page.screenshot({ path: `../evidence/dismiss-${width}-${colorScheme}.png`, fullPage: true });
+    await page.screenshot({ path: info.outputPath(`dismiss-${width}-${colorScheme}.png`), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-    const before = await (await page.request.get('/v2/inbox')).json();
-    const item = before.items.find((i: any) => i.message.title === title);
+    const item = await inboxItem(page, build);
     const writes: string[] = [];
-    page.on('request', r => { if (r.method() !== 'GET' && /\/v2\/items\//.test(r.url())) writes.push(new URL(r.url()).pathname); });
+    page.on('request', (r) => { if (r.method() !== 'GET' && /\/v2\/items\//.test(r.url())) writes.push(new URL(r.url()).pathname); });
     await dismiss(page).click();
-    await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+    await expect(entry(page)).toHaveCount(0);
+    // Dismissing writes only the dismissal: no Seen, no read position.
     expect(writes).toEqual([`/v2/items/${item.item_id}/dismiss`]);
     const after = await (await page.request.get(`/v2/items/${item.item_id}`)).json();
     expect(after.item.seen).toBe(item.seen);
     expect(after.item.chat.read_position).toBe(item.chat.read_position);
     await openList(page);
-    await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
-    // The existing history-backed direct detail remains readable when dismissed.
-    await page.evaluate(key => { history.pushState({ selected: key, fyi: true, tab: 'inbox' }, '', '/inbox'); dispatchEvent(new PopStateEvent('popstate')); }, `${item.sender}\u0000${item.item_id}`);
+    await expect(entry(page)).toHaveCount(0);
+    // The history-backed direct detail remains readable when dismissed.
+    await page.evaluate((key) => { history.pushState({ selected: key, fyi: true, tab: 'inbox' }, '', '/inbox'); dispatchEvent(new PopStateEvent('popstate')); }, `${item.sender}\u0000${item.item_id}`);
     await expect(page.locator('.detail .msg-title')).toHaveText(title);
     await page.reload();
     await expect(page.locator('.detail .msg-title')).toHaveText(title);
     if (width === 390) await page.getByRole('button', { name: /^Chat/ }).click();
     await expect(page.getByRole('textbox', { name: 'Write a message' })).toBeVisible();
-    await control(page, 'revise', { title, message: { progress: progress(60) } });
+    await build.by.progress(build, 60, 'Build');
     await openList(page);
-    await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(1);
-    const current = await (await page.request.get('/v2/inbox')).json();
-    expect(current.items.filter((i: any) => i.item_id === item.item_id)).toHaveLength(1);
-    await page.getByRole('button', { name: 'Automated progress', exact: true }).click();
-    await expect(page.locator('.detail .msg-title')).toHaveText('Automated progress');
-    await expect(page.getByRole('button', { name: /^Chat/ })).toHaveCount(0);
-    await expect(page.getByRole('textbox', { name: 'Write a message' })).toHaveCount(0);
+    await expect(entry(page)).toHaveCount(1);
+    const items = (await (await page.request.get('/v2/inbox')).json()).items;
+    expect(items.filter((i: any) => i.item_id === item.item_id)).toHaveLength(1);
   });
 }
 
-test('capability absent offers no Dismiss control', async ({ page }) => {
-  await setup(page, false); await openList(page);
-  await expect(page.getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);
-  await page.getByRole('button', { name: title, exact: true }).click();
-  await expect(page.getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);
-});
-
-test('stale dismissal refreshes the item and leaves it visible for a new intent', async ({ page }) => {
-  await setup(page); await openList(page);
-  let once = true;
-  await page.route('**/v2/items/*/dismiss', async route => {
-    if (once) { once = false;
-      await control(page, 'revise', { title, message: { progress: progress(55) } });
-    }
-    await route.continue();
-  });
-  await dismiss(page).click();
-  await expect(page.getByText('Progress changed. Review it and dismiss again.')).toBeVisible();
-  await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
-  await dismiss(page).click();
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
-});
-
-test('lost response replays the exact key and body', async ({ page }) => {
-  await setup(page); await openList(page);
-  const attempts: { key: string; body: string | null }[] = [];
-  await page.route('**/v2/items/*/dismiss', async route => {
-    attempts.push({ key: route.request().headers()['idempotency-key'], body: route.request().postData() });
-    if (attempts.length === 1) { await route.fetch(); await route.abort('connectionfailed'); }
-    else await route.continue();
-  });
-  await dismiss(page).click();
-  await expect.poll(() => attempts.length).toBe(2);
-  expect(attempts[0].key).toBeTruthy();
-  expect(attempts[1]).toEqual(attempts[0]);
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
-});
-
-test('replay after newer Progress applies the current visible item', async ({ page }) => {
-  await setup(page); await openList(page);
-  const attempts: string[] = [];
-  await page.route('**/v2/items/*/dismiss', async route => {
-    attempts.push(route.request().headers()['idempotency-key']);
-    if (attempts.length === 1) {
-      await route.fetch();
-      await control(page, 'revise', { title, message: { progress: progress(70) } });
-      await route.abort('connectionfailed');
-    } else await route.continue();
-  });
-  await dismiss(page).click();
-  await expect.poll(() => attempts.length).toBe(2);
-  expect(attempts[1]).toBe(attempts[0]);
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(1);
-  await expect(dismiss(page)).toHaveText('Dismiss');
-});
-
-for (const [status, error] of [[409, 'idempotency_conflict'], [400, 'unsupported']] as const) {
-  test(`${error} keeps the Progress row and surfaces failure`, async ({ page }) => {
-    await setup(page); await openList(page);
-    await page.route('**/v2/items/*/dismiss', route => route.fulfill({ status, json: { error, retryable: false } }));
-    await dismiss(page).click();
-    await expect(page.getByText('Could not dismiss this Progress.')).toBeVisible();
-    await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
-  });
-}
-
-test('completed Progress is dismissible; ordinary messages are not', async ({ page }) => {
-  await setup(page);
-  await control(page, 'revise', { title, message: { progress: progress(100) } });
-  await control(page, 'expire', { title });
-  await page.goto('/inbox#preview');
+test('completed Progress is dismissible', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+  const { build } = await setup(world);
+  await (await world.agent()).send({ type: 'fyi', title: 'Quarterly report is ready' });
+  await build.by.progress(build, 100, 'Build');
+  await build.by.lifecycle(build, 'expired');
+  await world.signIn(page);
   const row = page.getByTestId('row').filter({ hasText: title });
   await expect(row).toBeVisible();
   await expect(page.getByRole('button', { name: 'Dismiss: Quarterly report is ready', exact: true })).toHaveCount(0);
@@ -132,37 +76,24 @@ test('completed Progress is dismissible; ordinary messages are not', async ({ pa
   await expect(row).toHaveCount(0);
 });
 
-test('missing capability is off on list and detail', async ({ page }) => {
-  await setup(page);
-  await page.route('**/v2/me', async route => {
-    const response = await route.fetch(); const json = await response.json();
-    delete json.features.progress_dismissal;
-    await route.fulfill({ response, json });
-  });
-  await openList(page);
-  await expect(page.getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);
-  await page.getByRole('button', { name: title, exact: true }).click();
-  await expect(page.getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);
-});
-
 for (const width of [390, 1280]) {
-  test(`dismissed Progress keeps existing and new chat-reply rows at ${width}px`, async ({ page }) => {
+  test(`dismissed Progress keeps existing and new chat-reply rows at ${width}px`, { tag: ['@fyi-progress', '@chat'] }, async ({ page, world }) => {
     await page.setViewportSize({ width, height: 850 });
-    await setup(page);
-    await control(page, 'reply', { sender_id: 'agent:fixture', message_id: 'progress', text: 'An existing reply' });
+    const { build } = await setup(world);
+    await build.by.reply(build, 'An existing reply');
+    await world.signIn(page);
     await openList(page);
     await dismiss(page).click();
-    await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+    await expect(entry(page)).toHaveCount(0);
     await page.getByRole('button', { name: 'Back to Inbox' }).click();
     const reply = page.getByTestId('reply-row').filter({ hasText: title });
     await expect(reply).toBeVisible();
     await expect(reply).toContainText('An existing reply');
-    await control(page, 'reply', { sender_id: 'agent:fixture', message_id: 'progress', text: 'A newer chat reply' });
+    await build.by.reply(build, 'A newer chat reply');
     await expect(reply).toContainText('A newer chat reply');
     await expect(reply).toHaveCount(1);
     await expect(page.getByTestId('row').filter({ hasText: title })).toHaveCount(0);
-    const inbox = await (await page.request.get('/v2/inbox')).json();
-    const item = inbox.items.find((i: any) => i.message.title === title);
+    const item = await inboxItem(page, build);
     expect(item.progress_dismissed).toBe(true);
     expect(item.request_revision).toBe(1);
     expect(item.chat.unread_replies).toBeGreaterThan(0);
@@ -173,35 +104,25 @@ for (const width of [390, 1280]) {
   });
 }
 
-test('identical Progress, timestamp refresh and unrelated edits keep dismissal across revisions', async ({ page }) => {
-  await setup(page); await openList(page);
-  await dismiss(page).click();
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
-  for (const message of [
-    { progress: progress(30) },
-    { progress: { ...progress(30), updated_at: '2026-02-01T00:00:00Z' } },
-    { body: 'An unrelated wording edit' },
-  ]) {
-    await control(page, 'revise', { title, message });
-    const inbox = await (await page.request.get('/v2/inbox')).json();
-    expect(inbox.items.find((i: any) => i.message.title === title).progress_dismissed).toBe(true);
-  }
+test('an unrelated edit keeps a dismissal; new Progress brings it back', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+  const { build } = await setup(world);
+  await world.signIn(page);
   await openList(page);
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
-  await control(page, 'revise', { title, message: { progress: progress(80) } });
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(1);
+  await dismiss(page).click();
+  await expect(entry(page)).toHaveCount(0);
+  await build.by.revise(build, 'An unrelated wording edit');
+  expect((await inboxItem(page, build)).progress_dismissed).toBe(true);
+  await openList(page);
+  await expect(entry(page)).toHaveCount(0);
+  await build.by.progress(build, 80, 'Build');
+  await expect(entry(page)).toHaveCount(1);
 });
 
 for (const width of [390, 1280]) {
-  test(`keyboard Dismiss keeps list and detail focus at ${width}px`, async ({ page }) => {
+  test(`keyboard Dismiss keeps list and detail focus at ${width}px`, { tag: ['@fyi-progress'] }, async ({ page, world }) => {
     await page.setViewportSize({ width, height: 850 });
-    await setup(page);
-    // Keep this list to two Progress rows so the final removal has no next row.
-    await page.route(/\/v2\/inbox(?:\?|$)/, async route => {
-      const response = await route.fetch(); const json = await response.json();
-      json.items = json.items.filter((i: any) => i.message.progress);
-      await route.fulfill({ response, json });
-    });
+    await setup(world);
+    await world.signIn(page);
     await openList(page);
     const controls = page.locator('.fyi-entries .progress-dismiss button');
     await expect(controls).toHaveCount(2);
@@ -212,7 +133,8 @@ for (const width of [390, 1280]) {
     await page.keyboard.press('Enter');
     await expect(controls).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'FYIs', exact: true })).toBeFocused();
-    await setup(page); await openList(page);
+    await setup(world);
+    await openList(page);
     await page.getByRole('button', { name: title, exact: true }).click();
     const detailDismiss = page.locator('.detail').getByRole('button', { name: `Dismiss: ${title}`, exact: true });
     await detailDismiss.focus();
