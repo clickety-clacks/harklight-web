@@ -20,7 +20,7 @@ paths = ["src/ui/FileRow.tsx", "src/ui/images.ts"]
 [areas.inbox]
 paths = ["src/ui/InboxList.tsx", "src/ui/App.tsx", "src/ui/SortButton.tsx", "src/ui/listHooks.ts", "src/ui/MessageContent.tsx",
          "src/ui/format.ts", "src/ui/useDateBoundary.ts", "src/ui/Icon.tsx", "src/ui/icon-data.ts", "src/ui/*.css", "src/brand/**",
-         "src/state/view.ts", "src/state/date-format.ts", "src/state/types.ts", "src/state/json.ts", "src/main.tsx", "index.html"]
+         "src/config.ts", "src/state/view.ts", "src/state/date-format.ts", "src/state/types.ts", "src/state/json.ts", "src/main.tsx", "index.html"]
 
 [areas.fyi-progress]
 paths = ["src/ui/FyiList.tsx", "src/ui/DigestMarkdown.tsx", "src/ui/DismissProgress.tsx"]

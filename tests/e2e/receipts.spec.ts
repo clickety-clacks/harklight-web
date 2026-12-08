@@ -48,7 +48,7 @@ test('not handed, then handed, live', { tag: ['@chat', '@feed'] }, async ({ page
   await expect(c).toHaveText('Delivered');
 });
 
-test('a handoff reported while the tab was away shows on return', { tag: ['@chat', '@feed'] }, async ({ page }) => {
+test('a handoff reported while the tab was away shows on return', { tag: ['@chat'] }, async ({ page }) => {
   const c = await sendChat(page, TEXT);
   await sent.by.take(sent);
   await page.goto('about:blank');

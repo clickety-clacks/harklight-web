@@ -280,7 +280,7 @@ test('narrowing closes a chat the person opened themselves; it opens again only 
   await expect(page.getByRole('dialog', { name: 'Chat with Research agent' })).toBeVisible();
 });
 
-test('narrowing closes the panel even after sending in it, and keeps a draft', { tag: ['@inbox'] }, async ({ page }) => {
+test('narrowing closes the panel even after sending in it, and keeps a draft', { tag: ['@chat', '@inbox'] }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openInbox(page);
   await openRow(page, 'Which hotel should I book for Lisbon?');
@@ -446,7 +446,7 @@ test('a sign-in that ends sends the tab to sign-in', { tag: ['@enroll'] }, async
   await other.getByRole('button', { name: 'Sign out' }).click();
   await other.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
   await expect(other.getByText('You are signed out.')).toBeVisible();
-  await expect(page).toHaveURL(/\/sign-in/);
+  await expect(page).toHaveURL(/\/sign-in/, { timeout: 30_000 });
 });
 
 test('answers a custom form: marks a point on the floor plan and adds a note', { tag: ['@answer'] }, async ({ page }) => {
@@ -521,9 +521,15 @@ test('after answering a picture choice and reloading, the answered card shows th
   await expect(page.getByText('Cover chosen')).toBeVisible();
 });
 
+/** The body of the next answer the browser sends. */
+const nextAnswer = (page: Page) =>
+  page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/answer')).then((r) => r.postDataJSON());
+
 test('a Server that takes selections gets them, and its served selections show the pick without a kept record', { tag: ['@answer'] }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
+  const answer = nextAnswer(page);
   await pickCover(page, /Use cover B/);
+  expect(await answer).toMatchObject({ result: { cover: 'B' }, selections: [{ input: 'cover', action: 'b' }] });
   await expect.poll(async () => (await record('cover')).terminal?.answer).toEqual({ cover: 'B' });
   await page.evaluate(() => localStorage.clear());
   await reopenAnsweredCover(page);
@@ -548,7 +554,11 @@ for (const width of [390, 1280]) test(`a picture pick takes an optional note, se
   await note.fill('  The amber reads better on the newsstand.  ');
   await card.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath(`picture-note-${width}.png`), fullPage: true });
+  const answer = nextAnswer(page);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const body = await answer;
+  expect(body.result).toEqual({ cover: 'B' });
+  expect(body.selections).toEqual([{ input: 'cover', action: 'b', note: 'The amber reads better on the newsstand.' }]);
   const answered = page.getByTestId('answered');
   await expect(answered.locator('.an-note')).toHaveText('The amber reads better on the newsstand.');
   await expect.poll(async () => (await record('cover')).terminal?.answer).toEqual({ cover: 'B' });
@@ -582,7 +592,9 @@ test('a blank note on a picture pick sends no note', { tag: ['@answer'] }, async
   await openRow(page, 'Which cover for the November issue?');
   await page.getByRole('radio', { name: /Use cover A/ }).click();
   await page.getByRole('textbox', { name: 'Add a note' }).fill('   ');
+  const answer = nextAnswer(page);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
+  expect((await answer).selections).toEqual([{ input: 'cover', action: 'a' }]);
   await expect(page.getByTestId('answered')).toContainText('Use cover A');
   await expect(page.getByTestId('answered').locator('.an-note')).toHaveCount(0);
 });

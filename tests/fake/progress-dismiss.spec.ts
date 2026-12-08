@@ -20,6 +20,34 @@ async function openList(page: Page) {
 
 const dismiss = (page: Page) => page.getByRole('button', { name: `Dismiss: ${title}`, exact: true });
 
+test('an automated Progress opened from the FYI list has no Chat', async ({ page }) => {
+  await setup(page);
+  await openList(page);
+  await page.getByRole('button', { name: 'Automated progress', exact: true }).click();
+  await expect(page.locator('.detail .msg-title')).toHaveText('Automated progress');
+  await expect(page.getByRole('button', { name: /^Chat/ })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Write a message' })).toHaveCount(0);
+});
+
+test('identical Progress, timestamp refresh and unrelated edits keep dismissal across revisions', async ({ page }) => {
+  await setup(page); await openList(page);
+  await dismiss(page).click();
+  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+  for (const message of [
+    { progress: progress(30) },
+    { progress: { ...progress(30), updated_at: '2026-02-01T00:00:00Z' } },
+    { body: 'An unrelated wording edit' },
+  ]) {
+    await control(page, 'revise', { title, message });
+    const inbox = await (await page.request.get('/v2/inbox')).json();
+    expect(inbox.items.find((i: any) => i.message.title === title).progress_dismissed).toBe(true);
+  }
+  await openList(page);
+  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+  await control(page, 'revise', { title, message: { progress: progress(80) } });
+  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(1);
+});
+
 test('capability absent offers no Dismiss control', async ({ page }) => {
   await setup(page, false); await openList(page);
   await expect(page.getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);

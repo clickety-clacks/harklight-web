@@ -98,6 +98,12 @@ test('an expired cursor reads the whole inbox again: an item removed meanwhile i
   await expect(row(page, 'After the rebaseline')).toBeVisible();
 });
 
+test('signing out elsewhere ends the feed (revoked) and the tab leaves for sign-in', async ({ page }) => {
+  await openInbox(page);
+  await control(page, 'end-session');
+  await expect(page).toHaveURL(/\/devices$/);
+});
+
 test('an internal feed error pauses live updates and copies safe details from a failed recovery', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await openInbox(page);

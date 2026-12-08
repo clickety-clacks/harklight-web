@@ -26,6 +26,7 @@ stack down --root R
 | `HARKLIGHT_E2E_STACK_TOOL` | The fixture's `stack` script |
 | `HARKLIGHT_E2E_AGENT` | The `harklight-agent` the tests act with (default: one the stack already names) |
 | `HARKLIGHT_E2E_WEB_VERSION` | The tag or commit of the bundle under test, for the report |
+| `HARKLIGHT_E2E_SERVER` | Which Server in `stack.json` to test (default `main`) |
 | `HARKLIGHT_E2E_SKIP_BROWSER_INSTALL` | Set it to skip installing Chromium, for a run by hand |
 
 `e2e/run` installs Chromium and its system libraries, which needs root.

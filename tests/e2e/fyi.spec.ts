@@ -189,7 +189,7 @@ test('Seen and Mark All Seen leave unfinished Progress open, so the agent can ke
   await tabTo(page, 'Replied');
   await page.getByRole('button', { name: 'Open seen FYIs' }).click();
   await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
-  await expect(done.by.progress(done, 100, 'Build')).rejects.toThrow();
+  await expect(done.by.progress(done, 100, 'Build')).rejects.toThrow(/the server refused this operation/);
 });
 
 test('Seen on the message itself leaves unfinished Progress open', { tag: ['@fyi-progress'] }, async ({ page, world }) => {

@@ -80,7 +80,8 @@ export default class ResultReporter implements Reporter {
     const select = process.env.HARKLIGHT_E2E_SELECT!;
     const operations = [...this.rows.values()];
     const versions: Record<string, string> = { server: Object.values(servers)[0].version };
-    versions.web = process.env.HARKLIGHT_E2E_WEB_VERSION ?? `bundled with server ${versions.server}`;
+    // The bundle's version only the caller knows; without it, none is claimed.
+    if (process.env.HARKLIGHT_E2E_WEB_VERSION) versions.web = process.env.HARKLIGHT_E2E_WEB_VERSION;
     try {
       versions.agent = execFileSync(process.env.HARKLIGHT_E2E_AGENT!, ['--version'], { encoding: 'utf8' }).trim().split(' ').at(-1)!;
     } catch {

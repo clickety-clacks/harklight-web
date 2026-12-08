@@ -60,6 +60,19 @@ test('served alone stays Sending, capable or unknown, however long passes', asyn
   await expect(capable).toHaveText('Sending…');
 });
 
+test('not handed, then handed, live', async ({ page }) => {
+  const c = await sendChat(page, TEXT);
+  await set(page, { delivered: true, acted: true, outcome: 'not_handed' });
+  await expect(c).toHaveText('Not delivered');
+  await set(page, { reason: 'The **session** ended <b>early</b>' });
+  await expect(c).toHaveText('Not delivered: The **session** ended <b>early</b>');
+  await expect(page.getByText('Not delivered: The **session** ended <b>early</b>', { exact: true })).toBeVisible();
+  await set(page, { outcome: 'handed', reason: null });
+  await expect(c).toHaveText('Delivered');
+  // The earlier message, answered by the agent, reads Delivered throughout.
+  await expect(caption(page, 'Does the Avenida have a desk in the room?')).toHaveText('Delivered');
+});
+
 test('not handed, then handed, while the tab was away, and after a reload', async ({ page }) => {
   const c = await sendChat(page, TEXT);
   await whileAway(page, () => set(page, { delivered: true, outcome: 'not_handed' }));

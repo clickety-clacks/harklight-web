@@ -57,7 +57,9 @@ test('a choices-only request gets Other and a whitespace-only note is omitted', 
   await expect(page.getByRole('radio', { name: 'Other', exact: true })).toBeVisible();
   await page.getByRole('radio', { name: 'Yes', exact: true }).click();
   await page.getByRole('textbox', { name: 'Add a note' }).fill('   ');
+  const answer = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/answer'));
   await page.getByRole('button', { name: 'Send answer' }).click();
+  expect(JSON.stringify((await answer).postDataJSON())).not.toContain('note');
   await expect(page.getByTestId('answered')).toContainText('Yes');
   await expect.poll(async () => (await outcome(sent))?.outcome).toMatchObject({ kind: 'choice', id: 'yes' });
   expect((await outcome(sent)).outcome).not.toHaveProperty('note');

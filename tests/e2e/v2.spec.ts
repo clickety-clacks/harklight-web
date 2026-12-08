@@ -88,7 +88,9 @@ test('a message with only choices also takes a written answer', { tag: ['@answer
   await openRow(page, SURVEY);
   await page.getByRole('radio', { name: 'Other' }).click();
   await page.getByRole('textbox', { name: 'Other' }).fill('Cut question 9');
+  const answer = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/answer'));
   await page.getByRole('button', { name: 'Send answer' }).click();
+  expect((await answer).postDataJSON()).toEqual({ request_revision: 1, comment: 'Cut question 9' });
   await expect(page.getByTestId('answered')).toContainText('Cut question 9');
   await expect.poll(async () => (await sample.survey.by.message(sample.survey)).terminal?.answer).toBe('Cut question 9');
 });
@@ -103,7 +105,7 @@ test('a sender with a process-like display name still has normal Chat', { tag: [
   await expect.poll(async () => (await sent.by.entries(sent)).map((e) => e.text)).toContain('Reply on the existing route');
 });
 
-test('signing out in another tab ends the feed and this tab leaves for sign-in', { tag: ['@feed'] }, async ({ page, context, world }) => {
+test('signing out in another tab signs this tab out too', { tag: ['@feed'] }, async ({ page, context, world }) => {
   await world.signIn(page);
   await expect(row(page, SURVEY)).toBeVisible();
   const other = await context.newPage();
@@ -117,9 +119,13 @@ test('a chat file goes up under its own name and downloads again', { tag: ['@fil
   await world.signIn(page);
   await openRow(page, LISBON);
   await page.locator('input[type=file]').setInputFiles([{ name: 'floor plan (v2).pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(5_000, 'c') }]);
-  const uploaded = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/v2/files');
+  const uploads: number[] = [];
+  page.on('response', (r) => {
+    if (r.request().method() === 'POST' && new URL(r.url()).pathname === '/v2/files') uploads.push(r.status());
+  });
   await write(page, 'The plan');
-  expect((await uploaded).ok()).toBe(true);
+  await expect.poll(() => uploads.length).toBe(1);
+  expect(uploads[0]).toBeLessThan(300);
   const turn = page.locator('.turn--me', { hasText: 'The plan' });
   await expect(turn.locator('.file')).toContainText('floor plan (v2).pdf');
   await expect(turn.getByRole('link', { name: 'Download' })).toHaveAttribute('href', /^\/v2\/files\//);

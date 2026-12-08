@@ -47,6 +47,12 @@ test('settings show the account and sign out asks first, then ends the session',
   await expect(page).toHaveURL(/\/account\/sign-out$/);
 });
 
+test('a sign-in that ends sends the tab to sign-in', async ({ page }) => {
+  await openInbox(page);
+  await control(page, 'end-session');
+  await expect(page).toHaveURL(/\/devices$/);
+});
+
 test('an account that cannot use messaging says so and links to the account page', async ({ page }) => {
   await openInbox(page);
   await control(page, 'inactive');

@@ -16,8 +16,9 @@ async function setup(world: World): Promise<{ build: Sent; tests: Sent }> {
 }
 
 async function openList(page: Page) {
-  // The fragment makes this a new step, so a detail left in history is not restored.
-  await page.goto('/inbox#list');
+  // A whole new load, from a blank page: nothing kept in memory or in history.
+  await page.goto('about:blank');
+  await page.goto('/inbox');
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
 }
 const dismiss = (page: Page) => page.getByRole('button', { name: `Dismiss: ${title}`, exact: true });
@@ -57,16 +58,20 @@ for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as 
     await build.by.progress(build, 60, 'Build');
     await openList(page);
     await expect(entry(page)).toHaveCount(1);
+    const items = (await (await page.request.get('/v2/inbox')).json()).items;
+    expect(items.filter((i: any) => i.item_id === item.item_id)).toHaveLength(1);
   });
 }
 
 test('completed Progress is dismissible', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
   const { build } = await setup(world);
+  await (await world.agent()).send({ type: 'fyi', title: 'Quarterly report is ready' });
   await build.by.progress(build, 100, 'Build');
   await build.by.lifecycle(build, 'expired');
   await world.signIn(page);
   const row = page.getByTestId('row').filter({ hasText: title });
   await expect(row).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Dismiss: Quarterly report is ready', exact: true })).toHaveCount(0);
   await dismiss(page).click();
   await expect(row).toHaveCount(0);
 });
@@ -99,7 +104,7 @@ for (const width of [390, 1280]) {
   });
 }
 
-test('the same Progress and unrelated edits keep a dismissal; new Progress brings it back', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+test('an unrelated edit keeps a dismissal; new Progress brings it back', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
   const { build } = await setup(world);
   await world.signIn(page);
   await openList(page);
