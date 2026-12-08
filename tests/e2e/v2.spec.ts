@@ -153,6 +153,13 @@ test('an urgent item is marked, and another device\'s choice shows its label', {
   await expect(page.getByTestId('answered')).toContainText('Approve');
 });
 
+test('an answer written on another device shows on the open message', { tag: ['@answer', '@feed'] }, async ({ page, world }) => {
+  await world.signIn(page);
+  await openRow(page, 'Production deploy failed');
+  await (await world.device()).answer(sample.deploy, { comment: 'From the phone' });
+  await expect(page.getByTestId('answered')).toContainText('From the phone');
+});
+
 test('a message that has not closed keeps its Chat open', { tag: ['@chat'] }, async ({ page, world }) => {
   await world.signIn(page);
   await openRow(page, LISBON);

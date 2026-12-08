@@ -75,6 +75,10 @@ test('copies the Server item ID from the message byline using the keyboard', { t
   await expect(copy).toHaveText(itemId);
 });
 
+/** The body of the next answer the browser sends. */
+const nextAnswer = (page: Page) =>
+  page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/answer')).then((r) => r.postDataJSON());
+
 test('answers with a choice and shows the answered card', { tag: ['@answer'] }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openInbox(page);
@@ -82,7 +86,9 @@ test('answers with a choice and shows the answered card', { tag: ['@answer'] }, 
   const send = page.getByRole('button', { name: 'Send answer' });
   await expect(send).toBeDisabled();
   await page.getByRole('radio', { name: 'Approve' }).click();
+  const answer = nextAnswer(page);
   await send.click();
+  expect(await answer).toEqual({ request_revision: 1, choice: 'approve' });
   // Confirmed carries no 'Answered' label: the check and the answer say it.
   await expect(page.getByTestId('answered')).toHaveText('Approve');
   // Screen readers hear that it was answered, not just the answer text.
@@ -99,7 +105,9 @@ test('writes a reply in the one-card reply field', { tag: ['@answer'] }, async (
   await openRow(page, 'Production deploy failed');
   await page.getByRole('radio', { name: 'Other' }).click();
   await page.getByRole('textbox', { name: 'Other' }).fill('Hold it, I will look after lunch');
+  const answer = nextAnswer(page);
   await page.getByRole('button', { name: 'Send answer' }).click();
+  expect(await answer).toEqual({ request_revision: 1, comment: 'Hold it, I will look after lunch' });
   await expect(page.getByTestId('answered')).toContainText('Hold it, I will look after lunch');
   await expect.poll(async () => (await record('deploy')).terminal?.answer).toBe('Hold it, I will look after lunch');
 });
@@ -109,7 +117,9 @@ test('marks an information message Seen with the Seen choice', { tag: ['@answer'
   await openInbox(page);
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
   await page.getByText('Quarterly report is ready').click();
+  const answer = nextAnswer(page);
   await page.locator('.seen-under').click();
+  expect(await answer).toEqual({ request_revision: 1, choice: 'seen' });
   await expect(page.getByTestId('seen-done')).toBeVisible();
   await expect.poll(async () => (await record('quarterly')).terminal?.outcome?.kind).toBe('seen');
 });
@@ -477,9 +487,12 @@ test('a custom form answered with No comment shows its closing scene under the c
   await openInbox(page);
   await openRow(page, 'Which cover for the November issue?');
   await page.getByRole('radio', { name: 'No comment' }).click();
+  const answer = nextAnswer(page);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
+  expect(await answer).toEqual({ request_revision: 1 });
   await expect(page.getByTestId('answered')).toContainText('No comment');
   await expect(page.getByText('Cover chosen')).toBeVisible();
+  await expect.poll(async () => (await record('cover')).terminal).toMatchObject({ state: 'answered', outcome: { kind: 'no_comment' } });
 });
 
 test('answers a custom form with pictures: picks a cover', { tag: ['@answer'] }, async ({ page }) => {
@@ -520,10 +533,6 @@ test('after answering a picture choice and reloading, the answered card shows th
   await expect(card.locator('svg image')).toHaveCount(1);
   await expect(page.getByText('Cover chosen')).toBeVisible();
 });
-
-/** The body of the next answer the browser sends. */
-const nextAnswer = (page: Page) =>
-  page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/answer')).then((r) => r.postDataJSON());
 
 test('a Server that takes selections gets them, and its served selections show the pick without a kept record', { tag: ['@answer'] }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -606,8 +615,17 @@ test('draws the Server view: a chat reply row opens the chat without reporting a
   const reply = page.getByTestId('reply-row').filter({ hasText: 'Which hotel should I book for Lisbon?' });
   await expect(reply).toContainText('Yes. Every room has a desk and wired internet.');
   await expect(page.getByText('History', { exact: true })).toBeVisible();
+  const seenWrites: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/seen')) seenWrites.push(r.url()); });
   await reply.click();
   await expect(page.getByRole('region', { name: 'Chat' })).toBeVisible();
+  // Reading the chat moves its read position, so nothing is unread; it does not mark the message Seen.
+  await expect.poll(async () => (await (await page.request.get('/v2/inbox')).json()).items
+    .find((i: any) => i.item_id === sample.lisbon.itemId).chat.unread_replies).toBe(0);
+  await page.getByRole('button', { name: 'Close chat' }).click();
+  await page.getByRole('button', { name: 'Back to inbox' }).click();
+  await expect(reply).toHaveCount(0);
+  expect(seenWrites).toEqual([]);
   expect((await record('lisbon')).seen).toBe(false);
 });
 
