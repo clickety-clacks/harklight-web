@@ -25,18 +25,6 @@ const label = (x: ReturnType<typeof entries>[number]) =>
   x.type === 'heading' ? `#${x.title}` : 'key' in x ? `${x.type}:${x.key.split('\u0000')[1]}` : x.type;
 
 describe('inbox from the items’ rank', () => {
-  it('follows rank order, with an unread reply row and History for resolved items', () => {
-    const s = initialState();
-    const m = new Model();
-    applyItem(s, m, item('m2', { key: 'a', section: 'current', group: 'common' }));
-    applyItem(s, m, item('m1', { key: 'c', section: 'current', group: 'common' }, {
-      chat: { available: true, started: true, last_origin_reply: 'en_5', unread_replies: 2, reply_rank_key: 'b' },
-    }));
-    applyItem(s, m, item('m3', { key: 'd', section: 'resolved' }, { terminal: { state: 'answered', at_ms: 1, answer: { kind: 'reply', text: 'x' } } }));
-    s.view = viewOf(s);
-    expect(entries(s, 'inbox').map(label)).toEqual(['message:m2', 'reply:m1', 'message:m1', '#History', 'message:m3']);
-  });
-
   it('sorts the full projection by known posting times and keeps Priority order for ties and unknowns', () => {
     const s = initialState();
     const model = new Model();

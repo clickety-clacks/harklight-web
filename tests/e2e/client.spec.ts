@@ -628,7 +628,19 @@ test('draws the Server view: a chat reply row opens the chat without reporting a
   await (await world.device()).answer(sample.survey, { choice: 'approve' });
   const reply = page.getByTestId('reply-row').filter({ hasText: 'Which hotel should I book for Lisbon?' });
   await expect(reply).toContainText('Yes. Every room has a desk and wired internet.');
+  await expect(reply).toContainText('2 new');
   await expect(page.getByText('History', { exact: true })).toBeVisible();
+  // The reply row sits just before its message; the finished message is below History.
+  const top = async (l: ReturnType<Page['locator']>) => (await l.boundingBox())!.y;
+  const titles = () => page.locator('[data-testid="row"], [data-testid="reply-row"]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-testid')}|${e.textContent}`));
+  await expect.poll(async () => {
+    const all = await titles();
+    const at = all.findIndex((t) => t.startsWith('reply-row|'));
+    return all[at + 1]?.startsWith('row|') && all[at + 1].includes('Which hotel should I book for Lisbon?');
+  }).toBe(true);
+  const history = await top(page.getByText('History', { exact: true }));
+  expect(await top(reply)).toBeLessThan(history);
+  expect(await top(page.getByTestId('row').filter({ hasText: 'Approve the survey questions?' }))).toBeGreaterThan(history);
   const seenWrites: string[] = [];
   page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/seen')) seenWrites.push(r.url()); });
   // The row needs only the newest page, read once even as other changes arrive.

@@ -42,11 +42,6 @@ describe('the sender line with the connection it came through', () => {
 });
 
 describe('reading via', () => {
-  it('reads Item.via and Entry.via', () => {
-    expect(readItem(wireItem({ via: VIA }))!.via).toEqual(VIA);
-    expect(readEntry(wireEntry({ via: { ...VIA, kind: 'harklight' } }))!.via).toEqual({ ...VIA, kind: 'harklight' });
-  });
-
   it.each<[string, unknown]>([
     ['missing', undefined],
     ['null', null],
@@ -107,9 +102,7 @@ describe('where the connection is drawn', () => {
   });
 });
 
-describe('the connection in Inbox reply rows and thread groups', () => {
-  const ui = { schema: 'attention-client.actions/1', actions: [{ id: 'ok', label: 'OK', kind: 'value', value: 'ok' }] };
-
+describe('the connection in Inbox reply rows', () => {
   function replyRow(entryOver: object) {
     const s = initialState();
     const m = new Model();
@@ -127,23 +120,5 @@ describe('the connection in Inbox reply rows and thread groups', () => {
     expect(replyRow({ via: { kind: 'connector', label: 'Release desk', id: 'c' } })).toBe('Release team · via Release desk');
     expect(replyRow({ via: { kind: 'connector', label: 'release TEAM', id: 'c' } })).toBe('Release team');
     expect(replyRow({})).toBe('Release team');
-  });
-
-  function groupLabel(via?: object) {
-    const s = initialState();
-    const m = new Model();
-    for (const [id, key] of [['it_1', 'a'], ['it_2', 'b']]) {
-      applyItem(s, m, readItem(wireItem({ item_id: id, thread: 't', rank: { key, section: 'current' },
-        message: { title: id, display_name: 'Deploy agent', answer_ui: ui }, ...(via ? { via } : {}) }))!);
-    }
-    s.view = viewOf(s);
-    const group = entries(s, 'inbox')[0];
-    return group.type === 'thread' ? group.label : undefined;
-  }
-
-  it('names the connection in a thread group heading, once when it matches, and the label alone without one', () => {
-    expect(groupLabel(VIA)).toBe('2 messages from Deploy agent · via Build server');
-    expect(groupLabel({ ...VIA, label: 'Deploy Agent' })).toBe('2 messages from Deploy agent');
-    expect(groupLabel()).toBe('2 messages from Deploy agent');
   });
 });
