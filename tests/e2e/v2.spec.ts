@@ -129,6 +129,7 @@ test('a chat file goes up under its own name and downloads again', { tag: ['@fil
   const turn = page.locator('.turn--me', { hasText: 'The plan' });
   await expect(turn.locator('.file')).toContainText('floor plan (v2).pdf');
   await expect(turn.getByRole('link', { name: 'Download' })).toHaveAttribute('href', /^\/v2\/files\//);
+  expect(uploads).toHaveLength(1);
   await expect.poll(async () => (await sample.lisbon.by.entries(sample.lisbon)).find((e) => e.text === 'The plan')?.files?.[0]?.name)
     .toBe('floor plan (v2).pdf');
 });

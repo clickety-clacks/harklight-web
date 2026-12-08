@@ -33,3 +33,11 @@ stack down --root R
 
 Each test enrols its own person, so it starts with an empty inbox. Enrolling a
 person restarts the Server, so the suite runs one test at a time.
+
+## On a Hosted stack
+
+When `stack.json` has a `hosted` object (Hosted's layer over the fixture),
+`e2e/run --select hosted-onboarding` runs `tests/e2e/first-agent.spec.ts`, and
+only that; on a Server stack it is left out. `HARKLIGHT_E2E_HOSTED_DIR` names
+the Hosted checkout that started the stack, for its `invite` and
+`connect-agent` verbs, and `HARKLIGHT_E2E_AGENT` the agent to connect.
