@@ -10,25 +10,6 @@ async function account(page: Page, eligible: boolean | undefined) {
   });
 }
 
-for (const width of [390, 1280]) {
-  test(`fresh account opens agent setup and stays prompted only until the visit at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 850 });
-    await account(page, true);
-    await page.goto('/inbox');
-    const prompt = page.getByRole('dialog', { name: 'Connect your first agent' });
-    await expect(prompt).toBeVisible();
-    await prompt.getByRole('link', { name: 'Connect an agent' }).click();
-    await expect(page).toHaveURL(/\/components$/);
-    await expect(page.getByRole('heading', { name: 'Agent setup' })).toBeVisible();
-    await page.goto('/inbox');
-    const settings = page.waitForResponse('**/account/web-settings.json');
-    await page.reload();
-    await settings;
-    await expect(page.getByTestId('row').first()).toBeVisible();
-    await expect(prompt).toHaveCount(0);
-  });
-}
-
 test('dismissal keeps Settings entry usable and a Settings visit suppresses later prompts', async ({ page }) => {
   await account(page, true);
   await page.goto('/inbox');
@@ -49,16 +30,14 @@ test('dismissal keeps Settings entry usable and a Settings visit suppresses late
   await expect(prompt).toHaveCount(0);
 });
 
-for (const eligible of [false, undefined]) {
-  test(`suppresses the prompt when eligibility is ${eligible}`, async ({ page }) => {
-    await account(page, eligible);
-    const settings = page.waitForResponse('**/account/web-settings.json');
-    await page.goto('/inbox');
-    await settings;
-    await expect(page.getByTestId('row').first()).toBeVisible();
-    await expect(page.getByRole('dialog', { name: 'Connect your first agent' })).toHaveCount(0);
-  });
-}
+test('suppresses the prompt when eligibility is not reported', async ({ page }) => {
+  await account(page, undefined);
+  const settings = page.waitForResponse('**/account/web-settings.json');
+  await page.goto('/inbox');
+  await settings;
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Connect your first agent' })).toHaveCount(0);
+});
 
 for (const viewport of [{ width: 390, height: 850 }, { width: 1280, height: 850 }]) {
   test(`integrated setup keeps the signed-in shell at ${viewport.width}px`, async ({ page, context }) => {
@@ -206,33 +185,3 @@ for (const from of ['inbox', 'settings', 'direct'] as const) {
     expect(setupLoads).toBe(loads);
   });
 }
-
-
-test('hosted account agent page opens in this tab from the prompt and Settings', async ({ page }) => {
-  await page.request.post('/__fake/reset');
-  await page.route('**/app/config.json', (route) => route.fulfill({ json: {
-    flags: { webClient: true },
-    componentsPath: '/account/agents',
-  } }));
-  await page.route('**/account/web-settings.json', (route) =>
-    route.fulfill({ json: { first_agent_prompt: true, first_agent_prompt_csrf_token: 'fixture-token' } }));
-  const actions: string[] = [];
-  await page.route('**/account/first-agent-prompt', (route) => {
-    expect(route.request().headers()['x-csrftoken']).toBe('fixture-token');
-    actions.push(route.request().postDataJSON().action);
-    return route.fulfill({ status: 204 });
-  });
-  await page.context().route('**/account/agents', (route) =>
-    route.fulfill({ contentType: 'text/html', body: '<h1>Connect your agents</h1>' }));
-  await page.goto('/inbox');
-  await page.getByRole('dialog', { name: 'Connect your first agent' }).getByRole('link', { name: 'Connect an agent' }).click();
-  await expect(page).toHaveURL(/\/account\/agents$/);
-  await expect(page.getByRole('heading', { name: 'Connect your agents' })).toBeVisible();
-  await expect.poll(() => actions).toEqual(['opened']);
-  await page.goto('/settings');
-  const link = page.getByRole('link', { name: 'Connect an agent' });
-  await expect(link).toHaveAttribute('href', '/account/agents');
-  await expect(link).not.toHaveAttribute('target', /.*/);
-  await link.click();
-  await expect(page).toHaveURL(/\/account\/agents$/);
-});

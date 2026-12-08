@@ -29,11 +29,14 @@ interface Identity {
 }
 interface StackFile {
   root: string;
+  /** Present on a Hosted stack. */
+  hosted?: { site_url: string; mail_url: string };
   servers: Record<string, { web_url: string; people: Record<string, { identities: Record<string, Identity> }> }>;
 }
 
 export const readStack = (): StackFile => JSON.parse(readFileSync(setting('HARKLIGHT_E2E_STACK'), 'utf8'));
-export const webOrigin = () => new URL(readStack().servers[SERVER].web_url).origin;
+/** Where the browser goes: the Hosted site when the stack has one, else the Server. */
+export const webOrigin = () => new URL(readStack().hosted?.site_url ?? readStack().servers[SERVER].web_url).origin;
 
 /** Run one fixture verb. */
 async function stack(verb: string, ...args: string[]): Promise<string> {
