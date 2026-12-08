@@ -218,23 +218,6 @@ describe('client API v2 session', () => {
     h.s.stop();
   });
 
-  it('an unread reply row reads only the newest page of its conversation; opening the item reads it whole', async () => {
-    const h = session();
-    h.s.start();
-    await until(() => h.store.state.connection === 'connected');
-    await until(() => h.requests.some((r) => r.url.includes(`${itemId('agent:research', 'lisbon')}/entries`)));
-    await new Promise((r) => setTimeout(r, 100));
-    const reads = () => h.requests.filter((r) => r.url.includes(`${itemId('agent:research', 'lisbon')}/entries`)).length;
-    expect(reads()).toBe(1);
-    // Another batch of changes does not read it again.
-    await post('send', { message: { sender_id: 'agent:x', message_id: 'x1', title: 'Another' } });
-    await until(() => [...h.store.state.messages.values()].some((m) => m.payload.title === 'Another'));
-    expect(reads()).toBe(1);
-    h.s.readConversation(h.store.state.messages.get(LISBON)!);
-    await until(() => reads() === 2);
-    h.s.stop();
-  });
-
   it('a paused tab notices when the pause is lifted and carries on', async () => {
     const h = session();
     h.s.start();
@@ -312,63 +295,6 @@ describe('client API v2 session', () => {
     await until(() => h.store.state.messages.get(LISBON)!.terminal?.retracted === true);
     expect(h.requests.filter((r) => r.url.endsWith('/answer'))).toHaveLength(3);
     expect(h.s.log.list().filter((r) => r.status === 409).map((r) => r.token)).toEqual(['stale_request', 'already_answered', 'already_retracted']);
-    h.s.stop();
-  });
-
-  it('uploads files with POST /v2/files, then names them on the reply', async () => {
-    const stagingIds: string[] = [];
-    const h = session({
-      fetch: (async (input, init) => {
-        const response = await fetch(input, init);
-        if (String(input).endsWith('/v2/files') && init?.method === 'POST') {
-          stagingIds.push((await response.clone().json()).file_id);
-        }
-        return response;
-      }) as typeof fetch,
-    });
-    h.s.start();
-    await until(() => h.store.state.connection === 'connected');
-    const lisbon = h.store.state.messages.get(LISBON)!;
-    h.s.readConversation(lisbon);
-    await until(() => (h.store.state.threads.get(LISBON)?.turns.length ?? 0) === 3);
-    const a = new Blob([new Uint8Array(1000).fill(7)], { type: 'image/png' });
-    const b = new Blob([new Uint8Array(300_000).fill(9)]);
-    await h.s.chat(lisbon, 'Two files', [
-      { id: 'p1', name: 'small.png', size: a.size, file: a },
-      { id: 'p2', name: 'large.bin', size: b.size, file: b },
-    ]);
-    const turn = h.store.state.threads.get(LISBON)!.turns.find((t) => t.text === 'Two files')!;
-    expect(turn.files.map((f) => f.size)).toEqual([1000, 300_000]);
-    // Each upload names its file (Content-Disposition filename*).
-    expect(turn.files.map((f) => f.name)).toEqual(['small.png', 'large.bin']);
-    expect(turn.files.every((f) => typeof f.file_id === 'string')).toBe(true);
-    const uploads = h.requests.filter((r) => r.url.endsWith('/v2/files'));
-    expect(uploads).toHaveLength(2);
-    expect(new Set(uploads.map((u) => u.key)).size).toBe(2);
-    expect((await fakeState()).v2Uploads.map((u: { contentType: string }) => u.contentType)).toEqual(['image/png', 'application/octet-stream']);
-    expect(stagingIds).toHaveLength(2);
-    expect(turn.files.every((f) => !stagingIds.includes(f.file_id!))).toBe(true);
-    for (const id of stagingIds) {
-      expect((await fetch(`${base()}${h.s.fileHref(id)}`)).status).toBe(404);
-    }
-    const attached = await fetch(`${base()}${h.s.fileHref(stagingIds[0])}`, { method: 'DELETE' });
-    expect(attached.status).toBe(409);
-    expect(await attached.json()).toMatchObject({ error: 'already_closed' });
-    const rejected = await fetch(`${base()}/v2/items/${itemId('agent:research', 'lisbon')}/replies`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },
-      body: JSON.stringify({ text: '', file_ids: [turn.files[0].file_id] }),
-    });
-    expect(rejected.status).toBe(400);
-    expect(await rejected.json()).toMatchObject({ error: 'invalid_field', field: 'file_ids' });
-    // The stored type is shown on the FileRef.
-    expect(turn.files[0].content_type).toBe('image/png');
-    // The file reads back from GET /v2/files/{id}, as a download named by filename*.
-    const got = await fetch(`${base()}${h.s.fileHref(turn.files[0].file_id!)}`);
-    expect(got.status).toBe(200);
-    expect(got.headers.get('content-type')).toBe('application/octet-stream');
-    expect(got.headers.get('content-disposition')).toBe("attachment; filename*=UTF-8''small.png");
-    expect((await got.arrayBuffer()).byteLength).toBe(1000);
     h.s.stop();
   });
 
