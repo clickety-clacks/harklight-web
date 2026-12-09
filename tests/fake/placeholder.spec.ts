@@ -46,6 +46,6 @@ test('every /v2 request and the live feed declare the API version', async ({ pag
   await control(page, 'reset');
   await page.goto('/inbox');
   await expect.poll(() => calls.some((c) => c.path === '/v2/changes')).toBe(true);
-  for (const c of calls.filter((c) => c.path !== '/v2/changes')) expect(c.header).toBe('2026-12-09');
-  expect(calls.find((c) => c.path === '/v2/changes')?.param).toBe('2026-12-09');
+  for (const c of calls.filter((c) => c.path !== '/v2/changes')) expect(c.header).toBe('2026-12-10');
+  expect(calls.find((c) => c.path === '/v2/changes')?.param).toBe('2026-12-10');
 });
