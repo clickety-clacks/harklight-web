@@ -125,3 +125,30 @@ test('a failed send keeps every answer for Retry with the same key; Edit makes a
   expect(frames.at(-1).op_id).not.toBe(key);
   expect(frames.at(-1).body.groups).toEqual([{ id: 'day', choice: 'tue' }, { id: 'place', choice: 'park' }]);
 });
+
+test('typing stays in the field clicked when several Other fields are open', async ({ page }) => {
+  await grouped(page);
+  await group(page, 'Which day?').getByRole('radio', { name: 'Other' }).click();
+  await group(page, 'Where?').getByRole('radio', { name: 'Other' }).click();
+  await group(page, 'Where?').getByRole('textbox', { name: 'Other' }).click();
+  await page.keyboard.type('library');
+  await expect(group(page, 'Where?').getByRole('textbox', { name: 'Other' })).toHaveValue('library');
+  await expect(group(page, 'Which day?').getByRole('textbox', { name: 'Other' })).toHaveValue('');
+  // A note typed in another question stays a note, with an Other still empty.
+  await group(page, 'Which day?').getByRole('radio', { name: 'Tuesday' }).click();
+  await group(page, 'Where?').getByRole('radio', { name: 'Other' }).click();
+  await group(page, 'Where?').getByRole('textbox', { name: 'Other' }).fill('');
+  await group(page, 'Which day?').getByRole('textbox', { name: 'Add a note' }).click();
+  await page.keyboard.type('Early');
+  await expect(group(page, 'Which day?').getByRole('textbox', { name: 'Add a note' })).toHaveValue('Early');
+  await expect(group(page, 'Where?').getByRole('textbox', { name: 'Other' })).toHaveValue('');
+});
+
+test('a grouped request answered elsewhere with a written reply, or with no outcome, reads as any item', async ({ page }) => {
+  await grouped(page);
+  await control(page, 'answer-elsewhere', { title, text: 'Let us talk on Monday' });
+  await expect(page.getByTestId('answered')).toContainText('Let us talk on Monday');
+  await grouped(page);
+  await control(page, 'answer-elsewhere', { title, text: null });
+  await expect(page.getByTestId('answered')).toContainText('Answered');
+});

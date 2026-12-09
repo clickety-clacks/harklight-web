@@ -1,7 +1,7 @@
 import { AnswerRadioGroup } from './AnswerRadioGroup';
 import type { Ui1Limits } from '../ui1/validate';
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import {
   answerForm,
   answeredText,
@@ -180,6 +180,21 @@ export function Detail(p: DetailProps) {
     }
   };
 
+  // A grouped request answered question by question: each question with its
+  // answer, from the Server's outcome, or this browser's sent answer until it
+  // arrives. Answered another way (a written reply, no outcome), it reads as any item.
+  const ownGroupLines =
+    form.kind === 'groups' && answered && !noComment
+      ? groupLines(
+          form.groups,
+          m.terminal?.outcome?.kind === 'groups'
+            ? (m.terminal.outcome.groups ?? [])
+            : !m.terminal?.outcome && kept?.control === 'groups' && kept.draft
+              ? form.groups.map((g) => ({ id: g.id, answer: answerOf(form.groups, groupAnswer(g, kept.draft as GroupsDraft, !!form.choiceNotes)) }))
+              : [],
+        )
+      : [];
+
   // With the Progress page, Progress is cleared rather than acknowledged.
   const noAck = !!p.progressSeen && isProgress(m.payload);
   const isSeenForm = form.kind === 'seen';
@@ -293,17 +308,8 @@ export function Detail(p: DetailProps) {
               picks={
                 form.kind === 'ui1' && submitted ? (
                   <SubmittedAnswer ctx={{ doc: form.doc, draft: submitted, onDraft: null, files: m.firstFiles, imageUrl: p.imageUrl }} />
-                ) : form.kind === 'groups' && !noComment ? (
-                  <GroupLines
-                    lines={groupLines(
-                      form.groups,
-                      m.terminal?.outcome?.kind === 'groups'
-                        ? (m.terminal.outcome.groups ?? [])
-                        : kept?.control === 'groups' && kept.draft
-                          ? form.groups.map((g) => ({ id: g.id, answer: answerOf(form.groups, groupAnswer(g, kept.draft as GroupsDraft, !!form.choiceNotes)) }))
-                          : [],
-                    )}
-                  />
+                ) : ownGroupLines.length ? (
+                  <GroupLines lines={ownGroupLines} />
                 ) : undefined
               }
             />
@@ -314,7 +320,7 @@ export function Detail(p: DetailProps) {
               by={terminal.speaker?.display_name}
               note={terminal.answer?.note}
               text={terminal.answer?.label ?? terminal.answer?.text ?? (terminal.answer?.kind === 'no_comment' ? 'No comment' : 'Answered')}
-              picks={form.kind === 'groups' && terminal.answer?.kind === 'groups' ? <GroupLines lines={groupLines(form.groups, terminal.answer.groups ?? [])} /> : undefined}
+              picks={form.kind === 'groups' && terminal.answer?.kind === 'groups' && terminal.answer.groups?.length ? <GroupLines lines={groupLines(form.groups, terminal.answer.groups)} /> : undefined}
             />
           ))}
           {seenDone && !noAck && (
@@ -422,6 +428,7 @@ export function Detail(p: DetailProps) {
                             status={null}
                             disabled={!editable}
                             frozen={false}
+                            focusOnPick
                             onPick={() => {
                               set('picks', c.id);
                               if (picked === 'no_comment') setPicked(null);
@@ -631,11 +638,16 @@ function ReplyCard(p: {
   disabled: boolean;
   /** Failed and held as sent: typing into it acts as Edit. */
   frozen: boolean;
+  /** Take focus only when picked, not on every render: a grouped request
+   * has an Other field per question, and they must not pull focus from each other. */
+  focusOnPick?: boolean;
   onPick: () => void;
   onText: (t: string) => void;
   onSubmit: () => void;
   onEdit: () => void;
 }) {
+  const focused = useRef(false);
+  if (!p.on) focused.current = false;
   const cls = ['replycard'];
   if (p.on) cls.push('replycard--on');
   if (p.status === 'sending') cls.push('replycard--sending');
@@ -667,7 +679,12 @@ function ReplyCard(p: {
           value={p.text}
           disabled={p.disabled}
           ref={(el) => {
-            if (el && document.activeElement !== el && !p.text) el.focus();
+            if (!el || document.activeElement === el || p.text) return;
+            if (!p.focusOnPick) el.focus();
+            else if (!focused.current) {
+              focused.current = true;
+              el.focus();
+            }
           }}
           onInput={(e) => {
             if (p.frozen) p.onEdit();
@@ -780,15 +797,15 @@ function groupLines(groups: ChoiceGroup[], answers: { id: string; answer: GroupO
   return groups.flatMap((g) => {
     const a = answers.find((x) => x.id === g.id)?.answer;
     if (!a) return [];
-    return [{ question: g.question, text: a.choice?.label ?? a.label ?? a.text ?? '', note: a.note }];
+    return [{ id: g.id, question: g.question, text: a.choice?.label ?? a.label ?? a.text ?? '', note: a.note }];
   });
 }
 
-function GroupLines(p: { lines: { question: string; text: string; note?: string }[] }) {
+function GroupLines(p: { lines: { id: string; question: string; text: string; note?: string }[] }) {
   return (
     <dl class="an-groups">
       {p.lines.map((l) => (
-        <div key={l.question}>
+        <div key={l.id}>
           <dt>{l.question}</dt>
           <dd>
             {l.text}
