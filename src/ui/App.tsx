@@ -7,7 +7,7 @@ import { accountAgentSetup, integratedAgentSetup, type Config } from '../config'
 import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession } from '../client';
 import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
-import { answerForm, canStartChatSend, chatClosesIn, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
+import { answerForm, canStartChatSend, chatClosesIn, isProgress, personSeen, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
 import { chatOpen, hasUnread, type State, type Store } from '../state/store';
 import type { Json, WireFile } from '../state/types';
 import { imageUrlFor } from './images';
@@ -15,6 +15,8 @@ import { Chat, SavedConversation, type ChatDraft } from './Chat';
 import { Detail, type AnswerChoice } from './Detail';
 import { FyiList, FyiSummary, createFyiSelector, type FyiListMemory } from './FyiList';
 import { DismissProgress } from './DismissProgress';
+import { ProgressPage, ProgressSummary } from './ProgressPage';
+import { createBarSelector } from '../state/progress';
 import { useEvent } from './listHooks';
 import { InboxList } from './InboxList';
 import { fetchWebSettings, Settings } from './Settings';
@@ -74,6 +76,9 @@ interface HistoryPane {
   opened?: boolean;
   /** Steps to the FYI list, including any Chat steps that no longer show Chat. */
   fyiBack?: number;
+  /** The Progress page, or a bar opened from it. */
+  progress?: boolean;
+  progressBack?: number;
 }
 
 function pageFromPath(path: string): Page {
@@ -144,11 +149,12 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const recordAgentSetupOpened = useCallback(() => recordFirstAgentAction('opened'), [recordFirstAgentAction]);
   const [restoredFyi] = useState(() => {
     const state = history.state as HistoryPane | null;
-    return state?.fyi && state.selected ? state : null;
+    return (state?.fyi || state?.progress) && state.selected ? state : null;
   });
   const [tab, setTab] = useState<Tab>(restoredFyi?.tab ?? 'inbox');
   const [orders, setOrders] = useState<Record<Tab, ListOrder>>({ inbox: 'priority', replied: 'priority' });
-  const [showFyi, setShowFyi] = useState(!!restoredFyi);
+  const [showFyi, setShowFyi] = useState(!!restoredFyi?.fyi);
+  const [showProgress, setShowProgress] = useState(!!restoredFyi?.progress);
   const restoreFyiFocus = useRef(false);
   const fyiMemory = useRef<FyiListMemory>({ order: 'priority', opener: null });
   const closingTab = useRef<Tab | null>(null);
@@ -157,6 +163,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   // For the Back listener, which is added once and must see the current value.
   const fyiShown = useRef(showFyi);
   fyiShown.current = showFyi;
+  const progressShown = useRef(showProgress);
+  progressShown.current = showProgress;
   const current = useRef({ tab, selected: null as string | null, split: layout !== 'phone', groupFyi: false });
   const [selected, setSelected] = useState<string | null>(restoredFyi?.selected ?? null);
   /** Whether the chat is open. Where there's room it shows as a side panel,
@@ -205,13 +213,14 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       }
       const to = st?.tab ?? now.tab;
       setTab(to);
-      if (fyiShown.current && !st?.fyi) restoreFyiFocus.current = true;
+      if ((fyiShown.current && !st?.fyi) || (progressShown.current && !st?.progress)) restoreFyiFocus.current = true;
       setShowFyi(!!st?.fyi);
+      setShowProgress(!!st?.progress);
       // Beside the list, a step never brings back a message that has since left that tab.
       const sel = st?.selected ?? null;
       if (sel && !store.state.loaded) unchecked.current = sel;
       if (sel && store.state.loaded && now.split && sel !== now.selected && !progressDismissed(store.state.messages.get(sel)) && !onTab(store.state, sel, to, now.groupFyi)) {
-        history.replaceState({ selected: null, chat: false, fyi: !!st?.fyi, tab: to }, '', location.href);
+        history.replaceState({ selected: null, chat: false, fyi: !!st?.fyi, progress: !!st?.progress, tab: to }, '', location.href);
         setSelected(null);
         setChatWanted(false);
         setViaReply(false);
@@ -224,7 +233,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       setReplyTarget(st?.replyTarget);
     };
     // A reload restores FYI detail, while an open list still starts fresh.
-    if ((history.state as HistoryPane | null)?.fyi && !restoredFyi) {
+    if (((history.state as HistoryPane | null)?.fyi || (history.state as HistoryPane | null)?.progress) && !restoredFyi) {
       history.replaceState(null, '', location.href);
     }
     // The first entry records its tab, so Back to it restores that tab.
@@ -235,14 +244,18 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   }, []);
 
   const base = useMemo(() => location.pathname.replace(/\/(inbox|settings|connect-agent)\/?$/, ''), []);
-  const go = (p: Page, sel: string | null, chat: boolean, fromReply = false, fyi = false, replyTarget?: string) => {
+  const go = (p: Page, sel: string | null, chat: boolean, fromReply = false, fyi = false, replyTarget?: string, progress = false) => {
     const previous = history.state as HistoryPane | null;
     const fyiBack = p === 'inbox' && fyi && sel
       ? chat ? previous?.fyiBack && previous.fyiBack + 1 : 1
       : undefined;
-    history.pushState({ selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget }, '', `${base}/${p}`);
+    const progressBack = p === 'inbox' && progress && sel
+      ? chat ? previous?.progressBack && previous.progressBack + 1 : 1
+      : undefined;
+    history.pushState({ selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget, ...(progress ? { progress, progressBack } : {}) }, '', `${base}/${p}`);
     setPage(p);
     setShowFyi(fyi);
+    setShowProgress(progress);
     setSelected(sel);
     setChatWanted(chat);
     setViaReply(fromReply);
@@ -279,6 +292,9 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   }, [panel]);
 
   const groupFyi = !!config.flags.fyiInbox;
+  const progressPage = !!config.flags.progressSeen;
+  const selectBars = useMemo(() => createBarSelector(), []);
+  const bars = useMemo(() => progressPage ? selectBars(s) : [], [s.messages, progressPage, selectBars]);
   current.current = { tab, selected, split: layout !== 'phone', groupFyi };
   const selectFyi = useMemo(() => createFyiSelector(), []);
   const fyis = useMemo(() => groupFyi ? selectFyi(s, tab) : [], [s.messages, s.answers, groupFyi, tab, selectFyi]);
@@ -300,7 +316,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     const sel = unchecked.current;
     if (!s.loaded || !sel) return;
     if (sel === selected && layout !== 'phone' && s.messages.has(sel) && !progressDismissed(s.messages.get(sel)) && !onTab(s, sel, tab, groupFyi, listEntries)) {
-      history.replaceState({ selected: null, chat: false, fyi: showFyi, tab }, '', location.href);
+      history.replaceState({ selected: null, chat: false, fyi: showFyi, progress: showProgress, tab }, '', location.href);
       setSelected(null);
       setChatWanted(false);
       setViaReply(false);
@@ -312,7 +328,16 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     fyiMemory.current = { order: 'priority', opener: null };
     history.pushState({ fyi: true, opened: true, tab }, '', location.pathname);
     setSelected(null);
+    setShowProgress(false);
     setShowFyi(true);
+  };
+  // Opening Progress marks nothing seen: only its Mark all seen does.
+  const openProgress = () => {
+    if (showProgress && !selected) return;
+    history.pushState({ progress: true, opened: true, tab }, '', location.pathname);
+    setSelected(null);
+    setShowFyi(false);
+    setShowProgress(true);
   };
   // Where the list and the detail show together, the detail follows the tab:
   // an open FYI list becomes the other tab's, and a message gives way to what
@@ -344,6 +369,15 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     history.replaceState({ selected: null, tab }, '', location.pathname);
     restoreFyiFocus.current = true;
     setShowFyi(false);
+    setShowProgress(false);
+  };
+  const backToProgress = () => {
+    const steps = (history.state as HistoryPane | null)?.progressBack;
+    if (steps) return history.go(-steps);
+    history.replaceState({ progress: true, tab }, '', location.href);
+    setSelected(null);
+    setChatWanted(false);
+    setViaReply(false);
   };
   const backToFyi = () => {
     const steps = (history.state as HistoryPane | null)?.fyiBack;
@@ -374,9 +408,19 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     session.readConversation(message);
   }, [message?.sender_id, message?.message_id, message?.revision, page, s.connection, viaReply, viaReply && chatVisible, oneWay]);
 
+  // Opening a message is viewing it: it is marked Seen on every client of
+  // this person. Agents are never told; Acknowledge stays an explicit action.
+  // A Progress bar is marked seen only by the Progress page's Mark all seen.
+  const viewed = !!message && personSeen(message);
+  const bar = !!message && isProgress(message.payload);
+  useEffect(() => {
+    if (!progressPage || !s.personSeen || !message || bar || page !== 'inbox' || viewed) return;
+    void session.markSeen?.([message]);
+  }, [progressPage, s.personSeen, bar, message?.sender_id, message?.message_id, message?.revision, page, viewed]);
+
   useLayoutEffect(() => {
-    if (page === 'inbox' && showFyi && message) document.querySelector<HTMLElement>('.detail .msg-title')?.focus();
-  }, [page, showFyi, message?.message_id]);
+    if (page === 'inbox' && (showFyi || showProgress) && message) document.querySelector<HTMLElement>('.detail .msg-title')?.focus();
+  }, [page, showFyi, showProgress, message?.message_id]);
 
   const open = useEvent((key: string) => go('inbox', key, false));
   const index = selected ? rows.findIndex((r) => r.key === selected) : -1;
@@ -410,14 +454,44 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
 
   const phone = layout === 'phone';
   const canWrite = session.canWrite(s);
+  // Seen (eye) and Acknowledged (checkmark) as row actions, with the list's Mark all seen.
+  const acknowledgeKey = useEvent((k: string) => {
+    const m = s.messages.get(k);
+    if (!m) return;
+    if (seenKeepsOpen(m)) void session.markFyiSeen(m);
+    else void session.answer(m, null, null, { seen: true, control: 'seen' });
+  });
+  const viewKey = useEvent((k: string) => {
+    const m = s.messages.get(k);
+    if (m) void session.markSeen?.([m]);
+  });
+  const unviewedRows = useMemo(() => progressPage && s.personSeen ? rows.filter((r) => !personSeen(r.message)) : [], [progressPage, s.personSeen, rows]);
+  const markAllRowsSeen = useEvent(() => void session.markSeen?.(unviewedRows.map((r) => r.message)));
+  const split = useMemo(() => progressPage ? {
+    viewed: (k: string) => { const m = s.messages.get(k); return !s.personSeen || (!!m && personSeen(m)); },
+    canAcknowledge: (k: string) => {
+      const m = s.messages.get(k);
+      return !!m && m.terminal === null && answerForm(m.payload).kind === 'seen' && !seen(k) && s.answers.get(k)?.state !== 'sending';
+    },
+    onView: viewKey,
+    onAcknowledge: acknowledgeKey,
+    onMarkAllSeen: canWrite && unviewedRows.length && session.markSeen ? markAllRowsSeen : null,
+    viewable: s.personSeen,
+  } : undefined, [progressPage, s.messages, s.answers, seen, canWrite, unviewedRows, session]);
   const replyText = useCallback((key: string, seq: number) => s.threads.get(key)?.turns.find(t => t.seq === seq)?.text ?? null, [s.threads]);
   const loadMore = useCallback(() => void session.loadMore(), [session]);
   const closeFyiList = useEvent(closeFyi);
   const openFyiMessage = useEvent((key: string) => go('inbox', key, false, false, true));
   const openFyiList = useEvent(openFyi);
-  const fyiSummary = useMemo(() => groupFyi && (fyis.length > 0 || (tab === 'inbox' && s.morePages)) &&
-    <FyiSummary tab={tab} items={fyis} incomplete={s.morePages} open={openFyiList} />,
-    [groupFyi, fyis, tab, s.morePages, openFyiList]);
+  const openProgressPage = useEvent(openProgress);
+  const closeProgressPage = useEvent(closeFyi);
+  const openBar = useEvent((key: string) => go('inbox', key, false, false, false, undefined, true));
+  const fyiDigest = useMemo(() => groupFyi && (fyis.length > 0 || (tab === 'inbox' && s.morePages)) &&
+    <FyiSummary tab={tab} items={fyis} incomplete={s.morePages} open={openFyiList} split={progressPage && (s.personSeen ? 'viewable' : true)} />,
+    [groupFyi, fyis, tab, s.morePages, openFyiList, progressPage, s.personSeen]);
+  const progressSummary = useMemo(() => tab === 'inbox' && bars.length > 0 &&
+    <ProgressSummary viewable={s.personSeen} bars={bars} open={openProgressPage} />, [tab, bars, openProgressPage, s.personSeen]);
+  const fyiSummary = progressSummary ? <>{progressSummary}{fyiDigest}</> : fyiDigest;
   const setListOrder = useEvent((next: ListOrder) => setOrders((previous) => ({ ...previous, [tab]: next })));
   const toggleThread = useEvent((id: string) => {
     const next = new Set(expanded);
@@ -439,7 +513,17 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   });
   const selectTab = useEvent((t: Tab) => {
     if (t === tab) {
-      if (!phone && !showFyi) setSelected(null);
+      if (!phone && !showFyi && !showProgress) setSelected(null);
+      return;
+    }
+    // Progress belongs to Inbox: switching tabs leaves it.
+    if (showProgress) {
+      history.replaceState({ selected: null, tab: t }, '', location.pathname);
+      setShowProgress(false);
+      setSelected(null);
+      setChatWanted(false);
+      setViaReply(false);
+      setTab(t);
       return;
     }
     setTab(t);
@@ -448,7 +532,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       if (!phone) setSelected(null);
     } else switchPane(t);
   });
-  const openSettings = useEvent(() => go('settings', selected, false, viaReply, showFyi));
+  const openSettings = useEvent(() => go('settings', selected, false, viaReply, showFyi, undefined, showProgress));
 
   const onAnswer = (a: AnswerChoice) => {
     if (!message) return;
@@ -517,7 +601,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
         config={config}
         displayName={s.displayName}
         connection={s.connection}
-        onBack={() => showFyi ? history.back() : go('inbox', selected, false)}
+        onBack={() => showFyi || showProgress ? history.back() : go('inbox', selected, false)}
         onSignOut={() => session.stop()}
         onConnectAgent={openAgentSetup}
       />
@@ -544,6 +628,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       morePages={s.morePages}
       unread={unread}
       seen={seen}
+      split={split}
       needsAnswer={needsAnswer}
       submission={submission}
       loaded={s.loaded}
@@ -563,7 +648,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       message={message}
       position={index >= 0 ? { index: index + 1, total: rows.length } : null}
       local={s.answers.get(selected!)}
-      dismissControl={<DismissProgress message={message} enabled={s.progressDismissal} canWrite={canWrite} submission={s.dismissals.get(selected!)} session={session}
+      dismissControl={<DismissProgress clear={progressPage} message={message} enabled={s.progressDismissal} canWrite={canWrite} submission={s.dismissals.get(selected!)} session={session}
         onRemoved={() => document.querySelector<HTMLElement>('.detail .msg-title')?.focus()} />}
       unread={unread(selected!)}
       chatButton={!oneWay && (!panel || !chatVisible)}
@@ -579,12 +664,13 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       canAct={canWrite}
       onPrev={index > 0 ? () => open(rows[index - 1].key) : null}
       onNext={index >= 0 && index < rows.length - 1 ? () => open(rows[index + 1].key) : null}
-      backLabel={showFyi ? 'Back to FYIs' : undefined}
-      onBack={showFyi ? backToFyi : phone ? () => history.back() : null}
+      backLabel={showFyi ? 'Back to FYIs' : showProgress ? 'Back to Progress' : undefined}
+      onBack={showFyi ? backToFyi : showProgress ? backToProgress : phone ? () => history.back() : null}
+      progressSeen={progressPage}
       onChat={() => {
         setPanelClosed(false);
-        if (showFyi && panel) setChatWanted(true);
-        else go('inbox', selected, true, viaReply, showFyi);
+        if ((showFyi || showProgress) && panel) setChatWanted(true);
+        else go('inbox', selected, true, viaReply, showFyi, undefined, showProgress);
       }}
       onAnswer={onAnswer}
       onSeen={onSeen}
@@ -633,7 +719,12 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
 
   const fyiList = groupFyi && showFyi && (
     <FyiList dismissals={s.dismissals} progressDismissal={s.progressDismissal} tab={tab} items={fyis} incomplete={s.morePages} session={session} canWrite={canWrite}
-      memory={fyiMemory.current} active={!message} close={closeFyiList} openMessage={openFyiMessage} />
+      memory={fyiMemory.current} active={!message} close={closeFyiList} openMessage={openFyiMessage} split={progressPage} viewable={s.personSeen} />
+  );
+
+  const progressList = progressPage && showProgress && (
+    <ProgressPage viewable={s.personSeen} bars={bars} dismissals={s.dismissals} progressDismissal={s.progressDismissal} session={session} canWrite={canWrite}
+      active={!message} phone={phone} close={closeProgressPage} openBar={openBar} />
   );
 
   const modal = chatVisible && !panel && (
@@ -643,7 +734,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   );
 
   const firstAgentPrompt = firstAgentEligible && !firstAgentDismissed && s.connection === 'connected' &&
-    tab === 'inbox' && !message && !showFyi && <FirstAgentDialog href={config.componentsPath} onOpen={openAgentSetup}
+    tab === 'inbox' && !message && !showFyi && !showProgress && <FirstAgentDialog href={config.componentsPath} onOpen={openAgentSetup}
       onDismiss={() => recordFirstAgentAction('dismissed')} />;
 
   const downloadBytes = (id: string) => session.downloadBytes?.(id);
@@ -653,7 +744,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
         <div class="app app--phone">
           {banner}
           {fyiList}
-          {message ? detail : !fyiList && list}
+          {progressList}
+          {message ? detail : !fyiList && !progressList && list}
           {modal}
           {firstAgentPrompt}
         </div>
@@ -668,7 +760,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
         <div class="main-col">
           {banner}
           {fyiList}
-          {detail || (!fyiList && (
+          {progressList}
+          {detail || (!fyiList && !progressList && (
             <div class="nothing">
               <picture>
                 <source media="(prefers-color-scheme: light)" srcSet={heronNavy} />

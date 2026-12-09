@@ -17,6 +17,9 @@ export interface ClientSession {
   loadAllPages(): Promise<void>;
   markFyiSeen(m: HeldMessage): Promise<void>;
   dismissProgress(m: HeldMessage): Promise<void>;
+  /** Mark items Seen (viewed) for this person on every client. Agents are
+   * never told. Does nothing on a Server without it. */
+  markSeen?(ms: HeldMessage[]): Promise<void>;
   readConversation(m: HeldMessage): void;
   answer(m: HeldMessage, value: Json, label: string | null, opts?: { seen?: boolean; control: string; text?: string; note?: string; draft?: unknown }): Promise<void>;
   noComment(m: HeldMessage): Promise<void>;

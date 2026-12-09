@@ -159,6 +159,12 @@ export function isProgress(payload: JsonObject): boolean {
   return payload.message_type === 'fyi' && 'progress' in payload;
 }
 
+/** The person has viewed this item (Seen), as the Server syncs it across their clients.
+ * Distinct from Acknowledged, which is the checkmark action agents are told about. */
+export function personSeen(m: HeldMessage): boolean {
+  return m.v2?.viewed === true;
+}
+
 export function progressDismissed(m: HeldMessage | undefined): boolean {
   return !!m && isProgress(m.payload) && m.v2?.progressDismissed === true;
 }

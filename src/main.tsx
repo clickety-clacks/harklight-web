@@ -7,6 +7,7 @@ import { applyPreview, loadConfig } from './config';
 import { V2Session, type EventSourceLike } from './v2/session';
 import { Store } from './state/store';
 import { App, NotYet } from './ui/App';
+import { setProgressPage } from './state/inbox';
 
 async function main() {
   let config = await loadConfig();
@@ -25,6 +26,7 @@ async function main() {
     render(<NotYet config={config} />, document.getElementById('app')!);
     return;
   }
+  setProgressPage(!!config.flags.progressSeen);
   const store = new Store();
   // A Server page: without a sign-in the Server sends the browser to hosted
   // sign-in (A-3).

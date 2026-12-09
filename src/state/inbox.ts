@@ -11,6 +11,12 @@ import { keyOf } from './types';
 import { viewIndex, type FreeSection, type ListItem, type ServerView, type ViewEntry } from './view';
 
 export type Tab = 'inbox' | 'replied';
+
+/** With the Progress page on, Progress leaves the message and FYI lists for it. */
+let progressPage = false;
+export function setProgressPage(on: boolean) {
+  progressPage = on;
+}
 export type ListOrder = 'priority' | 'posted';
 
 export interface MessageRow {
@@ -71,6 +77,7 @@ function localAnswered(s: State, key: string): boolean {
 interface Placement {
   visible: boolean;
   fyi: boolean;
+  progress: boolean;
   /** Progress still under way: its FYI stays in Inbox. */
   progressOpen: boolean;
   fyiSeen: boolean;
@@ -85,6 +92,7 @@ function placement(m: HeldMessage): Placement {
     p = {
       visible: visible(m),
       fyi: isFyi(m.payload),
+      progress: isProgress(m.payload),
       progressOpen: !m.terminal && isProgress(m.payload) && !progressFinished(m.payload),
       fyiSeen: fyiSeen(m),
       replied: belongsToReplied(m, false),
@@ -109,7 +117,7 @@ export function fyiTab(s: State, key: string): Tab | null {
   const m = s.messages.get(key);
   if (!m) return null;
   const p = placement(m);
-  if (!p.visible || !p.fyi) return null;
+  if (!p.visible || !p.fyi || (progressPage && p.progress)) return null;
   if (p.progressOpen) return 'inbox';
   if (p.fyiSeen) return 'replied';
   return m.terminal || inReplied(s, key) ? null : 'inbox';
@@ -118,6 +126,9 @@ export function fyiTab(s: State, key: string): Tab | null {
 /** Whether a message is on a tab: in its list, its FYI list, or a chat reply row there.
  * `list` is that tab's entries when the caller already has them, in either order. */
 export function onTab(s: State, key: string, tab: Tab, groupFyi: boolean, list?: Entry[]): boolean {
+  const m = progressPage ? s.messages.get(key) : undefined;
+  // A bar is reached from the Progress page, whose entry is on Inbox.
+  if (m && placement(m).progress) return tab === 'inbox' && placement(m).visible && !m.terminal?.retracted;
   if (groupFyi && fyiTab(s, key) === tab) return true;
   return (list ?? entries(s, tab, groupFyi)).some((e) =>
     e.type === 'thread' || e.type === 'retracted'
@@ -270,7 +281,7 @@ function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean
   for (const it of items) {
     if (it.kind === 'message') {
       const m = s.messages.get(it.key);
-      if (!m || !placement(m).visible || (groupFyi && fyiTab(s, it.key) !== null)) continue;
+      if (!m || !placement(m).visible || (progressPage && placement(m).progress) || (groupFyi && fyiTab(s, it.key) !== null)) continue;
       // Shared settlements and FYIs answered some other way belong to Replied,
       // even when the Server's free-order Inbox includes resolved items.
       if (tab === 'inbox' && (m.v2?.shared || (groupFyi && placement(m).fyi)) && inReplied(s, it.key)) continue;
@@ -383,7 +394,7 @@ function fallback(s: State, tab: Tab, groupFyi: boolean): Entry[] {
   const out: MessageRow[] = [];
   for (const m of s.messages.values()) {
     const key = keyOf(m);
-    if (!placement(m).visible || (groupFyi && fyiTab(s, key) !== null)) continue;
+    if (!placement(m).visible || (progressPage && placement(m).progress) || (groupFyi && fyiTab(s, key) !== null)) continue;
     if ((tab === 'replied') !== inReplied(s, key)) continue;
     out.push(messageRow(s, key, m, sc, false));
   }

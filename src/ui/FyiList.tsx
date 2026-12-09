@@ -2,7 +2,7 @@ import { memo } from 'preact/compat';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ClientSession } from '../client';
 import { fyiTab, type ListOrder, type Tab } from '../state/inbox';
-import { body, fyiSeen, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
+import { body, fyiSeen, personSeen, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import type { Dismissal, State } from '../state/store';
 import { compareCodePoints } from '../v2/model';
 import { DigestMarkdown, withoutDigestLabel } from './DigestMarkdown';
@@ -27,6 +27,7 @@ export function fyiItems(state: State, tab: Tab) {
       key,
       message,
       seen: fyiSeen(message),
+      viewed: personSeen(message),
       sending: local?.state === 'sending',
       failed: !!(local?.seen && local.state === 'failed'),
     };
@@ -39,7 +40,10 @@ export function fyiItems(state: State, tab: Tab) {
 interface FyiItem {
   key: string;
   message: State['messages'] extends Map<string, infer M> ? M : never;
+  /** Acknowledged: the checkmark action agents are told about (today's Seen). */
   seen: boolean;
+  /** Seen: the person viewed it. */
+  viewed: boolean;
   sending: boolean;
   failed: boolean;
 }
@@ -69,8 +73,9 @@ const byPosted = (a: Item, b: Item) =>
 const priority = { now: 3, high: 2, normal: 1, low: 0 } as const;
 const level = (item: Item) => priority[item.message.v2?.level ?? 'normal'];
 
-export const FyiSummary = memo(function FyiSummary({ tab, items, incomplete, open }: { tab: Tab; items: Item[]; incomplete: boolean; open: () => void }) {
-  const unseen = items.filter((item) => !item.seen).length;
+export const FyiSummary = memo(function FyiSummary({ tab, items, incomplete, open, split }: { tab: Tab; items: Item[]; incomplete: boolean; open: () => void; split?: boolean | 'viewable' }) {
+  // With Seen kept apart from Acknowledged, the count is of FYIs not yet viewed.
+  const unseen = items.filter((item) => !(split === 'viewable' ? item.viewed : item.seen)).length;
   const latest = [...items].sort(byPosted)[0]?.message;
   const summary = latest ? body(latest).trim() : '';
   const hasBlocker = items.some(({ message }) => messageType(message.payload) === 'warn');
@@ -79,10 +84,10 @@ export const FyiSummary = memo(function FyiSummary({ tab, items, incomplete, ope
     : items.some((item) => level(item) === priority.high) ? 'High priority' : null;
   return (
     <button class="fyi-summary row" type="button"
-      aria-label={tab === 'replied' ? 'Open seen FYIs' : `Open FYIs, ${incomplete ? 'at least ' : ''}${unseen} unseen`}
+      aria-label={tab === 'replied' ? (split ? 'Open acknowledged FYIs' : 'Open seen FYIs') : `Open FYIs, ${incomplete ? 'at least ' : ''}${unseen} ${split && split !== 'viewable' ? 'to acknowledge' : 'unseen'}`}
       aria-describedby={latest ? 'fyi-digest-content' : undefined} onClick={open}>
       <span class="fyi-digest-text">
-        <span class="fyi-summary-title">{tab === 'replied' ? 'Seen FYIs' : <>FYI digest · <span class="fyi-count">{unseen}{incomplete ? '+' : ''} unseen</span></>}</span>
+        <span class="fyi-summary-title">{tab === 'replied' ? (split ? 'Acknowledged FYIs' : 'Seen FYIs') : <>FYI digest · <span class="fyi-count">{unseen}{incomplete ? '+' : ''} {split && split !== 'viewable' ? 'to acknowledge' : 'unseen'}</span></>}</span>
         {latest && <span id="fyi-digest-content">
           {(hasBlocker || importance) && <span class="fyi-importance">
             {hasBlocker && <span class="fyi-marker"><Icon name="warn" /><span aria-hidden="true">Blocker</span><span class="visually-hidden">Includes a blocker.</span></span>}
@@ -112,6 +117,10 @@ export const FyiList = memo(function FyiList(p: {
   memory: FyiListMemory;
   close: () => void;
   openMessage: (key: string) => void;
+  /** Seen (viewed, eye) kept apart from Acknowledged (checkmark). */
+  split?: boolean;
+  /** The Server keeps Seen: offer the eye and Mark all seen. */
+  viewable?: boolean;
 }) {
   const dateKey = useDateKey();
   const [order, setOrder] = useState(p.memory.order);
@@ -138,6 +147,7 @@ export const FyiList = memo(function FyiList(p: {
   const items = useMemo(() => [...p.items].sort(order === 'posted' ? byPosted :
     (a, b) => level(b) - level(a) || (b.message.v2?.score ?? 0) - (a.message.v2?.score ?? 0) || byPosted(a, b)), [p.items, order]);
   const unseen = useMemo(() => p.tab === 'inbox' ? items.filter((item) => !item.seen) : [], [items, p.tab]);
+  const unviewed = useMemo(() => items.filter((item) => !item.viewed), [items]);
   // When a Seen button disappears, move focus to the next Seen button or the heading.
   const focused = useRef<{ key: string; index: number; dismiss?: boolean } | null>(null);
   const open = useEvent((key: string) => {
@@ -161,7 +171,8 @@ export const FyiList = memo(function FyiList(p: {
   const markAll = async () => {
     setMarking(true);
     try {
-      for (const item of unseen) await p.session.markFyiSeen(item.message);
+      if (p.split) await p.session.markSeen?.(unviewed.map((item) => item.message));
+      else for (const item of unseen) await p.session.markFyiSeen(item.message);
     } finally {
       setMarking(false);
     }
@@ -180,25 +191,30 @@ export const FyiList = memo(function FyiList(p: {
         <button type="button" class="fyi-back" aria-label={`Back to ${p.tab === 'inbox' ? 'Inbox' : 'Replied'}`} onClick={p.close}>
           <Icon name="fyi-back" />
         </button>
-        <h1 id="fyi-title" tabIndex={-1} ref={heading}>{p.tab === 'inbox' ? 'FYIs' : 'Seen FYIs'}</h1>
+        <h1 id="fyi-title" tabIndex={-1} ref={heading}>{p.tab === 'inbox' ? 'FYIs' : p.split ? 'Acknowledged FYIs' : 'Seen FYIs'}</h1>
         <SortButton order={order} onOrder={(next) => {
           p.memory.order = next;
           setOrder(next);
         }} />
-        {p.tab === 'inbox' && (
+        {p.split ? p.viewable && (
+          <button type="button" disabled={!p.canWrite || marking || !unviewed.length || !p.session.markSeen} onClick={() => void markAll()}>
+            <Icon name="eye" />
+            Mark all seen
+          </button>
+        ) : p.tab === 'inbox' && (
           <button type="button" disabled={!p.canWrite || p.incomplete || marking || !unseen.length || unseen.some((item) => item.sending)} onClick={() => void markAll()}>
             Mark All Seen
           </button>
         )}
       </nav>
-      {p.tab === 'inbox' && <p class="fyi-unseen" aria-live="polite">{unseen.length}{p.incomplete ? '+' : ''} unseen</p>}
+      {((p.split && p.viewable) || (!p.split && p.tab === 'inbox')) && <p class="fyi-unseen" aria-live="polite">{(p.split ? unviewed : unseen).length}{p.incomplete ? '+' : ''} unseen</p>}
       {p.incomplete && <button type="button" class="btn" disabled={loading} onClick={() => void load()}>
         {loading ? 'Loading older FYIs…' : 'Load older FYIs'}
       </button>}
-      {!items.length && !p.incomplete && <p class="fyi-empty">{p.tab === 'inbox' ? 'All FYIs are seen' : 'No seen FYIs yet'}</p>}
+      {!items.length && !p.incomplete && <p class="fyi-empty">{p.tab === 'inbox' ? (p.split ? 'All FYIs are acknowledged' : 'All FYIs are seen') : p.split ? 'No acknowledged FYIs yet' : 'No seen FYIs yet'}</p>}
       <ul class="fyi-entries">
         {items.map(item => <FyiRow {...item} key={item.key} messageKey={item.key} dateKey={dateKey}
-          canWrite={p.canWrite} marking={marking} session={p.session}
+          canWrite={p.canWrite} marking={marking} session={p.session} split={!!p.split} viewable={!!p.viewable}
           progressDismissal={p.progressDismissal} dismissal={p.dismissals.get(item.key)}
           onOpen={open} onSeenFocus={onSeenFocus} onDismissFocus={onDismissFocus} />)}
       </ul>
@@ -207,14 +223,15 @@ export const FyiList = memo(function FyiList(p: {
 });
 
 const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
-  messageKey: string; dateKey: string; canWrite: boolean; marking: boolean; session: ClientSession;
+  messageKey: string; dateKey: string; canWrite: boolean; marking: boolean; session: ClientSession; split: boolean; viewable: boolean;
   progressDismissal: boolean; dismissal: Dismissal | undefined;
   onOpen: (key: string) => void; onSeenFocus: (key: string) => void; onDismissFocus: (key: string) => void;
 }) {
-  const { messageKey: key, message, seen, sending, failed } = p;
+  const { messageKey: key, message, seen, viewed, sending, failed } = p;
+  const ack = p.split ? 'Acknowledge' : 'Seen';
   return (
     <li>
-      <article class={`fyi-item type-${messageType(message.payload)}`}>
+      <article class={`fyi-item type-${messageType(message.payload)}${p.split && !viewed ? ' fyi-item--unseen' : ''}`}>
         <div class="fyi-item-heading">
           <button type="button" class="fyi-open" aria-label={title(message)} data-fyi-key={key}
             onClick={() => p.onOpen(key)}>
@@ -235,16 +252,23 @@ const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
           <div class="fyi-row-actions">
             <DismissProgress message={message} enabled={p.progressDismissal} canWrite={p.canWrite} submission={p.dismissal} session={p.session}
               onFocus={() => p.onDismissFocus(key)} />
-            {seen ? <span class="fyi-seen">Seen</span> : (
-              <button class="btn btn--bordered fyi-seen" type="button" aria-label={`Mark seen: ${title(message)}`} disabled={!p.canWrite || p.marking || sending}
+            {p.split && p.viewable && !viewed && (
+              <button class="btn btn--bordered fyi-seen fyi-view" type="button" aria-label={`Mark seen: ${title(message)}`} disabled={!p.canWrite || !p.session.markSeen}
+                onClick={() => void p.session.markSeen?.([message])}>
+                <Icon name="eye" />
+                Seen
+              </button>
+            )}
+            {seen ? <span class="fyi-seen">{p.split ? <><Icon name="row-check" />Acknowledged</> : 'Seen'}</span> : (
+              <button class="btn btn--bordered fyi-seen" type="button" aria-label={`${p.split ? 'Acknowledge' : 'Mark seen'}: ${title(message)}`} disabled={!p.canWrite || p.marking || sending}
                 onFocus={() => p.onSeenFocus(key)} onClick={() => void p.session.markFyiSeen(message)}>
                 <Icon name="row-check" />
-                {sending ? 'Marking…' : failed ? 'Retry Seen' : 'Seen'}
+                {sending ? (p.split ? 'Acknowledging…' : 'Marking…') : failed ? `Retry ${ack}` : ack}
               </button>
             )}
           </div>
         </div>
-        {failed && !seen && <p role="status">Could not mark this FYI seen.</p>}
+        {failed && !seen && <p role="status">{p.split ? 'Could not acknowledge this FYI.' : 'Could not mark this FYI seen.'}</p>}
       </article>
     </li>
   );

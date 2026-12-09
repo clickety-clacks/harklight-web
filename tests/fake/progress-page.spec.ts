@@ -1,0 +1,159 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// The Progress page and its main-list entry (feature flag progressSeen).
+
+const fake = (page: Page, what: string, data: unknown = {}) => page.request.post(`/__fake/${what}`, { data });
+
+const SEEN_ACTION = { schema: 'attention-client.actions/1', actions: [{ id: 'seen', label: 'Seen', kind: 'value', value: 'seen' }] };
+
+type Seg = [string, number];
+const progress = (percent: number, segments: Seg[], at: string, note?: string) => ({
+  percent,
+  stage: segments[segments.length - 1]?.[0] ?? 'Start',
+  ...(note ? { note } : {}),
+  updated_at: at,
+  segments: segments.map(([stage, width]) => ({ stage, width })),
+});
+
+const send = (page: Page, id: string, title: string, p: ReturnType<typeof progress>, extra: Record<string, unknown> = {}) =>
+  fake(page, 'send', { chat: true, message: { sender_id: 'agent:build', message_id: id, title, message_type: 'fyi', progress: p, answer_ui: SEEN_ACTION, ...extra } });
+
+async function setup(page: Page, width = 1400) {
+  await fake(page, 'reset');
+  await fake(page, 'progress-seen-flag', { on: true });
+  await fake(page, 'progress-dismissal', { on: true });
+  await send(page, 'p-build', 'Build release', progress(45, [['Fetch', 20], ['Compile', 25]], '2026-12-09T10:00:00Z', 'Compiling the server and the web client, then packaging both into the release archive for every supported platform and architecture we ship.'));
+  await send(page, 'p-tests', 'Run tests', progress(100, [['Unit', 60], ['E2E', 40]], '2026-12-09T09:00:00Z'));
+  await send(page, 'p-deploy', 'Deploy', progress(40, [['Stage', 30], ['Canary', 40]], '2026-12-09T11:00:00Z', 'Rolled back the canary'));
+  await fake(page, 'send', { chat: true, message: { sender_id: 'agent:news', message_id: 'fyi-1', title: 'Weekly note', message_type: 'fyi', body: 'Plain FYI', answer_ui: SEEN_ACTION } });
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('/inbox#preview');
+}
+
+const summary = (page: Page) => page.getByRole('button', { name: /^Open Progress/ });
+const card = (page: Page, title: string) => page.locator('.pbar-card').filter({ has: page.getByRole('button', { name: title, exact: true }) });
+
+test('Progress leaves the FYI digest for one main-list entry showing the latest bar', async ({ page }) => {
+  await setup(page);
+  await expect(summary(page)).toBeVisible();
+  // The most recently updated bar is drawn small in the entry.
+  await expect(summary(page).locator('.progress-summary-name')).toContainText('Deploy');
+  await expect(summary(page).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
+  await page.getByRole('button', { name: /^Open FYIs/ }).click();
+  await expect(page.getByRole('button', { name: 'Weekly note', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Build release', exact: true })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/screens/progress-main-list.png' });
+});
+
+test('the Progress page shows every bar side by side with its latest update', async ({ page }) => {
+  await setup(page);
+  await summary(page).click();
+  await expect(page.getByRole('heading', { name: 'Progress' })).toBeFocused();
+  await expect(page.locator('.pbar-card')).toHaveCount(3);
+  // n-up: on a wide window the first two bars share a row.
+  const boxes = await page.locator('.pbar-card').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+  expect(boxes[0]).toBe(boxes[1]);
+  // At most two lines of the latest update.
+  const update = card(page, 'Build release').locator('.pbar-update');
+  const lines = await update.evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)));
+  expect(lines).toBeLessThanOrEqual(2);
+  // One segment per update, each its own colour.
+  const segs = card(page, 'Build release').locator('.pbar-seg');
+  await expect(segs).toHaveCount(2);
+  const colours = await segs.evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor));
+  expect(new Set(colours).size).toBe(2);
+  // Progress offers no Seen or Acknowledge of its own.
+  await expect(page.getByRole('button', { name: /Seen:|Acknowledge/ })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/screens/progress-page-wide.png' });
+});
+
+test('an update that moved a bar backwards keeps every segment, compressed to the new value', async ({ page }) => {
+  await setup(page);
+  await summary(page).click();
+  // 30 + 40 = 70 drawn as 40: both updates stay, scaled by 40/70.
+  const segs = card(page, 'Deploy').locator('.pbar-seg');
+  const widths = await segs.evaluateAll((els) => els.map((e) => parseFloat((e as HTMLElement).style.width)));
+  expect(widths).toHaveLength(2);
+  expect(widths[0]).toBeCloseTo((30 * 40) / 70, 3);
+  expect(widths[1]).toBeCloseTo((40 * 40) / 70, 3);
+});
+
+test('a bar fades to grey over the last quarter before its next update is due', async ({ page }) => {
+  await fake(page, 'reset');
+  await fake(page, 'progress-seen-flag', { on: true });
+  const hour = 3_600_000;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const now = Date.now();
+  // With no due time given, the next update is due a day after the latest.
+  await send(page, 'p-fresh', 'Fresh', progress(20, [['A', 20]], iso(now - hour)));
+  await send(page, 'p-fading', 'Fading', progress(20, [['A', 20]], iso(now - 21 * hour)));
+  await send(page, 'p-stale', 'Stale', progress(20, [['A', 20]], iso(now - 30 * hour)));
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto('/inbox#preview');
+  await summary(page).click();
+  const sat = async (t: string) => Number(await card(page, t).getByRole('progressbar').getAttribute('data-saturation'));
+  expect(await sat('Fresh')).toBe(1);
+  expect(await sat('Fading')).toBeGreaterThan(0.4);
+  expect(await sat('Fading')).toBeLessThan(0.6);
+  expect(await sat('Stale')).toBe(0);
+  // The main-list entry's small bar fades too: Fresh is the latest there.
+  await expect(summary(page).getByRole('progressbar')).toHaveAttribute('data-saturation', '1.00');
+  await page.screenshot({ path: 'test-results/screens/progress-page-staleness.png' });
+  await fake(page, 'revise', { title: 'Stale', message: { progress: progress(30, [['A', 20], ['B', 10]], iso(Date.now())) } });
+  await expect.poll(() => sat('Stale')).toBe(1);
+});
+
+test('a bar opens its own page with its chat, and Back returns to Progress', async ({ page }) => {
+  await setup(page);
+  await summary(page).click();
+  await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await expect(page.locator('.detail .msg-title')).toHaveText('Deploy');
+  await expect(page.getByRole('textbox', { name: 'Write a message' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(Seen|Acknowledge)$/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to Progress' }).click();
+  await expect(page.locator('.pbar-card')).toHaveCount(3);
+});
+
+test('clearing a bar removes it until its next update; Clear completed clears 100% bars', async ({ page }) => {
+  await setup(page);
+  await summary(page).click();
+  await page.getByRole('button', { name: 'Clear: Build release' }).click();
+  await expect(card(page, 'Build release')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Clear completed' }).click();
+  await expect(card(page, 'Run tests')).toHaveCount(0);
+  await expect(page.locator('.pbar-card')).toHaveCount(1);
+  await fake(page, 'revise', { title: 'Build release', message: { progress: progress(60, [['Fetch', 20], ['Compile', 25], ['Package', 15]], '2026-12-09T12:00:00Z') } });
+  await expect(card(page, 'Build release')).toHaveCount(1);
+});
+
+test('with the flag off, Progress stays in the FYI lists as before', async ({ page }) => {
+  await setup(page);
+  await fake(page, 'progress-seen-flag', { on: false });
+  await page.goto('/inbox#preview');
+  await expect(summary(page)).toHaveCount(0);
+  await page.getByRole('button', { name: /^Open FYIs/ }).click();
+  await expect(page.getByRole('button', { name: 'Build release', exact: true })).toBeVisible();
+});
+
+test('on a phone the Progress page has its own Back', async ({ page }) => {
+  await setup(page, 390);
+  await summary(page).click();
+  await expect(page.locator('.pbar-card')).toHaveCount(3);
+  await page.screenshot({ path: 'test-results/screens/progress-page-phone.png', fullPage: true });
+  await page.getByRole('button', { name: 'Back to Inbox' }).click();
+  await expect(summary(page)).toBeVisible();
+});
+
+test('the checkmark reads Acknowledge in the FYI list, and acknowledging moves the FYI to Acknowledged', async ({ page }) => {
+  await setup(page);
+  await page.getByRole('button', { name: /^Open FYIs/ }).click();
+  await expect(page.getByRole('button', { name: /^Mark seen: / })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Acknowledge: Weekly note' }).click();
+  await expect(page.getByRole('button', { name: 'Weekly note', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to Inbox' }).click();
+  await page.getByRole('tab', { name: 'Replied' }).click();
+  await page.getByRole('button', { name: 'Open acknowledged FYIs' }).click();
+  await expect(page.getByRole('heading', { name: 'Acknowledged FYIs' })).toBeVisible();
+  await expect(page.locator('.fyi-item').filter({ hasText: 'Weekly note' })).toContainText('Acknowledged');
+  await page.screenshot({ path: 'test-results/screens/fyi-acknowledged.png' });
+});

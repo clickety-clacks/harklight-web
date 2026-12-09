@@ -1,0 +1,169 @@
+import { memo } from 'preact/compat';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { ClientSession } from '../client';
+import { friendlyTime, senderLabel, title, viaSuffix } from '../state/message';
+import { latestBar, pageOrder, saturation, type Bar } from '../state/progress';
+import type { State } from '../state/store';
+import { DismissProgress } from './DismissProgress';
+import { Icon } from './Icon';
+import { useDateKey } from './listHooks';
+
+/** Segment colours, one per update in turn: the design system's accent hues. */
+const SEGMENT_COLOURS = ['var(--teal)', 'var(--sky)', 'var(--violet)', 'var(--amber)', 'var(--coral)'];
+
+const percentText = (bar: Bar) => (bar.percent === null ? 'Progress unavailable' : `${Math.round(bar.percent)}%`);
+
+/** The time, moved on every minute, so a bar fades as its update comes due. */
+function useMinute(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+/** A bar drawn in segments, one per update, in complementary colours, fading to grey as its update comes due. */
+export function ProgressBar({ bar, small }: { bar: Bar; small?: boolean }) {
+  const colour = saturation(bar, useMinute());
+  return (
+    <span
+      class={small ? 'pbar pbar--small' : 'pbar'}
+      data-saturation={colour.toFixed(2)}
+      style={colour < 1 ? { filter: `saturate(${colour})` } : undefined}
+      role="progressbar"
+      aria-label={title(bar.message)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={bar.percent ?? undefined}
+      aria-valuetext={percentText(bar)}
+    >
+      {bar.segments.map((s, i) => (
+        <span key={i} class="pbar-seg" data-stage={s.stage} style={{ width: `${s.width}%`, background: SEGMENT_COLOURS[i % SEGMENT_COLOURS.length] }} />
+      ))}
+    </span>
+  );
+}
+
+/** The main list's Progress entry: the latest bar, small, and how many bars are unseen. */
+export const ProgressSummary = memo(function ProgressSummary({ bars, open, viewable }: { bars: Bar[]; open: () => void; viewable: boolean }) {
+  const latest = latestBar(bars);
+  const unseen = bars.filter((b) => !b.seen).length;
+  // Without Seen on the Server there is no unseen count to show.
+  const count = viewable ? `${unseen} unseen` : `${bars.length} ${bars.length === 1 ? 'bar' : 'bars'}`;
+  return (
+    <button class="progress-summary row" type="button" aria-label={`Open Progress, ${count}`} onClick={open}>
+      <span class="progress-summary-title">
+        Progress · <span class="fyi-count">{count}</span>
+      </span>
+      {latest && (
+        <span class="progress-summary-latest">
+          <span class="progress-summary-name">
+            <span class="t">{title(latest.message)}</span>
+            <span class="progress-percent">{percentText(latest)}</span>
+          </span>
+          <ProgressBar bar={latest} small />
+        </span>
+      )}
+    </button>
+  );
+});
+
+/** The Progress page, in the detail pane: every bar, side by side where there is room. */
+export const ProgressPage = memo(function ProgressPage(p: {
+  bars: Bar[];
+  /** The Server keeps Seen: bars show unseen, with Mark all seen. */
+  viewable: boolean;
+  dismissals: State['dismissals'];
+  progressDismissal: boolean;
+  session: ClientSession;
+  canWrite: boolean;
+  active: boolean;
+  phone: boolean;
+  close: () => void;
+  openBar: (key: string) => void;
+}) {
+  useDateKey();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [clearing, setClearing] = useState(false);
+  // The order is kept while the page is open, so Mark all seen does not
+  // move bars under the pointer; reopening the page sorts again.
+  const order = useRef<string[] | null>(null);
+  if (!p.active) order.current = null;
+  const bars = useMemo(() => {
+    const sorted = pageOrder(p.bars);
+    if (!order.current) {
+      order.current = sorted.map((b) => b.key);
+      return sorted;
+    }
+    const at = new Map(order.current.map((k, i) => [k, i]));
+    const kept = sorted.filter((b) => at.has(b.key)).sort((a, b) => at.get(a.key)! - at.get(b.key)!);
+    const added = sorted.filter((b) => !at.has(b.key));
+    order.current = [...added, ...kept].map((b) => b.key);
+    return [...added, ...kept];
+  }, [p.bars, p.active]);
+  useLayoutEffect(() => {
+    if (p.active) heading.current?.focus({ preventScroll: true });
+  }, [p.active]);
+  const unseen = bars.filter((b) => !b.seen);
+  const completed = bars.filter((b) => b.finished);
+  const clearCompleted = async () => {
+    setClearing(true);
+    try {
+      for (const b of completed) await p.session.dismissProgress(b.message);
+    } finally {
+      setClearing(false);
+    }
+  };
+  return (
+    <main class="fyi-list progress-page" aria-labelledby="progress-title" hidden={!p.active}>
+      <nav class="fyi-toolbar" aria-label="Progress controls">
+        {p.phone && (
+          <button type="button" class="fyi-back" aria-label="Back to Inbox" onClick={p.close}>
+            <Icon name="fyi-back" />
+          </button>
+        )}
+        <h1 id="progress-title" tabIndex={-1} ref={heading}>Progress</h1>
+        {p.viewable && (
+          <button type="button" disabled={!p.canWrite || !unseen.length || !p.session.markSeen}
+            onClick={() => void p.session.markSeen?.(unseen.map((b) => b.message))}>
+            <Icon name="eye" />
+            Mark all seen
+          </button>
+        )}
+        {p.progressDismissal && (
+          <button type="button" disabled={!p.canWrite || clearing || !completed.length} onClick={() => void clearCompleted()}>
+            Clear completed
+          </button>
+        )}
+      </nav>
+      {!bars.length && <p class="fyi-empty">No Progress</p>}
+      <ul class="pbar-grid">
+        {bars.map((bar) => (
+          <li key={bar.key}>
+            <article class={bar.seen || !p.viewable ? 'pbar-card' : 'pbar-card pbar-card--unseen'}>
+              <button type="button" class="pbar-open" aria-label={title(bar.message)} data-bar-key={bar.key} onClick={() => p.openBar(bar.key)}>
+                <span class="row-head">
+                  <span class="sender">{senderLabel(bar.message)}{viaSuffix(senderLabel(bar.message), bar.message.v2?.via)}</span>
+                  <time class="time">{friendlyTime(bar.updatedAt)}</time>
+                </span>
+                <span class="pbar-title">
+                  {p.viewable && !bar.seen && <span class="pbar-new" title="Unseen"><span class="visually-hidden">Unseen</span></span>}
+                  <span class="t">{title(bar.message)}</span>
+                  <span class="progress-percent">{percentText(bar)}</span>
+                </span>
+                <ProgressBar bar={bar} />
+                {bar.update && <span class="pbar-update">{bar.update}</span>}
+              </button>
+              <div class="pbar-actions">
+                <DismissProgress clear message={bar.message} enabled={p.progressDismissal} canWrite={p.canWrite}
+                  submission={p.dismissals.get(bar.key)} session={p.session}
+                  onRemoved={() => heading.current?.focus()} />
+              </div>
+            </article>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+});
