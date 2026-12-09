@@ -72,7 +72,7 @@ the control that leads there.
 | `accountInfoPath` | `/api/profile` |
 | `webSettingsPath` | `/account/web-settings.json`; `null`, empty or an empty `accountUrl` skips it (a self-hosted Server has no hosted account) |
 | `flags.webClient` | `false`: customers see a short "Web messaging is coming soon" note linking to `devicesPath`, and the page opens no connection |
-| `flags.answerForms` | `false`: custom answer forms (attention-client.ui/1) show the update placeholder and No comment |
+| `flags.answerForms` | `false`: custom answer forms (attention-client.ui/1) offer the plain Reply and No comment, and say the custom screen is not shown |
 | `flags.attachments` | `false`: no attach control; files show name and size only |
 | `flags.fyiInbox` | `true`: FYIs are grouped into an Inbox summary and a full list; `false` lists them as ordinary messages |
 

@@ -53,7 +53,7 @@ describe('answer form', () => {
   const plain = { kind: 'choices', notShown: true, choices: [{ id: 'reply', label: 'Reply', kind: 'text', suggested: false }] };
   it('shows the update placeholder for a message type or answer format it cannot draw', () => {
     const unknown = { kind: 'unknown' };
-    expect(answerForm({ answer_ui: { schema: 'attention-client.ui/1' } })).toEqual(unknown);
+    expect(answerForm({ answer_ui: { schema: 'attention-client.ui/1' } })).toEqual(plain);
     expect(answerForm({ answer_ui: { schema: 'attention-client.ui/9' } })).toEqual(unknown);
     expect(answerForm({ answer_ui: { schema: 'attention-client.actions/1', actions: [{ id: 'a' }] } })).toEqual(unknown);
     expect(answerForm({ message_type: 'poll' })).toEqual(unknown);

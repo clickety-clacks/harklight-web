@@ -125,6 +125,8 @@ function baseForm(payload: JsonObject, forms?: { enabled: boolean; fileNames: st
   }
   // Anything this build cannot draw is the placeholder; a screen the Server
   // itself dropped (answer_ui_unavailable) still gets the plain Reply.
+  // A custom form this build can draw but has switched off keeps the plain Reply.
+  if (isObject(ui) && ui.schema === UI1_SCHEMA && !forms?.enabled) return plainReply(true);
   const cannot = (): AnswerForm => (degraded ? plainReply(true) : UNKNOWN);
   if (!isObject(ui) || ui.schema !== ACTIONS_SCHEMA || !Array.isArray(ui.actions)) {
     return cannot();
