@@ -125,7 +125,7 @@ export const ProgressPage = memo(function ProgressPage(p: {
           </button>
         )}
       </nav>
-      {clearFailed && <p role="status" class="fyi-unseen">Could not clear every completed bar.</p>}
+      {clearFailed && completed.length > 0 && <p role="status" class="fyi-unseen">Could not clear every completed bar.</p>}
       {!bars.length && <p class="fyi-empty">No Progress</p>}
       <ul class="pbar-grid">
         {bars.map((bar) => (

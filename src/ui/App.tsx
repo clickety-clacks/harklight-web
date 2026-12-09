@@ -477,7 +477,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     onAcknowledge: acknowledgeKey,
     onMarkAllSeen: canWrite && unviewedRows.length && session.markSeen ? markAllRowsSeen : null,
     viewable: s.personSeen,
-  } : undefined, [progressPage, s.messages, s.answers, seen, canWrite, unviewedRows, session]);
+  } : undefined, [progressPage, s.personSeen, s.messages, s.answers, seen, canWrite, unviewedRows, session]);
   const replyText = useCallback((key: string, seq: number) => s.threads.get(key)?.turns.find(t => t.seq === seq)?.text ?? null, [s.threads]);
   const loadMore = useCallback(() => void session.loadMore(), [session]);
   const closeFyiList = useEvent(closeFyi);
