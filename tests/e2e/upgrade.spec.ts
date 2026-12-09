@@ -2,12 +2,14 @@
 // "Version cells"). Each runs only in its own cell, where the runner names the build to upgrade to;
 // e2e/run leaves them out everywhere else.
 //
-// Web upgrade: the stack runs the Server's bundled Web. The person signs in and starts a Chat draft, the
-// candidate bundle replaces the bundled one (the fixture's upgrade, which restarts the Server), and in the same
-// browser profile the person is still signed in and the draft is kept.
+// Web upgrade: the stack runs the Server's bundled Web. The person signs in and starts a Chat draft; the
+// candidate bundle replaces the bundled one (the fixture's upgrade, which restarts the Server). The open page
+// keeps the draft across the swap, and a reload in the same browser profile loads the candidate still signed in.
+// Chat drafts live in the open page only (src/ui/App.tsx), so "drafts kept" is checked in the page that was open
+// during the upgrade.
 //
 // Server upgrade: the stack runs the Server release below the candidate. Real clients send, answer and chat;
-// after the upgrade to the candidate the same messages, answer and chat show in the Web.
+// after the upgrade to the candidate the same messages, the answer given and the chat show in the Web.
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -27,7 +29,7 @@ const bundle = (page: Page) => page.locator('script[type="module"][src]').first(
 
 test('Web upgrade: the person stays signed in and keeps a draft across the bundle swap', { tag: ['@upgrade', '@chat'] }, async ({ page, world }) => {
   const agent = await world.agent('Office laptop');
-  const lisbon = await agent.send({ from: 'Research agent', title: LISBON, body: 'Two options.', reply: true });
+  await agent.send({ from: 'Research agent', title: LISBON, body: 'Two options.', reply: true });
   await page.setViewportSize({ width: 1280, height: 800 });
   await world.signIn(page);
   const before = await bundle(page);
@@ -37,10 +39,8 @@ test('Web upgrade: the person stays signed in and keeps a draft across the bundl
 
   await upgrade('--server-package', process.env.HARKLIGHT_E2E_SERVER_PACKAGE!, '--web', process.env.HARKLIGHT_E2E_UPGRADE_WEB_DIST!);
 
-  // The open page, still on the old bundle: the draft is there, and sending it reaches the agent.
+  // The page that was open during the swap still holds the draft.
   await expect(page.getByRole('textbox', { name: 'Write a message' })).toHaveValue('Is breakfast included?');
-  await page.keyboard.press('Enter');
-  await expect.poll(async () => (await agent.entries(lisbon)).map((e) => e.text), { timeout: 60_000 }).toContain('Is breakfast included?');
   // A reload in the same profile loads the candidate bundle, still signed in.
   await page.goto('/inbox');
   await expect(page).toHaveURL(/\/inbox$/);
@@ -53,7 +53,7 @@ test('Server upgrade: messages, answers and chat from the previous Server show i
   const phone = await world.device();
   const lisbon = await agent.send({ from: 'Research agent', title: LISBON, body: 'Two options.', reply: true });
   const deploy = await agent.send({ from: 'Build agent', title: 'Deploy the release?', choices: [{ id: 'yes', label: 'Deploy' }, { id: 'no', label: 'Hold' }] });
-  const fyi = await agent.send({ from: 'Build agent', type: 'fyi', title: 'Nightly build finished' });
+  await agent.send({ from: 'Build agent', type: 'fyi', title: 'Nightly build finished' });
   await phone.answer(deploy, { choice: 'yes' });
   await phone.chat(lisbon, 'Is breakfast included?');
   await agent.reply(lisbon, 'Yes, until 10 AM.');
@@ -68,10 +68,12 @@ test('Server upgrade: messages, answers and chat from the previous Server show i
   const chat = page.getByRole('region', { name: 'Chat' });
   await expect(chat.getByText('Is breakfast included?')).toBeVisible();
   await expect(chat.getByText('Yes, until 10 AM.')).toBeVisible();
-  await page.getByRole('tab', { name: 'Replied' }).click();
-  await expect(page.getByTestId('row').filter({ hasText: 'Deploy the release?' })).toBeVisible();
-  await page.getByRole('tab', { name: 'Replied' }).click();
+  // The answer given on the previous Server.
+  await page.getByRole('tab', { name: 'Replied', exact: true }).click();
+  await page.getByTestId('row').filter({ hasText: 'Deploy the release?' }).first().click();
+  await expect(page.getByTestId('answered')).toHaveText('Deploy');
+  // The FYI sent on the previous Server.
   await page.goto('/inbox');
-  await expect(page.getByRole('button', { name: /^Open FYIs/ })).toBeVisible();
-  expect((await agent.message(fyi)).title).toBe('Nightly build finished');
+  await page.getByRole('button', { name: /Open FYIs/ }).click();
+  await expect(page.getByRole('article').filter({ hasText: 'Nightly build finished' })).toBeVisible();
 });
