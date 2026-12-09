@@ -679,12 +679,14 @@ function ReplyCard(p: {
           value={p.text}
           disabled={p.disabled}
           ref={(el) => {
-            if (!el || document.activeElement === el || p.text) return;
-            if (!p.focusOnPick) el.focus();
-            else if (!focused.current) {
+            if (!el) return;
+            if (p.focusOnPick) {
+              // Once per pick: a field that already had text when picked
+              // never takes focus later, when it is cleared.
+              if (focused.current) return;
               focused.current = true;
-              el.focus();
-            }
+              if (!p.text && document.activeElement !== el) el.focus();
+            } else if (document.activeElement !== el && !p.text) el.focus();
           }}
           onInput={(e) => {
             if (p.frozen) p.onEdit();

@@ -152,3 +152,18 @@ test('a grouped request answered elsewhere with a written reply, or with no outc
   await control(page, 'answer-elsewhere', { title, text: null });
   await expect(page.getByTestId('answered')).toContainText('Answered');
 });
+
+test('an Other field picked with text, then cleared, does not take focus later', async ({ page }) => {
+  await grouped(page);
+  const dayOther = group(page, 'Which day?').getByRole('textbox', { name: 'Other' });
+  await group(page, 'Where?').getByRole('radio', { name: 'Park' }).click();
+  await group(page, 'Which day?').getByRole('radio', { name: 'Other' }).click();
+  await dayOther.fill('abc');
+  await group(page, 'Which day?').getByRole('radio', { name: 'Tuesday' }).click();
+  await group(page, 'Which day?').getByRole('radio', { name: 'Other' }).click();
+  await dayOther.fill('');
+  await group(page, 'Where?').getByRole('textbox', { name: 'Add a note' }).click();
+  await page.keyboard.type('near the pond');
+  await expect(group(page, 'Where?').getByRole('textbox', { name: 'Add a note' })).toHaveValue('near the pond');
+  await expect(dayOther).toHaveValue('');
+});
