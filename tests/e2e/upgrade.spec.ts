@@ -29,7 +29,7 @@ const bundle = (page: Page) => page.locator('script[type="module"][src]').first(
 
 test('Web upgrade: the person stays signed in and keeps a draft across the bundle swap', { tag: ['@upgrade', '@chat'] }, async ({ page, world }) => {
   const agent = await world.agent('Office laptop');
-  await agent.send({ from: 'Research agent', title: LISBON, body: 'Two options.', reply: true });
+  const lisbon = await agent.send({ from: 'Research agent', title: LISBON, body: 'Two options.', reply: true });
   await page.setViewportSize({ width: 1280, height: 800 });
   await world.signIn(page);
   const before = await bundle(page);
@@ -39,7 +39,10 @@ test('Web upgrade: the person stays signed in and keeps a draft across the bundl
 
   await upgrade('--server-package', process.env.HARKLIGHT_E2E_SERVER_PACKAGE!, '--web', process.env.HARKLIGHT_E2E_UPGRADE_WEB_DIST!);
 
-  // The page that was open during the swap still holds the draft.
+  // The page that was open during the swap reaches the restarted Server (the agent's reply arrives in it) and still
+  // holds the draft.
+  await agent.reply(lisbon, 'Yes, until 10 AM.');
+  await expect(page.getByRole('region', { name: 'Chat' }).getByText('Yes, until 10 AM.')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('textbox', { name: 'Write a message' })).toHaveValue('Is breakfast included?');
   // A reload in the same profile loads the candidate bundle, still signed in.
   await page.goto('/inbox');
