@@ -255,14 +255,9 @@ export class World {
    * Null when the Server issues none (no S1, or an older release); those Servers take the link.
    */
   async signInCode(): Promise<string | null> {
-    const dir = mkdtempSync(join(this.scratch, 'code-'));
-    const out = join(dir, 'code');
-    try {
-      await stack('owner', '--person', this.person, 'sign-in-code', '--output', out);
-    } catch {
-      return null;
-    }
-    return readFileSync(out, 'utf8').trim();
+    // Read from the Server's own output, which every fixture release passes through.
+    const printed = await stack('owner', '--person', this.person, 'sign-in-code').catch(() => '');
+    return /One-time code: (\S+)/.exec(printed)?.[1] ?? null;
   }
 
   /** Signs the browser in the way the Server offers: the one-time code with S1, else the one-use link. */
