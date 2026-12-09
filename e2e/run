@@ -47,6 +47,10 @@ mkdirSync(out, { recursive: true });
 const args = ['playwright', 'test', '--config', 'playwright.stack.config.ts', '--pass-with-no-tests',
   '--reporter', 'list,./tests/e2e/support/result-reporter.ts', '--output', join(resolve(out), 'evidence')];
 if (selected !== 'all') args.push('--grep', `@(${selected.join('|')})(?![a-z-])`);
+// The upgrade journeys run only in a release run's upgrade cells, where the runner names the build to upgrade to.
+const cells = [['Web upgrade:', 'HARKLIGHT_E2E_UPGRADE_WEB_DIST'], ['Server upgrade:', 'HARKLIGHT_E2E_UPGRADE_SERVER_PACKAGE']]
+  .filter(([, variable]) => !process.env[variable]).map(([title]) => title);
+if (cells.length) args.push('--grep-invert', `(${cells.join('|')})`);
 const status = run('npx', args, {
   HARKLIGHT_E2E_STACK: resolve(stack),
   HARKLIGHT_E2E_STACK_TOOL: resolve(tool),

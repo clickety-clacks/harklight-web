@@ -31,6 +31,13 @@ stack down --root R
 
 `e2e/run` installs Chromium and its system libraries, which needs root.
 
+`tests/e2e/upgrade.spec.ts` holds the upgrade journeys of a release run's
+version cells C (contract C2 in clickety-clacks/harklight-e2e). They run only
+when the runner names the build to upgrade to: `HARKLIGHT_E2E_UPGRADE_WEB_DIST`
+(the bundled Web replaced by the candidate in one browser profile) or
+`HARKLIGHT_E2E_UPGRADE_SERVER_PACKAGE` (the previous Server upgraded to the
+candidate). `e2e/run` leaves them out otherwise.
+
 Each test enrols its own person, so it starts with an empty inbox. Enrolling a
 person restarts the Server, so the suite runs one test at a time.
 
