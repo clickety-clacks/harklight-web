@@ -86,22 +86,8 @@ export const ProgressPage = memo(function ProgressPage(p: {
   useDateKey();
   const heading = useRef<HTMLHeadingElement>(null);
   const [clearing, setClearing] = useState(false);
-  // The order is kept while the page is open, so Mark all seen does not
-  // move bars under the pointer; reopening the page sorts again.
-  const order = useRef<string[] | null>(null);
-  if (!p.active) order.current = null;
-  const bars = useMemo(() => {
-    const sorted = pageOrder(p.bars);
-    if (!order.current) {
-      order.current = sorted.map((b) => b.key);
-      return sorted;
-    }
-    const at = new Map(order.current.map((k, i) => [k, i]));
-    const kept = sorted.filter((b) => at.has(b.key)).sort((a, b) => at.get(a.key)! - at.get(b.key)!);
-    const added = sorted.filter((b) => !at.has(b.key));
-    order.current = [...added, ...kept].map((b) => b.key);
-    return [...added, ...kept];
-  }, [p.bars, p.active]);
+  const [clearFailed, setClearFailed] = useState(false);
+  const bars = useMemo(() => pageOrder(p.bars), [p.bars]);
   useLayoutEffect(() => {
     if (p.active) heading.current?.focus({ preventScroll: true });
   }, [p.active]);
@@ -109,8 +95,10 @@ export const ProgressPage = memo(function ProgressPage(p: {
   const completed = bars.filter((b) => b.finished);
   const clearCompleted = async () => {
     setClearing(true);
+    setClearFailed(false);
     try {
-      for (const b of completed) await p.session.dismissProgress(b.message);
+      if (p.session.dismissProgressAll) setClearFailed(!(await p.session.dismissProgressAll(completed.map((b) => b.message))));
+      else for (const b of completed) await p.session.dismissProgress(b.message);
     } finally {
       setClearing(false);
     }
@@ -137,6 +125,7 @@ export const ProgressPage = memo(function ProgressPage(p: {
           </button>
         )}
       </nav>
+      {clearFailed && completed.length > 0 && <p role="status" class="fyi-unseen">Could not clear every completed bar.</p>}
       {!bars.length && <p class="fyi-empty">No Progress</p>}
       <ul class="pbar-grid">
         {bars.map((bar) => (

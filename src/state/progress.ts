@@ -50,12 +50,28 @@ export function drawnSegments(progress: Json | undefined): { percent: number | n
   const percent = Number.isFinite(raw) ? Math.min(100, Math.max(0, raw)) : null;
   let segments: Segment[] = [];
   let total = 0;
-  for (const s of Array.isArray(progress.segments) ? progress.segments : []) {
-    if (!isObject(s)) continue;
-    const width = num(s.width);
-    if (!(width >= 0)) continue;
-    segments.push({ stage: typeof s.stage === 'string' ? s.stage : '', width });
-    total += width;
+  const listed = (Array.isArray(progress.segments) ? progress.segments : []).filter(isObject);
+  const stageOf = (s: JsonObject) => (typeof s.stage === 'string' ? s.stage : '');
+  if (listed.length && listed.every((s) => num(s.reported_percent) >= 0)) {
+    // Each update's own percent: drawn from the sequence, never from the
+    // stored widths, which older agent CLIs trimmed on a backwards update.
+    for (const s of listed) {
+      const reported = Math.min(100, num(s.reported_percent));
+      if (reported >= total) segments.push({ stage: stageOf(s), width: reported - total });
+      else {
+        const scale = total > 0 ? reported / total : 0;
+        segments = segments.map((x) => ({ ...x, width: x.width * scale }));
+        segments.push({ stage: stageOf(s), width: 0 });
+      }
+      total = reported;
+    }
+  } else {
+    for (const s of listed) {
+      const width = num(s.width);
+      if (!(width >= 0)) continue;
+      segments.push({ stage: stageOf(s), width });
+      total += width;
+    }
   }
   const value = percent ?? 100;
   if (total - value > 0.000001) {
@@ -80,6 +96,7 @@ function updateText(progress: Json | undefined): string {
 }
 
 function updatedAt(m: HeldMessage): number | null {
+  if (m.v2?.progressUpdatedAt !== undefined) return m.v2.progressUpdatedAt;
   const p = m.payload.progress;
   if (isObject(p) && typeof p.updated_at === 'string') {
     const t = Date.parse(p.updated_at);
@@ -123,7 +140,8 @@ function barOf(key: string, m: HeldMessage): Bar {
     segments,
     update: updateText(m.payload.progress),
     finished: progressFinished(m.payload) || percent === 100,
-    seen: personSeen(m),
+    // Shared (group) items are outside Seen in this version.
+    seen: personSeen(m) || !!m.v2?.shared,
     updatedAt: updated,
     dueAt: dueAt(m, updated),
     level: LEVEL[m.v2?.level ?? 'normal'],

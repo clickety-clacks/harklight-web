@@ -27,7 +27,8 @@ export function fyiItems(state: State, tab: Tab) {
       key,
       message,
       seen: fyiSeen(message),
-      viewed: personSeen(message),
+      // Shared (group) items are outside Seen in this version: never shown unseen.
+      viewed: personSeen(message) || !!message.v2?.shared,
       sending: local?.state === 'sending',
       failed: !!(local?.seen && local.state === 'failed'),
     };
@@ -171,7 +172,7 @@ export const FyiList = memo(function FyiList(p: {
   const markAll = async () => {
     setMarking(true);
     try {
-      if (p.split) await p.session.markSeen?.(unviewed.map((item) => item.message));
+      if (p.split && p.viewable) await p.session.markSeen?.(unviewed.map((item) => item.message));
       else for (const item of unseen) await p.session.markFyiSeen(item.message);
     } finally {
       setMarking(false);
@@ -196,14 +197,15 @@ export const FyiList = memo(function FyiList(p: {
           p.memory.order = next;
           setOrder(next);
         }} />
-        {p.split ? p.viewable && (
+        {p.split && p.viewable ? (
           <button type="button" disabled={!p.canWrite || marking || !unviewed.length || !p.session.markSeen} onClick={() => void markAll()}>
             <Icon name="eye" />
             Mark all seen
           </button>
         ) : p.tab === 'inbox' && (
+          // Without Seen on the Server, today's bulk action stays: it acknowledges.
           <button type="button" disabled={!p.canWrite || p.incomplete || marking || !unseen.length || unseen.some((item) => item.sending)} onClick={() => void markAll()}>
-            Mark All Seen
+            {p.split ? <><Icon name="row-check" />Acknowledge all</> : 'Mark All Seen'}
           </button>
         )}
       </nav>

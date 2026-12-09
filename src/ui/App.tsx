@@ -7,7 +7,7 @@ import { accountAgentSetup, integratedAgentSetup, type Config } from '../config'
 import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession } from '../client';
 import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
-import { answerForm, canStartChatSend, chatClosesIn, isProgress, personSeen, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
+import { answerForm, canStartChatSend, chatClosesIn, personSeen, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
 import { chatOpen, hasUnread, type State, type Store } from '../state/store';
 import type { Json, WireFile } from '../state/types';
 import { imageUrlFor } from './images';
@@ -410,13 +410,12 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
 
   // Opening a message is viewing it: it is marked Seen on every client of
   // this person. Agents are never told; Acknowledge stays an explicit action.
-  // A Progress bar is marked seen only by the Progress page's Mark all seen.
+  // That includes a Progress bar's own page; opening the Progress page marks nothing.
   const viewed = !!message && personSeen(message);
-  const bar = !!message && isProgress(message.payload);
   useEffect(() => {
-    if (!progressPage || !s.personSeen || !message || bar || page !== 'inbox' || viewed) return;
+    if (!progressPage || !s.personSeen || !message || page !== 'inbox' || viewed) return;
     void session.markSeen?.([message]);
-  }, [progressPage, s.personSeen, bar, message?.sender_id, message?.message_id, message?.revision, page, viewed]);
+  }, [progressPage, s.personSeen, message?.sender_id, message?.message_id, message?.revision, page, viewed]);
 
   useLayoutEffect(() => {
     if (page === 'inbox' && (showFyi || showProgress) && message) document.querySelector<HTMLElement>('.detail .msg-title')?.focus();
@@ -465,10 +464,11 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     const m = s.messages.get(k);
     if (m) void session.markSeen?.([m]);
   });
-  const unviewedRows = useMemo(() => progressPage && s.personSeen ? rows.filter((r) => !personSeen(r.message)) : [], [progressPage, s.personSeen, rows]);
+  const unviewedRows = useMemo(() => progressPage && s.personSeen ? rows.filter((r) => !r.message.v2?.shared && !personSeen(r.message)) : [], [progressPage, s.personSeen, rows]);
   const markAllRowsSeen = useEvent(() => void session.markSeen?.(unviewedRows.map((r) => r.message)));
   const split = useMemo(() => progressPage ? {
-    viewed: (k: string) => { const m = s.messages.get(k); return !s.personSeen || (!!m && personSeen(m)); },
+    // Shared (group) items are outside Seen in this version: never shown unseen.
+    viewed: (k: string) => { const m = s.messages.get(k); return !s.personSeen || !m || !!m.v2?.shared || personSeen(m); },
     canAcknowledge: (k: string) => {
       const m = s.messages.get(k);
       return !!m && m.terminal === null && answerForm(m.payload).kind === 'seen' && !seen(k) && s.answers.get(k)?.state !== 'sending';
@@ -477,7 +477,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     onAcknowledge: acknowledgeKey,
     onMarkAllSeen: canWrite && unviewedRows.length && session.markSeen ? markAllRowsSeen : null,
     viewable: s.personSeen,
-  } : undefined, [progressPage, s.messages, s.answers, seen, canWrite, unviewedRows, session]);
+  } : undefined, [progressPage, s.personSeen, s.messages, s.answers, seen, canWrite, unviewedRows, session]);
   const replyText = useCallback((key: string, seq: number) => s.threads.get(key)?.turns.find(t => t.seq === seq)?.text ?? null, [s.threads]);
   const loadMore = useCallback(() => void session.loadMore(), [session]);
   const closeFyiList = useEvent(closeFyi);
