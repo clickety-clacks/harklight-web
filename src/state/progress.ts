@@ -1,0 +1,168 @@
+// The Progress page's bars: one per Progress message still on screen. A bar
+// is drawn in segments, one per update, as the Server lists them in
+// `progress.segments`. An update that moves a bar backwards compresses the
+// bar: every segment is kept and all are scaled together to fit the new
+// value, since those updates still happened and only the estimate changed.
+// As a bar nears its next-update due time it fades: over the last quarter of
+// the time between its latest update and that due time its colours lose
+// saturation, reaching grey at the due time and staying grey after it.
+
+import { RawNumber } from './json';
+import { isProgress, personSeen, postedAt, progressDismissed, progressFinished } from './message';
+import type { State } from './store';
+import type { HeldMessage, Json, JsonObject } from './types';
+
+export interface Segment {
+  stage: string;
+  /** Percentage points this update added, after truncation. */
+  width: number;
+}
+
+export interface Bar {
+  key: string;
+  message: HeldMessage;
+  /** 0–100, or null when the Progress cannot be read. */
+  percent: number | null;
+  segments: Segment[];
+  /** The latest update's words: its stage and note. */
+  update: string;
+  finished: boolean;
+  seen: boolean;
+  /** When the latest update was made, for "most recently updated". */
+  updatedAt: number | null;
+  /** When the next update is due: the Server's, else a day after the latest update. */
+  dueAt: number | null;
+  level: number;
+  score: number;
+}
+
+const LEVEL = { now: 3, high: 2, normal: 1, low: 0 } as const;
+
+const num = (v: Json | undefined): number =>
+  v instanceof RawNumber ? Number(v.text) : typeof v === 'number' ? v : NaN;
+const isObject = (v: Json | undefined): v is JsonObject =>
+  !!v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof RawNumber);
+
+/** Segments as drawn: one per update, all scaled together when the bar moved backwards. */
+export function drawnSegments(progress: Json | undefined): { percent: number | null; segments: Segment[] } {
+  if (!isObject(progress)) return { percent: null, segments: [] };
+  const raw = num(progress.percent);
+  const percent = Number.isFinite(raw) ? Math.min(100, Math.max(0, raw)) : null;
+  let segments: Segment[] = [];
+  let total = 0;
+  for (const s of Array.isArray(progress.segments) ? progress.segments : []) {
+    if (!isObject(s)) continue;
+    const width = num(s.width);
+    if (!(width >= 0)) continue;
+    segments.push({ stage: typeof s.stage === 'string' ? s.stage : '', width });
+    total += width;
+  }
+  const value = percent ?? 100;
+  if (total - value > 0.000001) {
+    // Backwards: keep every update, shrunk in proportion to fit the new value.
+    const scale = value / total;
+    segments = segments.map((s) => ({ ...s, width: s.width * scale }));
+    total = value;
+  }
+  // The Server's segments may not reach the current value (an older Server
+  // sends one segment): the rest is drawn as the latest update's.
+  if (percent !== null && percent - total > 0.000001) {
+    segments.push({ stage: typeof progress.stage === 'string' ? progress.stage : '', width: percent - total });
+  }
+  return { percent, segments };
+}
+
+function updateText(progress: Json | undefined): string {
+  if (!isObject(progress)) return '';
+  const stage = typeof progress.stage === 'string' ? progress.stage.trim() : '';
+  const note = typeof progress.note === 'string' ? progress.note.trim() : '';
+  return stage && note ? `${stage} — ${note}` : stage || note;
+}
+
+function updatedAt(m: HeldMessage): number | null {
+  const p = m.payload.progress;
+  if (isObject(p) && typeof p.updated_at === 'string') {
+    const t = Date.parse(p.updated_at);
+    if (!Number.isNaN(t)) return t;
+  }
+  return postedAt(m);
+}
+
+const DAY = 86_400_000;
+
+function dueAt(m: HeldMessage, updated: number | null): number | null {
+  return m.v2?.progressDueAt ?? (updated === null ? null : updated + DAY);
+}
+
+/**
+ * How much colour a bar keeps at `now`: 1 until the last quarter of the time
+ * from its latest update to its due time, then down to 0 (grey) at the due
+ * time, and 0 after it.
+ */
+export function saturation(bar: Pick<Bar, 'updatedAt' | 'dueAt'>, now: number): number {
+  if (bar.updatedAt === null || bar.dueAt === null) return 1;
+  const span = bar.dueAt - bar.updatedAt;
+  if (span <= 0) return now >= bar.dueAt ? 0 : 1;
+  const fadeFrom = bar.dueAt - span / 4;
+  if (now <= fadeFrom) return 1;
+  if (now >= bar.dueAt) return 0;
+  return (bar.dueAt - now) / (bar.dueAt - fadeFrom);
+}
+
+const barsOf = new WeakMap<HeldMessage, Bar>();
+
+function barOf(key: string, m: HeldMessage): Bar {
+  const held = barsOf.get(m);
+  if (held && held.key === key) return held;
+  const { percent, segments } = drawnSegments(m.payload.progress);
+  const updated = updatedAt(m);
+  const bar: Bar = {
+    key,
+    message: m,
+    percent,
+    segments,
+    update: updateText(m.payload.progress),
+    finished: progressFinished(m.payload) || percent === 100,
+    seen: personSeen(m),
+    updatedAt: updated,
+    dueAt: dueAt(m, updated),
+    level: LEVEL[m.v2?.level ?? 'normal'],
+    score: m.v2?.score ?? 0,
+  };
+  barsOf.set(m, bar);
+  return bar;
+}
+
+/** Bars still on the Progress page: Progress not cleared, not retracted and not replaced. */
+export function progressBars(s: State): Bar[] {
+  const out: Bar[] = [];
+  for (const [key, m] of s.messages) {
+    if (!isProgress(m.payload) || progressDismissed(m)) continue;
+    if (m.terminal?.retracted || m.terminal?.state === 'superseded') continue;
+    out.push(barOf(key, m));
+  }
+  return out;
+}
+
+const byUpdate = (a: Bar, b: Bar) => (b.updatedAt ?? -Infinity) - (a.updatedAt ?? -Infinity) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
+/** The page's order: unseen first, then by priority, newest update first within that. */
+export function pageOrder(bars: Bar[]): Bar[] {
+  return [...bars].sort((a, b) => Number(a.seen) - Number(b.seen) || b.level - a.level || b.score - a.score || byUpdate(a, b));
+}
+
+/** The bar updated most recently, which the main list's Progress entry shows. */
+export function latestBar(bars: Bar[]): Bar | undefined {
+  return [...bars].sort(byUpdate)[0];
+}
+
+/** Keeps the bar list's identity while no bar changed, so memoised views skip work. */
+export function createBarSelector() {
+  let previous: Bar[] = [];
+  return (s: State) => {
+    const next = progressBars(s);
+    if (next.length === previous.length && next.every((b, i) => b === previous[i])) return previous;
+    previous = next;
+    return next;
+  };
+}

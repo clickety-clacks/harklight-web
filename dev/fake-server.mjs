@@ -253,6 +253,7 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
   const v2Timer = setInterval(() => v2Tick(world), 50);
   let webClient = !flags.includes('customer-off');
   let attachments = flags.includes('attachments');
+  let progressSeen = flags.includes('progress-seen');
   let viteServer = null;
   if (vite) {
     const { createServer: createVite } = await import('vite');
@@ -268,7 +269,7 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
       if (p === '/app/config.json')
         return json(res, 200, {
           accountInfoPath: '/__fake/me',
-          flags: { webClient, attachments, answerForms: flags.includes('answer-forms'), fyiInbox: flags.includes('fyi-inbox') },
+          flags: { webClient, attachments, answerForms: flags.includes('answer-forms'), fyiInbox: flags.includes('fyi-inbox'), progressSeen },
         });
       if (p === '/sign-out' && req.method === 'POST') {
         const body = (await readBody(req)).toString();
@@ -312,9 +313,13 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
       case 'attachments':
         attachments = body.on !== false;
         return json(res, 200, { ok: true });
+      case 'progress-seen-flag':
+        progressSeen = body.on !== false;
+        return json(res, 200, { ok: true });
       case 'reset':
         webClient = !flags.includes('customer-off');
         attachments = flags.includes('attachments');
+        progressSeen = flags.includes('progress-seen');
         v2DropAll(world);
         world = createWorld(body.now ?? Date.now(), forms);
         world.uploadCap = UPLOAD_CAP;

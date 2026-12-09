@@ -54,6 +54,8 @@ export interface State {
   answers: Map<string, LocalAnswer>;
   chatSends: ChatSend[];
   progressDismissal: boolean;
+  /** The Server keeps Seen (viewed) per item, apart from Acknowledged. */
+  personSeen: boolean;
   dismissals: Map<string, Dismissal>;
   /** True while older inbox pages remain on the Server. */
   morePages: boolean;
@@ -78,6 +80,7 @@ export function initialState(): State {
     answers: new Map(),
     chatSends: [],
     progressDismissal: false,
+    personSeen: false,
     dismissals: new Map(),
     morePages: false,
     loaded: false,

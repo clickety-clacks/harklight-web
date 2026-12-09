@@ -92,6 +92,10 @@ export interface V2Item {
   createdAt?: number;
   score: number | null;
   seen: boolean;
+  /** The person viewed this item (Seen); absent from a Server without it. */
+  viewed?: boolean;
+  /** When the Progress's next update is due (ms); absent from a Server without due times. */
+  progressDueAt?: number;
   progressDismissed?: boolean;
   /** When Chat closes, and whether the Server or a refused send says it has. */
   chatClosesAt?: number;

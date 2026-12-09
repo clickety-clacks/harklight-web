@@ -1578,3 +1578,177 @@ span.fyi-seen {
 .progress-dismiss button { min-height: 44px; }
 .row-with-actions > .progress-dismiss { padding: 0 var(--row-inset) 12px; }
 .fyi-row-actions { display: flex; flex-direction: column; align-items: end; gap: 8px; max-width: 42%; }
+
+/* ---------- Progress ---------- */
+
+.row.progress-summary {
+  gap: 8px;
+  width: calc(100% - 20px);
+  margin: 6px 10px 10px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: var(--radius-card);
+  color: var(--digest-ink);
+  background: var(--digest-fill);
+}
+.row.progress-summary:hover {
+  background: color-mix(in srgb, var(--digest-fill) 92%, var(--digest-ink));
+}
+.progress-summary-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 12px/1.4 var(--sans);
+}
+.progress-summary-latest {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.progress-summary-name {
+  display: flex;
+  gap: 8px;
+  font: 400 14px/1.4 var(--sans);
+  color: var(--digest-preview);
+}
+.progress-summary-name .t,
+.pbar-title .t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.progress-percent {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.pbar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 var(--line-width) var(--line);
+}
+.pbar--small { height: 6px; }
+.pbar-seg { flex: none; height: 100%; }
+.pbar-seg + .pbar-seg { box-shadow: inset 1px 0 0 var(--panel); }
+
+.pbar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 8px 16px 24px;
+  list-style: none;
+}
+.pbar-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--raised);
+}
+.pbar-card--unseen { border-color: color-mix(in srgb, var(--sky) 55%, var(--line)); }
+.pbar-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 8px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.pbar-open:hover { background: var(--field); border-radius: var(--radius-card) var(--radius-card) 0 0; }
+.pbar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--type-row-title-weight) 16px/1.3 var(--sans);
+}
+.pbar-new {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sky);
+}
+.pbar-update {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  max-height: 2.9em;
+  color: var(--muted);
+  font: 400 14px/1.45 var(--sans);
+}
+.pbar-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 14px 10px;
+}
+.pbar-actions:empty { display: none; }
+.pbar-actions .progress-dismiss button { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+
+/* ---------- Seen (eye) and Acknowledged (checkmark) ---------- */
+
+.unseen-dot {
+  flex: none;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sky);
+}
+.row-with-actions--split { position: relative; }
+.row-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: none;
+  gap: 4px;
+  padding: 2px;
+  border-radius: var(--radius-small);
+  background: var(--panel);
+  box-shadow: 0 0 0 var(--line-width) var(--line);
+}
+.row-with-actions--split:hover .row-actions,
+.row-with-actions--split:focus-within .row-actions { display: inline-flex; }
+@media (hover: none) {
+  .row-with-actions--split .row-actions { display: inline-flex; }
+}
+.row-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: var(--field);
+  color: var(--fg);
+  cursor: pointer;
+}
+.row-action:hover { background: var(--line); }
+.row-action:disabled { color: var(--muted); cursor: default; }
+.row-action .icon { width: 16px; height: 16px; }
+.fyi-item--unseen .fyi-open .row-title::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--sky);
+}
+span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }

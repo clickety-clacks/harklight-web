@@ -18,6 +18,9 @@ export interface Flags {
   /** Group FYI messages in their dedicated Inbox list. On by default; a
    * deployment can turn it off in its config.json. */
   fyiInbox?: boolean;
+  /** The Progress page and its main-list entry, and Seen (viewed) kept apart
+   * from Acknowledged. Off keeps Progress in the FYI lists and today's Seen. */
+  progressSeen?: boolean;
 }
 
 export interface Config {
@@ -64,7 +67,7 @@ export const DEFAULT_CONFIG: Config = {
   devicesPath: '/connections',
   accountInfoPath: '/api/profile',
   webSettingsPath: '/account/web-settings.json',
-  flags: { webClient: false, attachments: false, answerForms: false, fyiInbox: true },
+  flags: { webClient: false, attachments: false, answerForms: false, fyiInbox: true, progressSeen: false },
 };
 
 export function mergeConfig(base: Config, override: unknown): Config {

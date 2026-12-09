@@ -32,6 +32,16 @@ export const InboxList = memo(function InboxList(props: {
   morePages: boolean;
   unread: (key: string) => boolean;
   seen: (key: string) => boolean;
+  /** Seen kept apart from Acknowledged: rows show unseen and offer both as row actions. */
+  split?: {
+    viewed: (key: string) => boolean;
+    canAcknowledge: (key: string) => boolean;
+    onView: (key: string) => void;
+    onAcknowledge: (key: string) => void;
+    onMarkAllSeen: (() => void) | null;
+    /** The Server keeps Seen; without it rows show no eye. */
+    viewable: boolean;
+  };
   needsAnswer: (key: string) => boolean;
   /** A message's submission in flight or failed, shown on its row. */
   submission: (key: string) => 'sending' | 'failed' | null;
@@ -110,7 +120,10 @@ export const InboxList = memo(function InboxList(props: {
   // so a live change re-renders only the rows it touched, not the whole list.
   // Only this render's rows are kept, so rows that left hold no detached DOM.
   const drawn = useRef<{ shared: unknown[]; rows: Map<object, Drawn> }>({ shared: [], rows: new Map() });
-  const shared = [dateKey, props.tab, props.progressDismissal, props.canWrite, props.session, openMessage, openReply, onDismissFocus];
+  const split = props.split;
+  const view = useCallback((key: string) => actions.current.split?.onView(key), []);
+  const acknowledge = useCallback((key: string) => actions.current.split?.onAcknowledge(key), []);
+  const shared = [dateKey, props.tab, props.progressDismissal, props.canWrite, props.session, openMessage, openReply, onDismissFocus, !!split];
   const sameShared = shared.every((d, i) => d === drawn.current.shared[i]);
   const previous = sameShared ? drawn.current.rows : new Map<object, Drawn>();
   const now = new Map<object, Drawn>();
@@ -122,9 +135,11 @@ export const InboxList = memo(function InboxList(props: {
     const needsAnswer = props.needsAnswer(r.key);
     const submission = props.submission(r.key);
     const dismissal = isProgress(r.message.payload) ? props.dismissals.get(r.key) : undefined;
+    const viewed = split ? split.viewed(r.key) : true;
+    const canAck = split ? split.canAcknowledge(r.key) : false;
     const held = previous.get(r);
     if (held && held.selected === selected && held.unread === unread && held.seen === seen && held.needsAnswer === needsAnswer &&
-      held.submission === submission && held.dismissal === dismissal) {
+      held.submission === submission && held.dismissal === dismissal && held.viewed === viewed && held.canAck === canAck) {
       now.set(r, held);
       return held.node;
     }
@@ -133,9 +148,10 @@ export const InboxList = memo(function InboxList(props: {
         key={r.key} row={r} dateKey={dateKey} selected={selected} unread={unread} seen={seen} needsAnswer={needsAnswer}
         tab={props.tab} submission={submission} onOpen={openMessage} dismissal={dismissal}
         progressDismissal={props.progressDismissal} canWrite={props.canWrite} session={props.session} onDismissFocus={onDismissFocus}
+        split={split ? { viewed, canAck, onView: view, onAcknowledge: acknowledge } : undefined}
       />
     );
-    now.set(r, { selected, unread, seen, needsAnswer, submission, dismissal, node });
+    now.set(r, { selected, unread, seen, needsAnswer, submission, dismissal, viewed, canAck, node });
     return node;
   };
   const replyRow = (e: ReplyRow) => {
@@ -185,6 +201,12 @@ export const InboxList = memo(function InboxList(props: {
           <img class="brand" src={harklightMist} width="126" height="30" alt="Harklight" />
         </picture>
         <div class="side-actions">
+          {split && split.viewable && (
+            <button type="button" class="icon-btn" aria-label="Mark all seen" title="Mark all seen"
+              disabled={!split.onMarkAllSeen} onClick={() => split.onMarkAllSeen?.()}>
+              <Icon name="eye" />
+            </button>
+          )}
           <SortButton order={props.order} onOrder={props.onOrder} />
           <button type="button" class="icon-btn" aria-label="Settings" onClick={props.onSettings}>
             <Icon name="gear" />
@@ -298,6 +320,8 @@ interface Drawn {
   needsAnswer?: boolean;
   submission?: 'sending' | 'failed' | null;
   dismissal?: Dismissal;
+  viewed?: boolean;
+  canAck?: boolean;
   quote?: string | null;
 }
 
@@ -314,15 +338,33 @@ function RowWithActions(props: {
   row: Row; dateKey: string; selected: boolean; unread: boolean; seen: boolean; needsAnswer: boolean; tab: Tab;
   submission: 'sending' | 'failed' | null; onOpen: (key: string) => void; dismissal: Dismissal | undefined;
   progressDismissal: boolean; canWrite: boolean; session: ClientSession; onDismissFocus: (button: HTMLButtonElement) => void;
+  split?: { viewed: boolean; canAck: boolean; onView: (key: string) => void; onAcknowledge: (key: string) => void };
 }) {
   const r = props.row;
+  const split = props.split;
   return (
-    <div class="row-with-actions" data-row-key={`m:${r.key}`}>
+    <div class={split ? 'row-with-actions row-with-actions--split' : 'row-with-actions'} data-row-key={`m:${r.key}`}>
       <MessageRow
         dateKey={props.dateKey} message={r.message} messageKey={r.key} priority={r.priority} history={r.history}
         selected={props.selected} unread={props.unread} seen={props.seen} needsAnswer={props.needsAnswer}
-        tab={props.tab} submission={props.submission} onOpen={props.onOpen}
+        tab={props.tab} submission={props.submission} onOpen={props.onOpen} unseen={!!split && !split.viewed} ack={!!split}
       />
+      {split && (!split.viewed || split.canAck) && (
+        <span class="row-actions">
+          {!split.viewed && (
+            <button type="button" class="row-action" aria-label={`Mark seen: ${title(r.message)}`} title="Mark seen"
+              disabled={!props.canWrite} onClick={() => split.onView(r.key)}>
+              <Icon name="eye" />
+            </button>
+          )}
+          {split.canAck && (
+            <button type="button" class="row-action" aria-label={`Acknowledge: ${title(r.message)}`} title="Acknowledge"
+              disabled={!props.canWrite} onClick={() => split.onAcknowledge(r.key)}>
+              <Icon name="check" />
+            </button>
+          )}
+        </span>
+      )}
       {isProgress(r.message.payload) && <DismissProgress message={r.message} enabled={props.progressDismissal} canWrite={props.canWrite} submission={props.dismissal} session={props.session} onFocus={props.onDismissFocus} />}
     </div>
   );
@@ -360,6 +402,10 @@ const MessageRow = memo(function MessageRow(props: {
   tab: Tab;
   submission: 'sending' | 'failed' | null;
   onOpen: (key: string) => void;
+  /** Not yet viewed (Seen kept apart from Acknowledged). */
+  unseen?: boolean;
+  /** The checkmark reads Acknowledged. */
+  ack?: boolean;
 }) {
   const m = props.message;
   const type = messageType(m.payload);
@@ -373,6 +419,7 @@ const MessageRow = memo(function MessageRow(props: {
   else if (props.priority === 'high') cls.push('row--high');
   if (props.selected) cls.push('row--selected');
   if (props.history) cls.push('row--history');
+  if (props.unseen) cls.push('row--unseen');
   const meta: string[] = [];
   if (props.priority === 'alarm') meta.push('Alarm');
   else if (props.priority === 'urgent') meta.push('Urgent');
@@ -400,6 +447,7 @@ const MessageRow = memo(function MessageRow(props: {
         <span class={tile ? `row-symbol row-tile row-tile--${tile}` : 'row-symbol'}>
           <Icon name={rowIcon} />
         </span>
+        {props.unseen && <span class="unseen-dot" aria-hidden="true" />}
         <span class="t">{title(m)}</span>
         {props.unread && <Icon name="chat" class="chat-unread" />}
         {props.seen && <Icon name="check" class="seen" />}
@@ -410,7 +458,8 @@ const MessageRow = memo(function MessageRow(props: {
           </span>
         )}
         {props.unread && <span class="visually-hidden">Unread chat reply</span>}
-        {props.seen && <span class="visually-hidden">Seen</span>}
+        {props.seen && <span class="visually-hidden">{props.ack ? 'Acknowledged' : 'Seen'}</span>}
+        {props.unseen && <span class="visually-hidden">Unseen</span>}
       </span>
       {meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span>}
       {body(m) && <span class="row-body">{body(m)}</span>}

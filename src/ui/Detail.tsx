@@ -6,6 +6,7 @@ import {
   answerForm,
   answeredText,
   createdAt,
+  isProgress,
   messageType,
   title,
   type Choice,
@@ -53,6 +54,9 @@ export interface DetailProps {
   onChat: () => void;
   onAnswer: (a: AnswerChoice) => void;
   onSeen: (value: Json) => void;
+  /** The Progress page is on: today's Seen action reads Acknowledge, and
+   * Progress offers neither Seen nor Acknowledge (it is cleared instead). */
+  progressSeen?: boolean;
   /** Send the failed submission again, unchanged. */
   onRetry: () => void;
   /** Turn a failed written answer back into a draft; the next send is new. */
@@ -157,6 +161,8 @@ export function Detail(p: DetailProps) {
     }
   };
 
+  // With the Progress page, Progress is cleared rather than acknowledged.
+  const noAck = !!p.progressSeen && isProgress(m.payload);
   const isSeenForm = form.kind === 'seen';
   const writing = pickedChoice?.kind === 'text';
 
@@ -228,8 +234,9 @@ export function Detail(p: DetailProps) {
               {barSpins ? <span class="spinner" aria-hidden="true" /> : <Icon name="check" />}
             </button>
           )}
-          {open && isSeenForm && (
+          {open && isSeenForm && !noAck && (
             <SeenButton
+              ack={p.progressSeen}
               status={statusOf('seen')}
               bar
               disabled={!canAnswer && !failed}
@@ -279,10 +286,10 @@ export function Detail(p: DetailProps) {
               text={terminal.answer?.label ?? terminal.answer?.text ?? (terminal.answer?.kind === 'no_comment' ? 'No comment' : 'Answered')}
             />
           ))}
-          {seenDone && (
+          {seenDone && !noAck && (
             <span class="tool tool--seen seen-under seen-done" data-testid="seen-done">
               <Icon name="check" />
-              Seen
+              {p.progressSeen ? 'Acknowledged' : 'Seen'}
             </span>
           )}
 
@@ -292,8 +299,9 @@ export function Detail(p: DetailProps) {
             </p>
           )}
 
-          {open && isSeenForm && (
+          {open && isSeenForm && !noAck && (
             <SeenButton
+              ack={p.progressSeen}
               status={statusOf('seen')}
               disabled={!canAnswer && !failed}
               onSeen={() => form.kind === 'seen' && p.onSeen(form.value)}
@@ -574,12 +582,13 @@ function ReplyCard(p: {
 
 /** Seen, in the bar and under the text: it spins while sending and comes back
  * as Retry Seen if the send fails. */
-function SeenButton(p: { status: Status; bar?: boolean; disabled: boolean; onSeen: () => void; onRetry: () => void }) {
+function SeenButton(p: { status: Status; bar?: boolean; ack?: boolean; disabled: boolean; onSeen: () => void; onRetry: () => void }) {
+  const label = p.ack ? 'Acknowledge' : 'Seen';
   if (p.status === 'failed') {
     return (
       <button type="button" class={p.bar ? 'tool tool--retry' : 'tool tool--retry seen-under'} onClick={p.onRetry}>
         <FailMark />
-        Retry Seen
+        Retry {label}
       </button>
     );
   }
@@ -592,8 +601,8 @@ function SeenButton(p: { status: Status; bar?: boolean; disabled: boolean; onSee
       disabled={p.disabled || busy}
       onClick={p.onSeen}
     >
-      {busy ? <span class="spinner" aria-hidden="true" /> : <Icon name={p.bar ? 'check' : 'eye'} />}
-      Seen
+      {busy ? <span class="spinner" aria-hidden="true" /> : <Icon name={p.bar || p.ack ? 'check' : 'eye'} />}
+      {label}
     </button>
   );
 }
