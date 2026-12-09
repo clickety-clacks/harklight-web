@@ -250,8 +250,31 @@ export class World {
     return readFileSync(out, 'utf8').trim();
   }
 
+  /**
+   * A one-time sign-in code, as the owner issues it on a Server with durable sign-in (S1).
+   * Null when the Server issues none (no S1, or an older release); those Servers take the link.
+   */
+  async signInCode(): Promise<string | null> {
+    const dir = mkdtempSync(join(this.scratch, 'code-'));
+    const out = join(dir, 'code');
+    try {
+      await stack('owner', '--person', this.person, 'sign-in-code', '--output', out);
+    } catch {
+      return null;
+    }
+    return readFileSync(out, 'utf8').trim();
+  }
+
+  /** Signs the browser in the way the Server offers: the one-time code with S1, else the one-use link. */
   async signIn(page: Page): Promise<void> {
-    await page.goto(await this.signInLink());
+    const code = await this.signInCode();
+    if (code) {
+      await page.goto('/sign-in');
+      await page.getByLabel('One-time code').fill(code);
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    } else {
+      await page.goto(await this.signInLink());
+    }
     await expect(page).toHaveURL(/\/inbox$/);
   }
 }
