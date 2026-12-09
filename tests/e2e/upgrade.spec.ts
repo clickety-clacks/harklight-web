@@ -12,6 +12,8 @@
 // after the upgrade to the candidate the same messages, the answer given and the chat show in the Web.
 
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Page } from '@playwright/test';
 import { expect, readStack, test } from './support/stack';
@@ -25,14 +27,17 @@ async function upgrade(...args: string[]): Promise<void> {
 }
 
 /** The bundle the page loaded, by its script file. */
-const bundle = (page: Page) => page.locator('script[type="module"][src]').first().getAttribute('src');
+const bundle = async (page: Page) => basename((await page.locator('script[type="module"][src]').first().getAttribute('src')) ?? '');
+/** The candidate's bundle, by the script file its index.html loads. The bundled Web may be the same build, so the
+ *  check is that the page loads the candidate's, not that the file changed. */
+const candidateBundle = () =>
+  basename(/<script[^>]*type="module"[^>]*src="([^"]+)"/.exec(readFileSync(join(process.env.HARKLIGHT_E2E_UPGRADE_WEB_DIST!, 'index.html'), 'utf8'))?.[1] ?? '');
 
 test('Web upgrade: the person stays signed in and keeps a draft across the bundle swap', { tag: ['@upgrade', '@chat'] }, async ({ page, world }) => {
   const agent = await world.agent('Office laptop');
   const lisbon = await agent.send({ from: 'Research agent', title: LISBON, body: 'Two options.', reply: true });
   await page.setViewportSize({ width: 1280, height: 800 });
   await world.signIn(page);
-  const before = await bundle(page);
   await page.getByTestId('row').filter({ hasText: LISBON }).first().click();
   await expect(page.locator('.chat-col')).toBeVisible();
   await page.getByRole('textbox', { name: 'Write a message' }).fill('Is breakfast included?');
@@ -48,7 +53,7 @@ test('Web upgrade: the person stays signed in and keeps a draft across the bundl
   await page.goto('/inbox');
   await expect(page).toHaveURL(/\/inbox$/);
   await expect(page.getByTestId('row').filter({ hasText: LISBON })).toBeVisible();
-  expect(await bundle(page)).not.toBe(before);
+  expect(await bundle(page)).toBe(candidateBundle());
 });
 
 test('Server upgrade: messages, answers and chat from the previous Server show in the Web', { tag: ['@upgrade', '@inbox', '@answer', '@chat'] }, async ({ page, world }) => {
