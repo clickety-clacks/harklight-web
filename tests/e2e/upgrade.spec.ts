@@ -58,7 +58,9 @@ test('Server upgrade: messages, answers and chat from the previous Server show i
   await phone.chat(lisbon, 'Is breakfast included?');
   await agent.reply(lisbon, 'Yes, until 10 AM.');
 
-  await upgrade('--server-package', process.env.HARKLIGHT_E2E_UPGRADE_SERVER_PACKAGE!);
+  // A Web candidate stays laid over the new Server.
+  const web = process.env.HARKLIGHT_E2E_WEB_DIST;
+  await upgrade('--server-package', process.env.HARKLIGHT_E2E_UPGRADE_SERVER_PACKAGE!, ...(web ? ['--web', web] : []));
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await world.signIn(page);
