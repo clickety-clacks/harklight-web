@@ -40,9 +40,21 @@ export type AnswerForm =
    * cannot draw: shown as the update placeholder (title and sender stay), and
    * only No comment is offered.
    */
-  | { kind: 'unknown' };
+  | { kind: 'unknown' }
+  /** Several questions in one request (attention-client.choice-groups/1):
+   * each group is answered like a single question, Other included. */
+  | { kind: 'groups'; groups: ChoiceGroup[]; choiceNotes?: boolean };
 
 const UNKNOWN: AnswerForm = { kind: 'unknown' };
+
+/** One question of a grouped request, with its choices and its Other. */
+export interface ChoiceGroup {
+  id: string;
+  question: string;
+  choices: Choice[];
+}
+
+export const GROUPS_SCHEMA = 'attention-client.choice-groups/1';
 
 const ACTIONS_SCHEMA = 'attention-client.actions/1';
 
@@ -90,6 +102,7 @@ export function answerForm(
     const text = form.choices.find((c) => c.kind === 'text') ?? plainReplyChoice(form.choices);
     return { ...form, choiceNotes: true, choices: [...values, { ...text, label: 'Other', suggested: false }] };
   }
+  if (form.kind === 'groups') return choiceNotes ? { ...form, choiceNotes: true } : form;
   if (form.kind === 'ui1') return { ...form, reply: plainReplyChoice([]) };
   if (form.kind === 'choices' && !form.choices.some((c) => c.kind === 'text')) {
     return { ...form, choices: [...form.choices, plainReplyChoice(form.choices)] };
@@ -128,17 +141,28 @@ function baseForm(payload: JsonObject, forms?: { enabled: boolean; fileNames: st
   // A custom form this build can draw but has switched off keeps the plain Reply.
   if (isObject(ui) && ui.schema === UI1_SCHEMA && !forms?.enabled) return plainReply(true);
   const cannot = (): AnswerForm => (degraded ? plainReply(true) : UNKNOWN);
+  if (isObject(ui) && ui.schema === GROUPS_SCHEMA) {
+    const groups = choiceGroups(ui);
+    return groups ? { kind: 'groups', groups } : cannot();
+  }
   if (!isObject(ui) || ui.schema !== ACTIONS_SCHEMA || !Array.isArray(ui.actions)) {
     return cannot();
   }
   const suggestedValue = isObject(payload.default) ? payload.default.value : undefined;
+  const choices = actionChoices(ui.actions, suggestedValue);
+  if (!choices || choices.length === 0) return cannot();
+  return degraded ? { kind: 'choices', choices, notShown: true } : { kind: 'choices', choices };
+}
+
+/** The choices of one actions/1 action list, or null when one cannot be read. */
+function actionChoices(actions: Json[], suggestedValue: Json | undefined): Choice[] | null {
   const choices: Choice[] = [];
   const seenIds = new Set<string>();
-  for (const a of ui.actions) {
-    if (!isObject(a)) return cannot();
+  for (const a of actions) {
+    if (!isObject(a)) return null;
     const id = str(a.id);
     const label = str(a.label);
-    if (!id || !label || seenIds.has(id)) return cannot();
+    if (!id || !label || seenIds.has(id)) return null;
     seenIds.add(id);
     if (a.kind === 'value' && 'value' in a) {
       choices.push({
@@ -152,11 +176,32 @@ function baseForm(payload: JsonObject, forms?: { enabled: boolean; fileNames: st
     } else if (a.kind === 'text') {
       choices.push({ id, label, kind: 'text', description: str(a.description), suggested: false });
     } else {
-      return cannot();
+      return null;
     }
   }
-  if (choices.length === 0) return cannot();
-  return degraded ? { kind: 'choices', choices, notShown: true } : { kind: 'choices', choices };
+  return choices;
+}
+
+/** A grouped request's questions. A group with choices ends with its Other,
+ * as a single question does; a group that is only a written answer keeps its label. */
+function choiceGroups(ui: JsonObject): ChoiceGroup[] | null {
+  if (!Array.isArray(ui.groups) || ui.groups.length === 0) return null;
+  const groups: ChoiceGroup[] = [];
+  for (const g of ui.groups) {
+    if (!isObject(g) || !Array.isArray(g.actions)) return null;
+    const id = str(g.id);
+    const question = str(g.question);
+    const choices = actionChoices(g.actions, undefined);
+    if (!id || !question || !choices || choices.length === 0 || groups.some((x) => x.id === id)) return null;
+    const values = choices.filter((c) => c.kind === 'value');
+    const text = choices.find((c) => c.kind === 'text');
+    groups.push({
+      id,
+      question,
+      choices: values.length === 0 ? choices : [...values, { ...(text ?? { id: 'harklight:other', kind: 'text', suggested: false }), label: 'Other', suggested: false }],
+    });
+  }
+  return groups;
 }
 
 export { sameJson } from './json';
@@ -411,6 +456,8 @@ export function answeredText(m: HeldMessage, localLabel: string | null): string 
       const c = form.kind === 'choices' && o.value !== undefined ? form.choices.find((c) => c.kind === 'value' && sameJson(c.value as Json, o.value as Json)) : undefined;
       return c?.label ?? (o.value !== undefined ? jsonText(o.value) : null);
     }
+    case 'groups':
+      return o.groups?.map((g) => answeredText({ ...m, terminal: { ...m.terminal!, outcome: g.answer } }, null)).filter((t) => t).join(' · ') || localLabel;
     case 'result':
       // A custom form's result is the sender's template filled in, not what
       // the person picked; the answered card shows the kept submission or

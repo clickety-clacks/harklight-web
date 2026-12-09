@@ -1758,3 +1758,28 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
   align-items: center;
   gap: 8px 12px;
 }
+
+/* A grouped request: each question over its own choices, in the choice look. */
+.choice-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.cg-question {
+  margin: 0 0 12px;
+  color: var(--fg);
+  font-weight: 600;
+}
+.an-groups {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.an-groups dt {
+  color: var(--muted);
+  font-weight: normal;
+}
+.an-groups dd {
+  margin: 2px 0 0;
+}

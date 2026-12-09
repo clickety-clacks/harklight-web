@@ -108,6 +108,13 @@ function markLookalike(s: import('../state/store').State, key: string | undefine
   if (i >= 0) s.chatSends = s.chatSends.map((c, j) => (j === i ? { ...c, lookalike: e.entry_id } : c));
 }
 
+/** One question's answer in a grouped request: a choice (with its note) or the Other text alone. */
+export interface GroupAnswer {
+  id: string;
+  choice?: string;
+  comment?: string;
+}
+
 export class V2Session {
   readonly log: ErrorLog;
   private model = new Model();
@@ -1051,16 +1058,18 @@ export class V2Session {
     void this.loadEntries(keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id }));
   }
 
-  /** Answer with a choice, typed text, a custom form's result, or Seen. */
+  /** Answer with a choice, typed text, a custom form's result, each question of a grouped request, or Seen. */
   async answer(
     m: HeldMessage,
     value: Json,
     label: string | null,
-    opts: { seen?: boolean; control: string; text?: string; note?: string; draft?: unknown } = { control: 'choice' },
+    opts: { seen?: boolean; control: string; text?: string; note?: string; draft?: unknown; groups?: GroupAnswer[] } = { control: 'choice' },
   ): Promise<void> {
     const body: Record<string, unknown> = { request_revision: m.revision };
     // The Seen action's id is `seen` (state/message seenValue).
     if (opts.seen) body.choice = 'seen';
+    // A grouped request: one answer per question, sent alone.
+    else if (opts.groups) body.groups = opts.groups;
     else if (opts.control === 'form') {
       body.result = value;
       // Only a Server that takes selections gets them; older ones refuse the member.

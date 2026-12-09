@@ -20,13 +20,15 @@ export type TerminalState = 'answered' | 'cleared' | 'expired' | 'superseded' | 
 
 /** The answer as the person sees it (today's answer outcome). `value` only for `default`. */
 export interface Answer {
-  kind: 'seen' | 'reply' | 'default' | 'no_comment' | 'choice' | 'result';
+  kind: 'seen' | 'reply' | 'default' | 'no_comment' | 'choice' | 'result' | 'groups';
   text?: string;
   value?: Json;
   /** kind choice: the matched answer_ui action. */
   id?: string;
   label?: string;
   note?: string;
+  /** kind groups: one answer per question of a grouped request. */
+  groups?: { id: string; answer: Answer }[];
 }
 
 /** The priority scale of Rank.level, Chat.reply_priority.level and Entry.priority.level. */
@@ -292,7 +294,7 @@ function optId(v: unknown): string | null {
 const AVAILABILITY: AvailabilityState[] = ['listening', 'not_listening', 'gone', 'unsupported'];
 const TERMINAL: TerminalState[] = ['answered', 'cleared', 'expired', 'superseded', 'retracted'];
 export const ENTRY_KINDS: EntryKind[] = ['reply', 'lifecycle', 'revision', 'availability', 'result'];
-const ANSWER_KINDS: Answer['kind'][] = ['seen', 'reply', 'default', 'no_comment', 'choice', 'result'];
+const ANSWER_KINDS: Answer['kind'][] = ['seen', 'reply', 'default', 'no_comment', 'choice', 'result', 'groups'];
 
 function readAnswer(v: unknown): Answer | undefined {
   const o = obj(v);
@@ -306,7 +308,16 @@ function readAnswer(v: unknown): Answer | undefined {
     ...(typeof o.id === 'string' ? { id: o.id } : {}),
     ...(typeof o.label === 'string' ? { label: o.label } : {}),
     ...(o.kind === 'choice' && typeof o.note === 'string' ? { note: o.note } : {}),
+    ...(o.kind === 'groups' && Array.isArray(o.groups) ? { groups: groupAnswers(o.groups) } : {}),
   };
+}
+
+function groupAnswers(v: unknown[]): { id: string; answer: Answer }[] {
+  return v.flatMap((g) => {
+    const o = obj(g);
+    const answer = readAnswer(o?.answer);
+    return o && typeof o.id === 'string' && answer ? [{ id: o.id, answer }] : [];
+  });
 }
 
 export function readFileRef(v: unknown): FileRef | null {
