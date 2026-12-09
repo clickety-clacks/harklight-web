@@ -72,7 +72,7 @@ the control that leads there.
 | `accountInfoPath` | `/api/profile` |
 | `webSettingsPath` | `/account/web-settings.json`; `null`, empty or an empty `accountUrl` skips it (a self-hosted Server has no hosted account) |
 | `flags.webClient` | `false`: customers see a short "Web messaging is coming soon" note linking to `devicesPath`, and the page opens no connection |
-| `flags.answerForms` | `false`: custom answer forms (attention-client.ui/1) offer the plain Reply and No comment, and say the custom screen is not shown |
+| `flags.answerForms` | `false`: custom answer forms (attention-client.ui/1) show the update placeholder and No comment |
 | `flags.attachments` | `false`: no attach control; files show name and size only |
 | `flags.fyiInbox` | `true`: FYIs are grouped into an Inbox summary and a full list; `false` lists them as ordinary messages |
 
@@ -80,3 +80,9 @@ A tester can turn every feature on in their own browser only, whatever the
 deployment's flags, by opening `/inbox#preview` (and off again with
 `#preview-off`). Customers keep the deployment's settings.
 Turning it on for customers is the release.
+
+## Unknown content and the API version
+
+A message type, answer format or conversation entry this build does not recognise is shown as "Can't show this message. Please update Harklight." with a button that reloads the page to fetch the current bundle. Title and sender stay visible, and No comment stays available where it was offered.
+
+Every `/v2` request carries `Harklight-Api-Version` (and the live-update URL `?api_version=`), the one constant in `src/v2/version.ts`. Without it the Server speaks the baseline `2026-12-09`.

@@ -553,7 +553,7 @@ test('an answered picture choice with nothing kept says Answered with its closin
   await expect(page.getByText('Cover chosen')).toBeVisible();
 });
 
-test('a custom answer screen the web cannot draw falls back to the plain Reply, with No comment, and says so', async ({ page }) => {
+test('a custom answer screen the web cannot draw shows the update placeholder, with No comment', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openInbox(page);
   await control(page, 'send', {
@@ -566,14 +566,11 @@ test('a custom answer screen the web cannot draw falls back to the plain Reply, 
     },
   });
   await openRow(page, 'Pick a venue');
-  await expect(page.getByText('The custom answer screen for this message is not shown here.')).toBeVisible();
-  await expect(page.getByText(/Answer it on your iPhone/)).toHaveCount(0);
-  await expect(page.getByRole('radio', { name: 'No comment' })).toBeVisible();
-  await page.getByRole('radio', { name: 'Reply' }).click();
-  await page.getByRole('textbox', { name: 'Reply' }).fill('The harbour room');
+  await expect(page.getByTestId('update-placeholder')).toContainText("Can't show this message. Please update Harklight.");
+  await expect(page.getByRole('radio', { name: 'Reply' })).toHaveCount(0);
+  await page.getByRole('radio', { name: 'No comment' }).click();
   await page.getByRole('button', { name: 'Send answer' }).click();
-  await expect(page.getByTestId('answered')).toContainText('The harbour room');
-  expect((await control(page, 'state')).lastAnswer.answer).toBe('The harbour room');
+  await expect(page.getByTestId('answered')).toContainText('No comment');
 });
 
 /** Load enough rows for several runs, and name the first row and the

@@ -165,6 +165,8 @@ export interface Item {
 /** Answers live on Item.terminal and receipts on Entry.delivery, so neither is an entry kind.
  * A `result` entry is a result fact of the origin; the web reads it but does not draw it, as today. */
 export type EntryKind = 'reply' | 'lifecycle' | 'revision' | 'availability' | 'result';
+/** A kind this build does not recognise is kept (as written) so it can be shown as the update placeholder. */
+export type AnyEntryKind = EntryKind | (string & {});
 
 export interface OriginResult {
   status: 'received' | 'applied' | 'refused';
@@ -179,7 +181,7 @@ export interface Entry {
   item_id: string;
   rev: number;
   position: number;
-  kind: EntryKind;
+  kind: AnyEntryKind;
   author: 'person' | 'origin' | 'server';
   via?: Via;
   /** Absent on entries from before the cut-over. */
@@ -288,7 +290,7 @@ function optId(v: unknown): string | null {
 
 const AVAILABILITY: AvailabilityState[] = ['listening', 'not_listening', 'gone', 'unsupported'];
 const TERMINAL: TerminalState[] = ['answered', 'cleared', 'expired', 'superseded', 'retracted'];
-const ENTRY_KINDS: EntryKind[] = ['reply', 'lifecycle', 'revision', 'availability', 'result'];
+export const ENTRY_KINDS: EntryKind[] = ['reply', 'lifecycle', 'revision', 'availability', 'result'];
 const ANSWER_KINDS: Answer['kind'][] = ['seen', 'reply', 'default', 'no_comment', 'choice', 'result'];
 
 function readAnswer(v: unknown): Answer | undefined {
@@ -498,7 +500,7 @@ export function readEntry(v: unknown): Entry | null {
   const rev = int(o.rev, 1);
   const position = int(o.position, 0);
   if (!entry_id || !item_id || rev === null || position === null) return null;
-  if (!ENTRY_KINDS.includes(o.kind as EntryKind)) return null;
+  if (typeof o.kind !== 'string' || o.kind === '') return null;
   const author = o.author === 'person' || o.author === 'origin' || o.author === 'server' ? o.author : null;
   if (!author) return null;
   const state = o.state === 'active' || o.state === 'withdrawn' || o.state === 'retracted' ? o.state : undefined;
@@ -514,7 +516,7 @@ export function readEntry(v: unknown): Entry | null {
     item_id,
     rev,
     position,
-    kind: o.kind as EntryKind,
+    kind: o.kind as AnyEntryKind,
     author,
     ...(via ? { via } : {}),
     ...(int(o.at_ms, 0) !== null ? { at_ms: o.at_ms as number } : {}),
@@ -606,6 +608,15 @@ export interface Me {
   uploadCap: number | null;
   inlineBudget: number;
   answerUiLimits: Record<string, number> | null;
+  /** The API version applied to this request and the oldest and newest the Server speaks; null from a Server that does not say. */
+  api: { version: string | null; oldest: string | null; newest: string | null } | null;
+}
+
+function readApi(v: unknown): Me['api'] {
+  const a = obj(v);
+  if (!a) return null;
+  const s = (x: unknown) => (typeof x === 'string' ? x : null);
+  return { version: s(a.version), oldest: s(a.oldest), newest: s(a.newest) };
 }
 
 export function readMe(v: unknown): Me | null {
@@ -628,6 +639,7 @@ export function readMe(v: unknown): Me | null {
     uploadCap: int(cap, 0),
     inlineBudget: int(limits.inline_decoded_bytes_per_entry, 0) ?? 0,
     answerUiLimits: ui ? caps : null,
+    api: readApi(o.api),
   };
 }
 

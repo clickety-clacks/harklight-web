@@ -20,6 +20,7 @@ import { submittedDraft } from '../ui1/submissions';
 import { NoteField, noteCardClass } from './choiceNote';
 import { MessageContent, MessageHeading } from './MessageContent';
 import { Icon } from './Icon';
+import { UpdatePlaceholder } from './UpdatePlaceholder';
 
 export type AnswerChoice =
   | { kind: 'value'; choice: Choice; note?: string }
@@ -309,6 +310,21 @@ export function Detail(p: DetailProps) {
             />
           )}
 
+          {form.kind === 'unknown' && <UpdatePlaceholder />}
+          {open && form.kind === 'unknown' && (
+            <AnswerRadioGroup label="No comment">
+              <ChoiceCard
+                choice={{ id: 'no_comment', label: 'No comment', kind: 'value', suggested: false }}
+                on={picked === 'no_comment'}
+                compact={false}
+                status={statusOf('no_comment')}
+                dim={sending && control !== 'no_comment'}
+                disabled={!editable}
+                onPick={() => setPicked('no_comment')}
+                onRetry={p.onRetry}
+              />
+            </AnswerRadioGroup>
+          )}
           {open && form.kind === 'choices' && form.notShown && (
             <p class="msg-note">The custom answer screen for this message is not shown here. You can reply in plain text.</p>
           )}
