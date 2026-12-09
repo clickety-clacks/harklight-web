@@ -1752,3 +1752,9 @@ span.fyi-seen {
   background: var(--sky);
 }
 span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
+.update-placeholder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}

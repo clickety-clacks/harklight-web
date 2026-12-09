@@ -25,6 +25,7 @@ import { ErrorLog, type ErrorDetails } from './errorLog';
 import { browserDeviceName, FocusReporter, type FocusScreen } from './focus';
 import { ApiError, call, NetworkError, newKey, seg, type ApiDeps, type Response2 } from './http';
 import { applyEntry, applyItem, applyRemoved, isOwnEntry, itemIdOf, keyOfItem, Model, viewOf, wantThread } from './model';
+import { API_VERSION } from './version';
 import {
   CHANGE_KINDS,
   readBatchChange,
@@ -686,7 +687,7 @@ export class V2Session {
   }
 
   private feedUrl(): string {
-    const params = new URLSearchParams({ after: String(this.cursor) });
+    const params = new URLSearchParams({ after: String(this.cursor), api_version: API_VERSION });
     if (this.continuation) {
       params.set('features', 'shared_messages');
       params.set('continuation', this.continuation);

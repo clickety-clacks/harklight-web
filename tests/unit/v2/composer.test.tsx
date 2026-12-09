@@ -130,10 +130,8 @@ describe('client API v2 answers: a plain written answer is always offered', () =
     const h = answerForm(actions([{ id: 'reply', label: 'Yes', kind: 'value', value: 1 }]) as never);
     expect(h.kind === 'choices' && h.choices.map((c) => c.id)).toEqual(['reply', '_reply']);
   });
-  it('turns a screen this client cannot draw into a plain reply with a note', () => {
-    const f = answerForm({ message_type: 'request', answer_ui: { schema: 'something.else/9' } } as never);
-    expect(f).toMatchObject({ kind: 'choices', notShown: true });
-    expect(f.kind === 'choices' && f.choices.map((c) => c.kind)).toEqual(['text']);
+  it('turns a screen this client cannot draw into the update placeholder', () => {
+    expect(answerForm({ message_type: 'request', answer_ui: { schema: 'something.else/9' } } as never)).toEqual({ kind: 'unknown' });
   });
   it('never offers a written answer on an information message (Seen)', () => {
     const f = answerForm(actions([{ id: 'seen', label: 'Seen', kind: 'value', value: { acknowledgment: 'seen' } }]) as never);

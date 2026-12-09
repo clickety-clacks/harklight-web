@@ -7,7 +7,10 @@ import { RawNumber, sameJson, stringify } from './json';
 import { UI1_SCHEMA, validateUi1, type Ui1Limits } from '../ui1/validate';
 import type { HeldMessage, Json, JsonObject } from './types';
 
-export type MessageType = 'request' | 'info' | 'done' | 'warn' | 'error';
+export type MessageType = 'request' | 'info' | 'done' | 'warn' | 'error' | 'unknown';
+
+/** The words shown in place of anything this build does not recognise. */
+export const UPDATE_PLACEHOLDER_TEXT = "Can't show this message. Please update Harklight.";
 
 export interface Choice {
   id: string;
@@ -31,7 +34,15 @@ export type AnswerForm =
   | { kind: 'choices'; choices: Choice[]; notShown?: boolean; choiceNotes?: boolean }
   /** A custom answer form (attention-client.ui/1) that passed the grammar,
    * with a plain written reply beside it where the Server takes one. */
-  | { kind: 'ui1'; doc: JsonObject; reply?: Choice };
+  | { kind: 'ui1'; doc: JsonObject; reply?: Choice }
+  /**
+   * A message type, answer format or form this build does not recognise or
+   * cannot draw: shown as the update placeholder (title and sender stay), and
+   * only No comment is offered.
+   */
+  | { kind: 'unknown' };
+
+const UNKNOWN: AnswerForm = { kind: 'unknown' };
 
 const ACTIONS_SCHEMA = 'attention-client.actions/1';
 
@@ -94,6 +105,7 @@ function plainReplyChoice(taken: Choice[]): Choice {
 }
 
 function baseForm(payload: JsonObject, forms?: { enabled: boolean; fileNames: string[]; limits?: Ui1Limits }): AnswerForm {
+  if (hasUnknownType(payload)) return UNKNOWN;
   const seen = seenValue(payload);
   if (seen !== null) return { kind: 'seen', value: seen };
   if (!('answer_ui' in payload)) {
@@ -108,20 +120,25 @@ function baseForm(payload: JsonObject, forms?: { enabled: boolean; fileNames: st
       validateUi1(ui, forms.fileNames, forms.limits);
       return { kind: 'ui1', doc: ui };
     } catch {
-      return plainReply(true);
+      return degraded ? plainReply(true) : UNKNOWN;
     }
   }
+  // Anything this build cannot draw is the placeholder; a screen the Server
+  // itself dropped (answer_ui_unavailable) still gets the plain Reply.
+  // A custom form this build can draw but has switched off keeps the plain Reply.
+  if (isObject(ui) && ui.schema === UI1_SCHEMA && !forms?.enabled) return plainReply(true);
+  const cannot = (): AnswerForm => (degraded ? plainReply(true) : UNKNOWN);
   if (!isObject(ui) || ui.schema !== ACTIONS_SCHEMA || !Array.isArray(ui.actions)) {
-    return plainReply(true);
+    return cannot();
   }
   const suggestedValue = isObject(payload.default) ? payload.default.value : undefined;
   const choices: Choice[] = [];
   const seenIds = new Set<string>();
   for (const a of ui.actions) {
-    if (!isObject(a)) return plainReply(true);
+    if (!isObject(a)) return cannot();
     const id = str(a.id);
     const label = str(a.label);
-    if (!id || !label || seenIds.has(id)) return plainReply(true);
+    if (!id || !label || seenIds.has(id)) return cannot();
     seenIds.add(id);
     if (a.kind === 'value' && 'value' in a) {
       choices.push({
@@ -135,10 +152,10 @@ function baseForm(payload: JsonObject, forms?: { enabled: boolean; fileNames: st
     } else if (a.kind === 'text') {
       choices.push({ id, label, kind: 'text', description: str(a.description), suggested: false });
     } else {
-      return plainReply(true);
+      return cannot();
     }
   }
-  if (choices.length === 0) return plainReply(true);
+  if (choices.length === 0) return cannot();
   return degraded ? { kind: 'choices', choices, notShown: true } : { kind: 'choices', choices };
 }
 
@@ -217,7 +234,14 @@ export function seenWithoutAnswer(m: HeldMessage): boolean {
   return !m.terminal && (m.v2?.shared?.answer_policy === null || (isProgress(m.payload) && seenValue(m.payload) !== null)) && !!m.v2?.seen;
 }
 
+/** A message_type this build does not know (it knows request and fyi). */
+export function hasUnknownType(payload: JsonObject): boolean {
+  const t = payload.message_type;
+  return t !== undefined && t !== null && t !== 'request' && t !== 'fyi';
+}
+
 export function messageType(payload: JsonObject): MessageType {
+  if (hasUnknownType(payload)) return 'unknown';
   const kind = payload.message_kind;
   if (isFyi(payload)) {
     if (kind === 'success') return 'done';
@@ -234,6 +258,7 @@ export const TYPE_ICON: Record<MessageType, string> = {
   done: 'done',
   warn: 'warn',
   error: 'error',
+  unknown: 'info',
 };
 
 /** The sender's display name, else the short form of its id. */

@@ -80,3 +80,9 @@ A tester can turn every feature on in their own browser only, whatever the
 deployment's flags, by opening `/inbox#preview` (and off again with
 `#preview-off`). Customers keep the deployment's settings.
 Turning it on for customers is the release.
+
+## Unknown content and the API version
+
+A message type, answer format or conversation entry this build does not recognise is shown as "Can't show this message. Please update Harklight." with a button that reloads the page to fetch the current bundle. Title and sender stay visible, and No comment stays available where it was offered.
+
+Every `/v2` request carries `Harklight-Api-Version` (and the live-update URL `?api_version=`), the one constant in `src/v2/version.ts`. Without it the Server speaks the baseline `2026-12-09`.
