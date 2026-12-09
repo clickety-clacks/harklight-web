@@ -554,6 +554,8 @@ export class V2Session {
         s.choiceNotes = me.choiceNotes;
         s.ui1Selections = me.ui1Selections;
         s.progressDismissal = me.progressDismissal;
+        s.personSeen = me.viewed;
+        s.bulkProgressDismissal = me.bulkProgressDismissal;
         s.fileLimits = { inline: me.inlineBudget, cap: me.uploadCap, ...(ui1 ? { ui1 } : {}) };
       });
       return me;
@@ -892,6 +894,53 @@ export class V2Session {
   }
 
   // ---------- writes ----------
+
+  /**
+   * Seen (viewed): the person looked at these items, at the revisions shown.
+   * Agents are never told. One item is one write; several (Mark all seen) are
+   * the displayed snapshot in one request, whose items arrive by the feed. A
+   * repeat converges, so there is no Idempotency-Key; nothing is shown on
+   * failure, and the next open or Mark all seen writes again.
+   */
+  async markSeen(ms: HeldMessage[]): Promise<void> {
+    const s = this.store.state;
+    if (!s.personSeen || !this.canWrite(s)) return;
+    const rows = ms.filter((m) => m.v2 && !m.v2.shared && m.v2.viewed !== true)
+      .map((m) => ({ item_id: m.v2!.item_id, request_revision: m.revision }));
+    if (!rows.length) return;
+    try {
+      if (rows.length === 1) {
+        const r = await call(this.api, `/items/${seg(rows[0].item_id)}/viewed`, {
+          op: 'viewed', method: 'POST', automatic: true, json: { request_revision: rows[0].request_revision },
+        });
+        this.applyWrite(readWriteResult(r.body));
+      } else {
+        await call(this.api, '/items/viewed', { op: 'viewed', method: 'POST', json: { items: rows } });
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) this.ended();
+      else if (e instanceof ApiError && e.token === 'account_paused') this.inactive();
+    }
+  }
+
+  /** Clear completed: every given bar in one request where the Server takes it, else one by one. */
+  async dismissProgressAll(ms: HeldMessage[]): Promise<void> {
+    const s = this.store.state;
+    if (!s.bulkProgressDismissal) {
+      for (const m of ms) await this.dismissProgress(m);
+      return;
+    }
+    if (!s.progressDismissal || !this.canWrite(s)) return;
+    const rows = ms.filter((m) => m.v2 && isProgress(m.payload) && !m.v2.progressDismissed)
+      .map((m) => ({ item_id: m.v2!.item_id, request_revision: m.revision }));
+    if (!rows.length) return;
+    try {
+      await call(this.api, '/items/dismiss', { op: 'dismiss', method: 'POST', json: { items: rows } });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) this.ended();
+      else if (e instanceof ApiError && e.token === 'account_paused') this.inactive();
+    }
+  }
 
   /** Dismissal has its own submission state: it never answers or marks Seen. */
   async dismissProgress(m: HeldMessage): Promise<void> {

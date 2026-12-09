@@ -519,7 +519,8 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
         world.inactive = false;
         return json(res, 200, { ok: true });
       default:
-        if (v2Control(world, what, body)) return json(res, 200, { ok: true });
+        const done = v2Control(world, what, body);
+        if (done) return json(res, 200, done === true ? { ok: true } : done);
         return json(res, 404, {});
     }
   }

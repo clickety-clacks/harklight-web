@@ -7,7 +7,7 @@ import { accountAgentSetup, integratedAgentSetup, type Config } from '../config'
 import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession } from '../client';
 import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
-import { answerForm, canStartChatSend, chatClosesIn, isProgress, personSeen, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
+import { answerForm, canStartChatSend, chatClosesIn, personSeen, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
 import { chatOpen, hasUnread, type State, type Store } from '../state/store';
 import type { Json, WireFile } from '../state/types';
 import { imageUrlFor } from './images';
@@ -410,13 +410,12 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
 
   // Opening a message is viewing it: it is marked Seen on every client of
   // this person. Agents are never told; Acknowledge stays an explicit action.
-  // A Progress bar is marked seen only by the Progress page's Mark all seen.
+  // That includes a Progress bar's own page; opening the Progress page marks nothing.
   const viewed = !!message && personSeen(message);
-  const bar = !!message && isProgress(message.payload);
   useEffect(() => {
-    if (!progressPage || !s.personSeen || !message || bar || page !== 'inbox' || viewed) return;
+    if (!progressPage || !s.personSeen || !message || page !== 'inbox' || viewed) return;
     void session.markSeen?.([message]);
-  }, [progressPage, s.personSeen, bar, message?.sender_id, message?.message_id, message?.revision, page, viewed]);
+  }, [progressPage, s.personSeen, message?.sender_id, message?.message_id, message?.revision, page, viewed]);
 
   useLayoutEffect(() => {
     if (page === 'inbox' && (showFyi || showProgress) && message) document.querySelector<HTMLElement>('.detail .msg-title')?.focus();

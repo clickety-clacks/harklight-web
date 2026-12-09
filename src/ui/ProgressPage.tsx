@@ -110,7 +110,8 @@ export const ProgressPage = memo(function ProgressPage(p: {
   const clearCompleted = async () => {
     setClearing(true);
     try {
-      for (const b of completed) await p.session.dismissProgress(b.message);
+      if (p.session.dismissProgressAll) await p.session.dismissProgressAll(completed.map((b) => b.message));
+      else for (const b of completed) await p.session.dismissProgress(b.message);
     } finally {
       setClearing(false);
     }

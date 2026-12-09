@@ -117,8 +117,14 @@ export interface Item {
   request_revision: number;
   message: JsonObject;
   files: FileRef[];
+  /** Acknowledged (the product's checkmark); the wire keeps today's name. */
   seen: boolean;
+  /** Seen: the person viewed the current request revision (features.viewed). */
+  viewed?: boolean;
   progress_dismissed?: boolean;
+  /** Progress: when its next update is due and when its latest was accepted (features.progress_reminders). */
+  next_update_due_at_ms?: number;
+  progress_updated_at_ms?: number;
   as?: 'message' | 'knock';
   chat: {
     available: boolean;
@@ -452,7 +458,10 @@ export function readItem(v: unknown): Item | null {
     message: message as JsonObject,
     files: readFiles(o.files),
     seen: o.seen === true,
+    ...(typeof o.viewed === 'boolean' ? { viewed: o.viewed } : {}),
     progress_dismissed: o.progress_dismissed === true,
+    ...(int(o.next_update_due_at_ms, 0) !== null ? { next_update_due_at_ms: o.next_update_due_at_ms as number } : {}),
+    ...(int(o.progress_updated_at_ms, 0) !== null ? { progress_updated_at_ms: o.progress_updated_at_ms as number } : {}),
     ...(o.as === 'message' || o.as === 'knock' ? { as: o.as } : {}),
     chat: {
       // A malformed shared projection cannot grant ordinary Chat access.
@@ -585,6 +594,10 @@ export interface Me {
   sharedMessages: boolean;
   choiceNotes: boolean;
   progressDismissal: boolean;
+  /** Seen (viewed) per item, apart from Acknowledged. */
+  viewed: boolean;
+  /** Clear completed in one request: POST /v2/items/dismiss. */
+  bulkProgressDismissal: boolean;
   /** The Server takes and serves a custom form answer's selections. */
   ui1Selections: boolean;
   personId: string | null;
@@ -607,6 +620,8 @@ export function readMe(v: unknown): Me | null {
     sharedMessages: obj(o.features)?.shared_messages === true,
     choiceNotes: obj(o.features)?.choice_notes === true,
     progressDismissal: obj(o.features)?.progress_dismissal === true,
+    viewed: obj(o.features)?.viewed === true,
+    bulkProgressDismissal: obj(o.features)?.bulk_progress_dismissal === true && obj(o.features)?.progress_dismissal === true,
     ui1Selections: obj(o.features)?.ui1_selections === true,
     personId: id(obj(o.principal)?.person_id),
     paused: obj(o.account)?.state === 'paused',
