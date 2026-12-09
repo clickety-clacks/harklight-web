@@ -557,8 +557,9 @@ export async function serveV2(req, res, url, w, ctx) {
   if (!item || (item.shared && !sharedEnabled(req, w))) return fail(res, 404, 'not_found');
   const k = key(item.sender_id, item.message_id);
   // In 2026-12-16, /seen is Seen (viewed) and /acknowledge is today's /seen.
-  const sub = newShapes && m[2] === '/seen' ? '/viewed' : newShapes && m[2] === '/acknowledge' ? '/seen'
-    : !newShapes && m[2] === '/acknowledge' ? '/not-found' : (m[2] ?? '');
+  // No version has a /viewed route; ' viewed' is the fake's internal name for Seen.
+  const sub = newShapes && m[2] === '/seen' ? ' viewed' : newShapes && m[2] === '/acknowledge' ? '/seen'
+    : (!newShapes && m[2] === '/acknowledge') || m[2] === '/viewed' ? '/not-found' : (m[2] ?? '');
   if (method === 'GET' && sub === '') return send(res, 200, { rev: v.rev, item: withRev(w, itemIdOf(item), itemOf(w, item)) });
   const revision = /^\/revisions\/([0-9]+)$/.exec(sub);
   if (method === 'GET' && revision) {
@@ -599,7 +600,7 @@ export async function serveV2(req, res, url, w, ctx) {
       return [200, done()];
     });
   }
-  if (method === 'POST' && sub === '/viewed') {
+  if (method === 'POST' && sub === ' viewed') {
     if (item.shared) return fail(res, 400, 'unsupported');
     if (Object.keys(body).length !== 1 || !Number.isSafeInteger(body.request_revision)) return fail(res, 400, 'invalid_field', { field: 'request_revision' });
     if (body.request_revision !== item.revision) return fail(res, 409, 'stale_request', { field: 'request_revision' });
