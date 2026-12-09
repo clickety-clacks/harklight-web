@@ -56,6 +56,8 @@ export interface State {
   progressDismissal: boolean;
   /** The Server keeps Seen (viewed) per item, apart from Acknowledged. */
   personSeen: boolean;
+  /** Clear completed goes in one request. */
+  bulkProgressDismissal: boolean;
   dismissals: Map<string, Dismissal>;
   /** True while older inbox pages remain on the Server. */
   morePages: boolean;
@@ -81,6 +83,7 @@ export function initialState(): State {
     chatSends: [],
     progressDismissal: false,
     personSeen: false,
+    bulkProgressDismissal: false,
     dismissals: new Map(),
     morePages: false,
     loaded: false,

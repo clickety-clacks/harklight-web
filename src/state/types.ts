@@ -98,6 +98,8 @@ export interface V2Item {
   viewed?: boolean;
   /** When the Progress's next update is due (ms); absent from a Server without due times. */
   progressDueAt?: number;
+  /** When the Server accepted the Progress's latest update (ms). */
+  progressUpdatedAt?: number;
   progressDismissed?: boolean;
   /** When Chat closes, and whether the Server or a refused send says it has. */
   chatClosesAt?: number;

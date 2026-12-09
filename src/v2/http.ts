@@ -4,6 +4,7 @@
 
 import { parse, stringify } from '../state/json';
 import type { ErrorDetails, ErrorLog } from './errorLog';
+import { API_VERSION } from './version';
 import { ERROR_TOKENS, type ErrorToken } from './wire';
 
 export interface ApiDeps {
@@ -84,6 +85,7 @@ export async function call(deps: ApiDeps, path: string, o: CallOptions): Promise
     if (o.fileName !== undefined) headers['content-disposition'] = contentDisposition(o.fileName);
     body = o.bytes;
   }
+  headers['harklight-api-version'] = API_VERSION;
   if (o.continuation) headers['harklight-continuation'] = o.continuation;
   if (o.idempotencyKey) headers['idempotency-key'] = o.idempotencyKey;
   let res: Response;

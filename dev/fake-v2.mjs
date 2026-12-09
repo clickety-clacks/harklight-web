@@ -263,7 +263,13 @@ function itemOf(w, m) {
     message: m.payload,
     files: (m.files ?? []).map((f) => fileRef(w, f)),
     seen: m.seenRevision === m.revision,
+    // Seen (viewed), per request revision, when the Server keeps it.
+    ...(w.viewed && !m.shared ? { viewed: m.viewedRevision === m.revision } : {}),
     progress_dismissed: m.progressDismissed === true,
+    ...(w.progressReminders && m.payload.progress !== undefined ? {
+      progress_updated_at_ms: m.progressUpdatedAt ?? firstSeen.get(m),
+      next_update_due_at_ms: m.progressDueAt ?? (m.progressUpdatedAt ?? firstSeen.get(m)) + 86_400_000,
+    } : {}),
     as: 'knock',
     chat: {
       available: !!m.session_handle,
@@ -413,7 +419,9 @@ export async function serveV2(req, res, url, w, ctx) {
         answer_ui_limits: PUBLISHED_UI1_LIMITS,
         retention_days: 30,
       },
-      features: { progress_dismissal: w.progressDismissal === true, choice_notes: w.choiceNotes === true, ui1_selections: w.ui1Selections === true, server_matched_push_routing: true, priority_level_editing: true,
+      features: { progress_dismissal: w.progressDismissal === true,
+        ...(w.viewed ? { viewed: true } : {}), ...(w.progressReminders ? { progress_reminders: true } : {}),
+        ...(w.bulkProgressDismissal ? { bulk_progress_dismissal: true } : {}), choice_notes: w.choiceNotes === true, ui1_selections: w.ui1Selections === true, server_matched_push_routing: true, priority_level_editing: true,
         ...(w.sharedMessages !== undefined ? { shared_messages: w.sharedMessages } : {}) },
       ...(w.sharedViewer ? { principal: { kind: 'person', person_id: w.sharedViewer.id } } : {}),
     });
@@ -472,6 +480,37 @@ export async function serveV2(req, res, url, w, ctx) {
     return upload(req, res, w);
   }
 
+  // Bulk Seen (viewed) and bulk Progress dismissal: one result per row, in order.
+  if (method === 'POST' && ((p === '/items/viewed' && w.viewed) || (p === '/items/dismiss' && w.bulkProgressDismissal))) {
+    let body;
+    try {
+      body = JSON.parse((await readBody(req)).toString() || '{}');
+    } catch {
+      return fail(res, 400, 'invalid_field');
+    }
+    if (!Array.isArray(body.items) || body.items.some((r) => typeof r?.item_id !== 'string' || !Number.isSafeInteger(r.request_revision))) {
+      return fail(res, 400, 'invalid_field', { field: 'items' });
+    }
+    w.bulkWrites = [...(w.bulkWrites ?? []), { path: p, items: body.items }];
+    const viewed = p === '/items/viewed';
+    const results = body.items.map((r) => {
+      const it = findItem(w, r.item_id);
+      const out = (outcome) => ({ item_id: r.item_id, request_revision: r.request_revision, outcome });
+      if (!it || it.shared || (!viewed && !(it.payload.message_type === 'fyi' && 'progress' in it.payload))) return out('ineligible');
+      if (r.request_revision !== it.revision) return out('stale');
+      if (viewed) {
+        if (it.viewedRevision === it.revision) return out('already_viewed');
+        it.viewedRevision = it.revision;
+        return out('viewed');
+      }
+      if (it.progressDismissed) return out('already_dismissed');
+      it.progressDismissed = true;
+      return out('dismissed');
+    });
+    syncV2(w);
+    return send(res, 200, { results });
+  }
+
   const m = /^\/items\/([^/]+)(\/[a-z-]+(?:\/[0-9]+)?)?$/.exec(p);
   if (!m) return fail(res, 404, 'not_found');
   const item = findItem(w, decodeURIComponent(m[1]));
@@ -517,6 +556,14 @@ export async function serveV2(req, res, url, w, ctx) {
       item.progressDismissed = true;
       return [200, done()];
     });
+  }
+  if (method === 'POST' && sub === '/viewed' && w.viewed) {
+    if (item.shared) return fail(res, 400, 'unsupported');
+    if (Object.keys(body).length !== 1 || !Number.isSafeInteger(body.request_revision)) return fail(res, 400, 'invalid_field', { field: 'request_revision' });
+    if (body.request_revision !== item.revision) return fail(res, 409, 'stale_request', { field: 'request_revision' });
+    w.viewedWrites = (w.viewedWrites ?? 0) + 1;
+    item.viewedRevision = item.revision;
+    return send(res, 200, done());
   }
   if (method === 'POST' && sub === '/seen') {
     return idempotent(req, res, w, raw, () => {
@@ -836,6 +883,24 @@ export function v2Control(w, what, body) {
     case 'progress-dismissal':
       w.progressDismissal = body.on === true;
       return true;
+    case 'progress-seen':
+      // The Server parts of the Seen and Progress contract, each advertised in /me.
+      w.viewed = body.viewed === true;
+      w.progressReminders = body.reminders === true;
+      w.bulkProgressDismissal = body.bulkDismiss === true;
+      syncV2(w);
+      return true;
+    case 'progress-times': {
+      // A Progress item's latest-update and next-update-due times, by title.
+      const m = [...w.messages.values()].find((x) => x.payload?.title === body.title);
+      if (!m) return false;
+      if (body.updated_at_ms !== undefined) m.progressUpdatedAt = body.updated_at_ms;
+      if (body.due_at_ms !== undefined) m.progressDueAt = body.due_at_ms;
+      syncV2(w);
+      return true;
+    }
+    case 'progress-seen-writes':
+      return { bulk: w.bulkWrites ?? [], single: w.viewedWrites ?? 0 };
     case 'ui1-selections':
       w.ui1Selections = body.on === true;
       return true;

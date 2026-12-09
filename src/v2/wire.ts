@@ -119,8 +119,14 @@ export interface Item {
   request_revision: number;
   message: JsonObject;
   files: FileRef[];
+  /** Acknowledged (the product's checkmark); the wire keeps today's name. */
   seen: boolean;
+  /** Seen: the person viewed the current request revision (features.viewed). */
+  viewed?: boolean;
   progress_dismissed?: boolean;
+  /** Progress: when its next update is due and when its latest was accepted (features.progress_reminders). */
+  next_update_due_at_ms?: number;
+  progress_updated_at_ms?: number;
   as?: 'message' | 'knock';
   chat: {
     available: boolean;
@@ -161,6 +167,8 @@ export interface Item {
 /** Answers live on Item.terminal and receipts on Entry.delivery, so neither is an entry kind.
  * A `result` entry is a result fact of the origin; the web reads it but does not draw it, as today. */
 export type EntryKind = 'reply' | 'lifecycle' | 'revision' | 'availability' | 'result';
+/** A kind this build does not recognise is kept (as written) so it can be shown as the update placeholder. */
+export type AnyEntryKind = EntryKind | (string & {});
 
 export interface OriginResult {
   status: 'received' | 'applied' | 'refused';
@@ -175,7 +183,7 @@ export interface Entry {
   item_id: string;
   rev: number;
   position: number;
-  kind: EntryKind;
+  kind: AnyEntryKind;
   author: 'person' | 'origin' | 'server';
   via?: Via;
   /** Absent on entries from before the cut-over. */
@@ -284,7 +292,7 @@ function optId(v: unknown): string | null {
 
 const AVAILABILITY: AvailabilityState[] = ['listening', 'not_listening', 'gone', 'unsupported'];
 const TERMINAL: TerminalState[] = ['answered', 'cleared', 'expired', 'superseded', 'retracted'];
-const ENTRY_KINDS: EntryKind[] = ['reply', 'lifecycle', 'revision', 'availability', 'result'];
+export const ENTRY_KINDS: EntryKind[] = ['reply', 'lifecycle', 'revision', 'availability', 'result'];
 const ANSWER_KINDS: Answer['kind'][] = ['seen', 'reply', 'default', 'no_comment', 'choice', 'result', 'groups'];
 
 function readAnswer(v: unknown): Answer | undefined {
@@ -463,7 +471,10 @@ export function readItem(v: unknown): Item | null {
     message: message as JsonObject,
     files: readFiles(o.files),
     seen: o.seen === true,
+    ...(typeof o.viewed === 'boolean' ? { viewed: o.viewed } : {}),
     progress_dismissed: o.progress_dismissed === true,
+    ...(int(o.next_update_due_at_ms, 0) !== null ? { next_update_due_at_ms: o.next_update_due_at_ms as number } : {}),
+    ...(int(o.progress_updated_at_ms, 0) !== null ? { progress_updated_at_ms: o.progress_updated_at_ms as number } : {}),
     ...(o.as === 'message' || o.as === 'knock' ? { as: o.as } : {}),
     chat: {
       // A malformed shared projection cannot grant ordinary Chat access.
@@ -500,7 +511,7 @@ export function readEntry(v: unknown): Entry | null {
   const rev = int(o.rev, 1);
   const position = int(o.position, 0);
   if (!entry_id || !item_id || rev === null || position === null) return null;
-  if (!ENTRY_KINDS.includes(o.kind as EntryKind)) return null;
+  if (typeof o.kind !== 'string' || o.kind === '') return null;
   const author = o.author === 'person' || o.author === 'origin' || o.author === 'server' ? o.author : null;
   if (!author) return null;
   const state = o.state === 'active' || o.state === 'withdrawn' || o.state === 'retracted' ? o.state : undefined;
@@ -516,7 +527,7 @@ export function readEntry(v: unknown): Entry | null {
     item_id,
     rev,
     position,
-    kind: o.kind as EntryKind,
+    kind: o.kind as AnyEntryKind,
     author,
     ...(via ? { via } : {}),
     ...(int(o.at_ms, 0) !== null ? { at_ms: o.at_ms as number } : {}),
@@ -596,6 +607,10 @@ export interface Me {
   sharedMessages: boolean;
   choiceNotes: boolean;
   progressDismissal: boolean;
+  /** Seen (viewed) per item, apart from Acknowledged. */
+  viewed: boolean;
+  /** Clear completed in one request: POST /v2/items/dismiss. */
+  bulkProgressDismissal: boolean;
   /** The Server takes and serves a custom form answer's selections. */
   ui1Selections: boolean;
   personId: string | null;
@@ -604,6 +619,15 @@ export interface Me {
   uploadCap: number | null;
   inlineBudget: number;
   answerUiLimits: Record<string, number> | null;
+  /** The API version applied to this request and the oldest and newest the Server speaks; null from a Server that does not say. */
+  api: { version: string | null; oldest: string | null; newest: string | null } | null;
+}
+
+function readApi(v: unknown): Me['api'] {
+  const a = obj(v);
+  if (!a) return null;
+  const s = (x: unknown) => (typeof x === 'string' ? x : null);
+  return { version: s(a.version), oldest: s(a.oldest), newest: s(a.newest) };
 }
 
 export function readMe(v: unknown): Me | null {
@@ -618,12 +642,15 @@ export function readMe(v: unknown): Me | null {
     sharedMessages: obj(o.features)?.shared_messages === true,
     choiceNotes: obj(o.features)?.choice_notes === true,
     progressDismissal: obj(o.features)?.progress_dismissal === true,
+    viewed: obj(o.features)?.viewed === true,
+    bulkProgressDismissal: obj(o.features)?.bulk_progress_dismissal === true && obj(o.features)?.progress_dismissal === true,
     ui1Selections: obj(o.features)?.ui1_selections === true,
     personId: id(obj(o.principal)?.person_id),
     paused: obj(o.account)?.state === 'paused',
     uploadCap: int(cap, 0),
     inlineBudget: int(limits.inline_decoded_bytes_per_entry, 0) ?? 0,
     answerUiLimits: ui ? caps : null,
+    api: readApi(o.api),
   };
 }
 

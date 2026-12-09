@@ -7,7 +7,10 @@ import { RawNumber, sameJson, stringify } from './json';
 import { UI1_SCHEMA, validateUi1, type Ui1Limits } from '../ui1/validate';
 import type { HeldMessage, Json, JsonObject } from './types';
 
-export type MessageType = 'request' | 'info' | 'done' | 'warn' | 'error';
+export type MessageType = 'request' | 'info' | 'done' | 'warn' | 'error' | 'unknown';
+
+/** The words shown in place of anything this build does not recognise. */
+export const UPDATE_PLACEHOLDER_TEXT = "Can't show this message. Please update Harklight.";
 
 export interface Choice {
   id: string;
@@ -32,9 +35,17 @@ export type AnswerForm =
   /** A custom answer form (attention-client.ui/1) that passed the grammar,
    * with a plain written reply beside it where the Server takes one. */
   | { kind: 'ui1'; doc: JsonObject; reply?: Choice }
+  /**
+   * A message type, answer format or form this build does not recognise or
+   * cannot draw: shown as the update placeholder (title and sender stay), and
+   * only No comment is offered.
+   */
+  | { kind: 'unknown' }
   /** Several questions in one request (attention-client.choice-groups/1):
    * each group is answered like a single question, Other included. */
   | { kind: 'groups'; groups: ChoiceGroup[]; choiceNotes?: boolean };
+
+const UNKNOWN: AnswerForm = { kind: 'unknown' };
 
 /** One question of a grouped request, with its choices and its Other. */
 export interface ChoiceGroup {
@@ -107,6 +118,7 @@ function plainReplyChoice(taken: Choice[]): Choice {
 }
 
 function baseForm(payload: JsonObject, forms?: { enabled: boolean; fileNames: string[]; limits?: Ui1Limits }): AnswerForm {
+  if (hasUnknownType(payload)) return UNKNOWN;
   const seen = seenValue(payload);
   if (seen !== null) return { kind: 'seen', value: seen };
   if (!('answer_ui' in payload)) {
@@ -121,19 +133,24 @@ function baseForm(payload: JsonObject, forms?: { enabled: boolean; fileNames: st
       validateUi1(ui, forms.fileNames, forms.limits);
       return { kind: 'ui1', doc: ui };
     } catch {
-      return plainReply(true);
+      return degraded ? plainReply(true) : UNKNOWN;
     }
   }
+  // Anything this build cannot draw is the placeholder; a screen the Server
+  // itself dropped (answer_ui_unavailable) still gets the plain Reply.
+  // A custom form this build can draw but has switched off keeps the plain Reply.
+  if (isObject(ui) && ui.schema === UI1_SCHEMA && !forms?.enabled) return plainReply(true);
+  const cannot = (): AnswerForm => (degraded ? plainReply(true) : UNKNOWN);
   if (isObject(ui) && ui.schema === GROUPS_SCHEMA) {
     const groups = choiceGroups(ui);
-    return groups ? { kind: 'groups', groups } : plainReply(true);
+    return groups ? { kind: 'groups', groups } : cannot();
   }
   if (!isObject(ui) || ui.schema !== ACTIONS_SCHEMA || !Array.isArray(ui.actions)) {
-    return plainReply(true);
+    return cannot();
   }
   const suggestedValue = isObject(payload.default) ? payload.default.value : undefined;
   const choices = actionChoices(ui.actions, suggestedValue);
-  if (!choices || choices.length === 0) return plainReply(true);
+  if (!choices || choices.length === 0) return cannot();
   return degraded ? { kind: 'choices', choices, notShown: true } : { kind: 'choices', choices };
 }
 
@@ -262,7 +279,14 @@ export function seenWithoutAnswer(m: HeldMessage): boolean {
   return !m.terminal && (m.v2?.shared?.answer_policy === null || (isProgress(m.payload) && seenValue(m.payload) !== null)) && !!m.v2?.seen;
 }
 
+/** A message_type this build does not know (it knows request and fyi). */
+export function hasUnknownType(payload: JsonObject): boolean {
+  const t = payload.message_type;
+  return t !== undefined && t !== null && t !== 'request' && t !== 'fyi';
+}
+
 export function messageType(payload: JsonObject): MessageType {
+  if (hasUnknownType(payload)) return 'unknown';
   const kind = payload.message_kind;
   if (isFyi(payload)) {
     if (kind === 'success') return 'done';
@@ -279,6 +303,7 @@ export const TYPE_ICON: Record<MessageType, string> = {
   done: 'done',
   warn: 'warn',
   error: 'error',
+  unknown: 'info',
 };
 
 /** The sender's display name, else the short form of its id. */

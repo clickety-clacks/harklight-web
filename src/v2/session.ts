@@ -25,6 +25,7 @@ import { ErrorLog, type ErrorDetails } from './errorLog';
 import { browserDeviceName, FocusReporter, type FocusScreen } from './focus';
 import { ApiError, call, NetworkError, newKey, seg, type ApiDeps, type Response2 } from './http';
 import { applyEntry, applyItem, applyRemoved, isOwnEntry, itemIdOf, keyOfItem, Model, viewOf, wantThread } from './model';
+import { API_VERSION } from './version';
 import {
   CHANGE_KINDS,
   readBatchChange,
@@ -561,6 +562,8 @@ export class V2Session {
         s.choiceNotes = me.choiceNotes;
         s.ui1Selections = me.ui1Selections;
         s.progressDismissal = me.progressDismissal;
+        s.personSeen = me.viewed;
+        s.bulkProgressDismissal = me.bulkProgressDismissal;
         s.fileLimits = { inline: me.inlineBudget, cap: me.uploadCap, ...(ui1 ? { ui1 } : {}) };
       });
       return me;
@@ -691,7 +694,7 @@ export class V2Session {
   }
 
   private feedUrl(): string {
-    const params = new URLSearchParams({ after: String(this.cursor) });
+    const params = new URLSearchParams({ after: String(this.cursor), api_version: API_VERSION });
     if (this.continuation) {
       params.set('features', 'shared_messages');
       params.set('continuation', this.continuation);
@@ -899,6 +902,70 @@ export class V2Session {
   }
 
   // ---------- writes ----------
+
+  /**
+   * Seen (viewed): the person looked at these items, at the revisions shown.
+   * Agents are never told. One item is one write; several (Mark all seen) are
+   * the displayed snapshot in one request, whose items arrive by the feed. A
+   * repeat converges, so there is no Idempotency-Key; nothing is shown on
+   * failure, and the next open or Mark all seen writes again.
+   */
+  async markSeen(ms: HeldMessage[]): Promise<void> {
+    const s = this.store.state;
+    if (!s.personSeen || !this.canWrite(s)) return;
+    const rows = ms.filter((m) => m.v2 && !m.v2.shared && m.v2.viewed !== true)
+      .map((m) => ({ item_id: m.v2!.item_id, request_revision: m.revision }));
+    if (!rows.length) return;
+    if (rows.length > 1) {
+      await this.bulkRows('/items/viewed', 'viewed', rows);
+      return;
+    }
+    try {
+      const r = await call(this.api, `/items/${seg(rows[0].item_id)}/viewed`, {
+        op: 'viewed', method: 'POST', automatic: true, json: { request_revision: rows[0].request_revision },
+      });
+      this.applyWrite(readWriteResult(r.body));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) this.ended();
+      else if (e instanceof ApiError && e.token === 'account_paused') this.inactive();
+    }
+  }
+
+  /**
+   * A bulk write of a displayed snapshot. Per the contract: a lost response
+   * resends the exact snapshot; after a valid response only the rows marked
+   * `retryable` are sent again, unchanged. Items arrive by the feed. True when
+   * nothing is left unconfirmed (stale and ineligible rows are settled by sync).
+   */
+  private async bulkRows(path: string, op: string, rows: { item_id: string; request_revision: number }[]): Promise<boolean> {
+    let pending = rows;
+    for (let attempt = 0; attempt < 2 && pending.length; attempt++) {
+      try {
+        const r = await call(this.api, path, { op, method: 'POST', json: { items: pending } });
+        const results = (r.body as { results?: { outcome?: string }[] } | null)?.results;
+        pending = Array.isArray(results) ? pending.filter((_, i) => results[i]?.outcome === 'retryable') : [];
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) this.ended();
+        else if (e instanceof ApiError && e.token === 'account_paused') this.inactive();
+        if (!(e instanceof NetworkError) && !(e instanceof ApiError && e.retryable)) return false;
+      }
+    }
+    return pending.length === 0;
+  }
+
+  /** Clear completed: every given bar in one request where the Server takes it, else one by one. */
+  async dismissProgressAll(ms: HeldMessage[]): Promise<boolean> {
+    const s = this.store.state;
+    if (!s.bulkProgressDismissal) {
+      for (const m of ms) await this.dismissProgress(m);
+      return true;
+    }
+    if (!s.progressDismissal || !this.canWrite(s)) return true;
+    const rows = ms.filter((m) => m.v2 && isProgress(m.payload) && !m.v2.progressDismissed)
+      .map((m) => ({ item_id: m.v2!.item_id, request_revision: m.revision }));
+    if (!rows.length) return true;
+    return this.bulkRows('/items/dismiss', 'dismiss', rows);
+  }
 
   /** Dismissal has its own submission state: it never answers or marks Seen. */
   async dismissProgress(m: HeldMessage): Promise<void> {

@@ -8,6 +8,7 @@ import type { ChatSend, HeldMessage, PickedFile, Thread, Turn } from '../state/t
 import { formatSize } from './format';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
+import { UpdatePlaceholder } from './UpdatePlaceholder';
 
 export interface ChatProps {
   message: HeldMessage;
@@ -65,8 +66,19 @@ function TurnCaption({ caption }: { caption: Caption | null }) {
   );
 }
 
+const HIDDEN_TURN_KINDS = ['lifecycle', 'revision', 'availability', 'result'];
+
+function isUnknownTurn(turn: Turn): boolean {
+  return !isConversationTurn(turn) && !HIDDEN_TURN_KINDS.includes(turn.kind);
+}
+
 function isConversationTurn(turn: Turn): boolean {
   return turn.kind === 'discussion' || turn.kind === 'reply';
+}
+
+/** What the conversation lists: replies, and the placeholder for an entry kind this build does not know. */
+function isShownTurn(turn: Turn): boolean {
+  return isConversationTurn(turn) || isUnknownTurn(turn);
 }
 
 /** An incoming turn's speaker, with the connection an agent, connector or Harklight entry came through. */
@@ -87,6 +99,14 @@ function ConversationTurn(p: {
 }) {
   const { turn } = p;
   const mine = isOwnTurn(turn);
+  if (isUnknownTurn(turn)) {
+    return (
+      <div ref={p.turnRef} class="turn">
+        <span class="who">{mine ? 'You' : whoLabel(turn, p.sender)}{turn.postedAt != null && ` · ${chatTime(turn.postedAt)}`}</span>
+        <UpdatePlaceholder />
+      </div>
+    );
+  }
   return (
     <div ref={p.turnRef} class={mine ? 'turn turn--me' : 'turn'}
       data-seq={isIncomingReply(turn) && turn.seq !== null ? turn.seq : undefined}>
@@ -137,7 +157,7 @@ export function SavedConversation(p: Pick<ChatProps, 'thread' | 'replyTarget' | 
   const content = useRef<HTMLElement>(null);
   const target = useRef<HTMLDivElement>(null);
   const turns = p.thread?.turns ?? [];
-  const shown = turns.filter(isConversationTurn);
+  const shown = turns.filter(isShownTurn);
   const targetAvailable = shown.some((turn) => turn.id === p.replyTarget);
   useEffect(() => {
     if (targetAvailable) target.current?.scrollIntoView({ block: 'nearest' });
@@ -210,7 +230,7 @@ export function Chat(p: ChatProps) {
   const availability = p.message.v2?.availability ?? p.thread?.availability ?? null;
   const closed = p.message.v2?.shared?.chat_writable === false || chatTimedOut(p.message);
   const away = availability === 'not_listening' || availability === 'gone';
-  const shown = turns.filter(isConversationTurn);
+  const shown = turns.filter(isShownTurn);
   const empty = shown.length === 0 && pending.length === 0;
 
   const submit = () => {
