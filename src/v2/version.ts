@@ -4,3 +4,9 @@
  * the live-update URL, where a browser cannot set a header.
  */
 export const API_VERSION = '2026-12-09';
+
+/**
+ * The API version that keeps Seen (viewed) apart from Acknowledged: items carry
+ * `acknowledged` and `seen`, and acknowledging is POST /items/{id}/acknowledge.
+ */
+export const SEEN_VERSION = '2026-12-16';

@@ -5,6 +5,7 @@
 
 import { parse, RawNumber } from '../state/json';
 import type { Json, JsonObject } from '../state/types';
+import { SEEN_VERSION } from './version';
 
 export interface FileRef {
   file_id: string;
@@ -295,9 +296,11 @@ const ANSWER_KINDS: Answer['kind'][] = ['seen', 'reply', 'default', 'no_comment'
 
 function readAnswer(v: unknown): Answer | undefined {
   const o = obj(v);
-  if (!o || !ANSWER_KINDS.includes(o.kind as Answer['kind'])) return undefined;
+  // From API version 2026-12-16 an acknowledgement is kind `acknowledged`.
+  const kind = o?.kind === 'acknowledged' ? 'seen' : o?.kind;
+  if (!o || !ANSWER_KINDS.includes(kind as Answer['kind'])) return undefined;
   return {
-    kind: o.kind as Answer['kind'],
+    kind: kind as Answer['kind'],
     ...(typeof o.text === 'string' ? { text: o.text } : {}),
     ...('value' in o && o.value !== undefined ? { value: o.value as Json } : {}),
     ...(typeof o.id === 'string' ? { id: o.id } : {}),
@@ -459,8 +462,11 @@ export function readItem(v: unknown): Item | null {
     ...(shared ? { shared } : {}),
     message: message as JsonObject,
     files: readFiles(o.files),
-    seen: o.seen === true,
-    ...(typeof o.viewed === 'boolean' ? { viewed: o.viewed } : {}),
+    // From API version 2026-12-16 the checkmark is `acknowledged` and `seen`
+    // is Seen (viewed); before it, `seen` is the checkmark and Seen is absent.
+    ...(typeof o.acknowledged === 'boolean'
+      ? { seen: o.acknowledged, viewed: o.seen === true }
+      : { seen: o.seen === true }),
     progress_dismissed: o.progress_dismissed === true,
     ...(int(o.next_update_due_at_ms, 0) !== null ? { next_update_due_at_ms: o.next_update_due_at_ms as number } : {}),
     ...(int(o.progress_updated_at_ms, 0) !== null ? { progress_updated_at_ms: o.progress_updated_at_ms as number } : {}),
@@ -596,7 +602,7 @@ export interface Me {
   sharedMessages: boolean;
   choiceNotes: boolean;
   progressDismissal: boolean;
-  /** Seen (viewed) per item, apart from Acknowledged. */
+  /** Seen (viewed) per item, apart from Acknowledged: API version SEEN_VERSION or later applied. */
   viewed: boolean;
   /** Clear completed in one request: POST /v2/items/dismiss. */
   bulkProgressDismissal: boolean;
@@ -631,7 +637,7 @@ export function readMe(v: unknown): Me | null {
     sharedMessages: obj(o.features)?.shared_messages === true,
     choiceNotes: obj(o.features)?.choice_notes === true,
     progressDismissal: obj(o.features)?.progress_dismissal === true,
-    viewed: obj(o.features)?.viewed === true,
+    viewed: (readApi(o.api)?.version ?? '') >= SEEN_VERSION,
     bulkProgressDismissal: obj(o.features)?.bulk_progress_dismissal === true && obj(o.features)?.progress_dismissal === true,
     ui1Selections: obj(o.features)?.ui1_selections === true,
     personId: id(obj(o.principal)?.person_id),

@@ -133,6 +133,7 @@ function terminalOf(w, m) {
         ...(o.kind === 'choice' ? { id: o.id, label: o.label, ...(typeof o.note === 'string' ? { note: o.note } : {}) } : {}),
       }
     : null;
+  if (answer?.kind === 'seen' && w.seenVersion) answer.kind = 'acknowledged';
   return { state, at_ms, ...(answer ? { answer } : {}), ...(t.answer_selections ? { selections: t.answer_selections } : {}), by_this_person: state === 'answered' };
 }
 
@@ -261,9 +262,12 @@ function itemOf(w, m) {
     request_revision: m.revision,
     message: m.payload,
     files: (m.files ?? []).map((f) => fileRef(w, f)),
-    seen: m.seenRevision === m.revision,
-    // Seen (viewed), per request revision, when the Server keeps it.
-    ...(w.viewed && !m.shared ? { viewed: m.viewedRevision === m.revision } : {}),
+    // A Server with API version 2026-12-16 keeps items in that shape: the
+    // checkmark is `acknowledged` and `seen` is Seen (viewed), per request
+    // revision. Requests declaring an older version get today's shape (send()).
+    ...(w.seenVersion
+      ? { acknowledged: m.seenRevision === m.revision, seen: !m.shared && m.viewedRevision === m.revision }
+      : { seen: m.seenRevision === m.revision }),
     progress_dismissed: m.progressDismissed === true,
     ...(w.progressReminders && m.payload.progress !== undefined ? {
       progress_updated_at_ms: m.progressUpdatedAt ?? firstSeen.get(m),
@@ -335,9 +339,39 @@ function withRev(w, id, data) {
 
 // ---------- HTTP ----------
 
+export const SEEN_VERSION = '2026-12-16';
+const BASELINE_VERSION = '2026-12-09';
+
+/**
+ * Today's (baseline) shape of a 2026-12-16 body, as the Server's version-change
+ * file translates it for a client that declared an older version: the
+ * checkmark is `seen` again, Seen (viewed) is absent, and an acknowledged
+ * answer is kind `seen`.
+ */
+export function olderShape(x) {
+  if (Array.isArray(x)) return x.map(olderShape);
+  if (!x || typeof x !== 'object') return x;
+  const out = {};
+  for (const [k, v] of Object.entries(x)) out[k] = olderShape(v);
+  if (typeof out.item_id === 'string' && typeof out.acknowledged === 'boolean') {
+    out.seen = out.acknowledged;
+    delete out.acknowledged;
+  }
+  if (out.kind === 'acknowledged' && !('item_id' in out)) out.kind = 'seen';
+  return out;
+}
+
+/** The version a request declared, or a test's stand-in for a later build's pin. */
+function declared(w, req, url) {
+  return w.clientVersion ?? req.headers['harklight-api-version'] ?? url.searchParams.get('api_version') ?? null;
+}
+
 function send(res, status, body, headers = {}) {
-  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'request-id': res.requestId, ...headers });
-  res.end(JSON.stringify(body));
+  res.writeHead(status, {
+    'content-type': 'application/json', 'cache-control': 'no-store', 'request-id': res.requestId,
+    ...(res.apiVersion ? { 'harklight-api-version': res.apiVersion } : {}), ...headers,
+  });
+  res.end(JSON.stringify(res.older ? olderShape(body) : body));
 }
 
 function fail(res, status, error, { retryAfter = 0, ...extra } = {}) {
@@ -387,6 +421,12 @@ export async function serveV2(req, res, url, w, ctx) {
     if (origin && origin !== `http://${req.headers.host}`) return fail(res, 403, 'forbidden');
   }
   syncV2(w);
+  // A versioned Server answers in the newest version not later than the one declared.
+  const newShapes = !!w.seenVersion && (declared(w, req, url) ?? '') >= SEEN_VERSION;
+  if (w.seenVersion) {
+    res.apiVersion = newShapes ? SEEN_VERSION : BASELINE_VERSION;
+    res.older = !newShapes;
+  }
 
   if (method === 'PUT' && p === '/devices/me/focus') {
     const body = JSON.parse((await readBody(req)).toString());
@@ -419,10 +459,11 @@ export async function serveV2(req, res, url, w, ctx) {
         retention_days: 30,
       },
       features: { progress_dismissal: w.progressDismissal === true,
-        ...(w.viewed ? { viewed: true } : {}), ...(w.progressReminders ? { progress_reminders: true } : {}),
+        ...(w.progressReminders ? { progress_reminders: true } : {}),
         ...(w.bulkProgressDismissal ? { bulk_progress_dismissal: true } : {}), choice_notes: w.choiceNotes === true, ui1_selections: w.ui1Selections === true, server_matched_push_routing: true, priority_level_editing: true,
         ...(w.sharedMessages !== undefined ? { shared_messages: w.sharedMessages } : {}) },
       ...(w.sharedViewer ? { principal: { kind: 'person', person_id: w.sharedViewer.id } } : {}),
+      ...(w.seenVersion ? { api: { version: res.apiVersion, oldest: BASELINE_VERSION, newest: SEEN_VERSION } } : {}),
     });
   }
   if (method === 'GET' && p === '/inbox') {
@@ -480,7 +521,7 @@ export async function serveV2(req, res, url, w, ctx) {
   }
 
   // Bulk Seen (viewed) and bulk Progress dismissal: one result per row, in order.
-  if (method === 'POST' && ((p === '/items/viewed' && w.viewed) || (p === '/items/dismiss' && w.bulkProgressDismissal))) {
+  if (method === 'POST' && ((p === '/items/seen' && newShapes) || (p === '/items/dismiss' && w.bulkProgressDismissal))) {
     let body;
     try {
       body = JSON.parse((await readBody(req)).toString() || '{}');
@@ -491,16 +532,16 @@ export async function serveV2(req, res, url, w, ctx) {
       return fail(res, 400, 'invalid_field', { field: 'items' });
     }
     w.bulkWrites = [...(w.bulkWrites ?? []), { path: p, items: body.items }];
-    const viewed = p === '/items/viewed';
+    const viewed = p === '/items/seen';
     const results = body.items.map((r) => {
       const it = findItem(w, r.item_id);
       const out = (outcome) => ({ item_id: r.item_id, request_revision: r.request_revision, outcome });
       if (!it || it.shared || (!viewed && !(it.payload.message_type === 'fyi' && 'progress' in it.payload))) return out('ineligible');
       if (r.request_revision !== it.revision) return out('stale');
       if (viewed) {
-        if (it.viewedRevision === it.revision) return out('already_viewed');
+        if (it.viewedRevision === it.revision) return out('already_seen');
         it.viewedRevision = it.revision;
-        return out('viewed');
+        return out('seen');
       }
       if (it.progressDismissed) return out('already_dismissed');
       it.progressDismissed = true;
@@ -515,7 +556,10 @@ export async function serveV2(req, res, url, w, ctx) {
   const item = findItem(w, decodeURIComponent(m[1]));
   if (!item || (item.shared && !sharedEnabled(req, w))) return fail(res, 404, 'not_found');
   const k = key(item.sender_id, item.message_id);
-  const sub = m[2] ?? '';
+  // In 2026-12-16, /seen is Seen (viewed) and /acknowledge is today's /seen.
+  // No version has a /viewed route; ' viewed' is the fake's internal name for Seen.
+  const sub = newShapes && m[2] === '/seen' ? ' viewed' : newShapes && m[2] === '/acknowledge' ? '/seen'
+    : (!newShapes && m[2] === '/acknowledge') || m[2] === '/viewed' ? '/not-found' : (m[2] ?? '');
   if (method === 'GET' && sub === '') return send(res, 200, { rev: v.rev, item: withRev(w, itemIdOf(item), itemOf(w, item)) });
   const revision = /^\/revisions\/([0-9]+)$/.exec(sub);
   if (method === 'GET' && revision) {
@@ -556,7 +600,7 @@ export async function serveV2(req, res, url, w, ctx) {
       return [200, done()];
     });
   }
-  if (method === 'POST' && sub === '/viewed' && w.viewed) {
+  if (method === 'POST' && sub === ' viewed') {
     if (item.shared) return fail(res, 400, 'unsupported');
     if (Object.keys(body).length !== 1 || !Number.isSafeInteger(body.request_revision)) return fail(res, 400, 'invalid_field', { field: 'request_revision' });
     if (body.request_revision !== item.revision) return fail(res, 409, 'stale_request', { field: 'request_revision' });
@@ -575,6 +619,8 @@ export async function serveV2(req, res, url, w, ctx) {
           ? { ...member, seen_revision: item.revision, seen_at_ms: member.seen_at_ms ?? Date.now() } : member) };
       } else if (Object.keys(body).length) return [400, { error: 'invalid_field', retryable: false }];
       item.seenRevision = item.revision;
+      // Acknowledging also marks the item Seen.
+      item.viewedRevision = item.revision;
       w.opens = (w.opens ?? 0) + 1;
       return [200, done()];
     });
@@ -826,7 +872,7 @@ function changes(req, res, url, w) {
         if (c.rev <= this.sent) continue;
         this.sent = c.rev;
         if (!visibleChange(c, shared, w)) continue;
-        res.write(`id: ${c.rev}\nevent: ${c.kind}\ndata: ${JSON.stringify(c.data)}\n\n`);
+        res.write(`id: ${c.rev}\nevent: ${c.kind}\ndata: ${JSON.stringify(res.older ? olderShape(c.data) : c.data)}\n\n`);
       }
     },
     close(reason) {
@@ -859,7 +905,8 @@ export function v2Control(w, what, body) {
       return true;
     case 'progress-seen':
       // The Server parts of the Seen and Progress contract, each advertised in /me.
-      w.viewed = body.viewed === true;
+      // A Server that serves API version 2026-12-16 (Seen kept apart from Acknowledged).
+      w.seenVersion = body.version === true;
       w.progressReminders = body.reminders === true;
       w.bulkProgressDismissal = body.bulkDismiss === true;
       syncV2(w);
@@ -873,6 +920,10 @@ export function v2Control(w, what, body) {
       syncV2(w);
       return true;
     }
+    case 'client-version':
+      // Stand in for a build whose pin is this version, whatever the page declares.
+      w.clientVersion = body.version ?? undefined;
+      return true;
     case 'progress-seen-writes':
       return { bulk: w.bulkWrites ?? [], single: w.viewedWrites ?? 0 };
     case 'ui1-selections':

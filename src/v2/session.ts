@@ -910,11 +910,11 @@ export class V2Session {
       .map((m) => ({ item_id: m.v2!.item_id, request_revision: m.revision }));
     if (!rows.length) return;
     if (rows.length > 1) {
-      await this.bulkRows('/items/viewed', 'viewed', rows);
+      await this.bulkRows('/items/seen', 'viewed', rows);
       return;
     }
     try {
-      const r = await call(this.api, `/items/${seg(rows[0].item_id)}/viewed`, {
+      const r = await call(this.api, `/items/${seg(rows[0].item_id)}/seen`, {
         op: 'viewed', method: 'POST', automatic: true, json: { request_revision: rows[0].request_revision },
       });
       this.applyWrite(readWriteResult(r.body));
@@ -1097,7 +1097,8 @@ export class V2Session {
       return;
     }
     const w: FrozenWrite = {
-      type: 'v2', op: 'seen', method: 'POST', path: `/items/${seg(current.v2.item_id)}/seen`,
+      // From API version 2026-12-16 (personSeen) the checkmark is /acknowledge; /seen is Seen.
+      type: 'v2', op: 'seen', method: 'POST', path: `/items/${seg(current.v2.item_id)}/${this.store.state.personSeen ? 'acknowledge' : 'seen'}`,
       body: current.v2.shared ? { request_revision: current.revision } : {}, key: newKey(), explicit: true,
     };
     this.store.update((s) => {

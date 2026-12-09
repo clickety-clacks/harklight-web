@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 // Seen (the person viewed it; eye) kept apart from Acknowledged (the
 // checkmark action agents are told about), with the progressSeen flag on and
-// a Server that keeps Seen (features.viewed).
+// a Server that serves API version 2026-12-16. Until the build's pin moves to
+// that version, the fake stands in for such a build ('client-version').
 
 const fake = (page: Page, what: string, data: unknown = {}) => page.request.post(`/__fake/${what}`, { data });
 const SEEN_ACTION = { schema: 'attention-client.actions/1', actions: [{ id: 'seen', label: 'Seen', kind: 'value', value: 'seen' }] };
@@ -13,11 +14,12 @@ const progress = (percent: number, reported: number[], at = new Date().toISOStri
   segments: reported.map((r, i) => ({ stage: `Step ${i + 1}`, width: 0, reported_percent: r })),
 });
 
-async function setup(page: Page, { width = 1400, server = { viewed: true, reminders: true, bulkDismiss: true } } = {}) {
+async function setup(page: Page, { width = 1400, server = { version: true, reminders: true, bulkDismiss: true }, pin = '2026-12-16' as string | null } = {}) {
   await fake(page, 'reset');
   await fake(page, 'progress-seen-flag', { on: true });
   await fake(page, 'progress-dismissal', { on: true });
   await fake(page, 'progress-seen', server);
+  if (pin) await fake(page, 'client-version', { version: pin });
   await fake(page, 'send', { chat: true, message: { sender_id: 'agent:ops', message_id: 'q-1', title: 'Approve the rollout', message_type: 'request', answer_ui: OK_ACTION } });
   await fake(page, 'send', { chat: true, message: { sender_id: 'agent:ops', message_id: 'n-1', title: 'Heads up on the rota', message_type: 'request', answer_ui: SEEN_ACTION } });
   await fake(page, 'send', { chat: true, message: { sender_id: 'agent:news', message_id: 'fyi-1', title: 'Weekly note', message_type: 'fyi', body: 'Plain FYI', answer_ui: SEEN_ACTION } });
@@ -41,8 +43,8 @@ test('opening a message marks it Seen; Acknowledged stays a separate checkmark a
   // Opening never acknowledges: the agent hears nothing.
   const inbox = await (await page.request.get('/v2/inbox')).json();
   const item = inbox.items.find((i: { message: { title: string } }) => i.message.title === 'Approve the rollout');
-  expect(item.viewed).toBe(true);
-  expect(item.seen).toBe(false);
+  expect(item.seen).toBe(true);
+  expect(item.acknowledged).toBe(false);
 });
 
 test('row actions: the eye marks Seen and the checkmark Acknowledges', async ({ page }) => {
@@ -56,12 +58,12 @@ test('row actions: the eye marks Seen and the checkmark Acknowledges', async ({ 
   await expect(r.locator('.unseen-dot')).toHaveCount(0);
   await r.hover();
   await r.getByRole('button', { name: 'Acknowledge: Heads up on the rota' }).click();
-  // Acknowledged is today's Seen answer on the wire, which the agent is told about.
+  // Acknowledged is the answer the agent is told about (kind `acknowledged` in 2026-12-16).
   await expect.poll(async () => {
     const inbox = await (await page.request.get('/v2/inbox')).json();
     const item = inbox.items.find((i: { message: { title: string } }) => i.message.title === 'Heads up on the rota');
-    return item.terminal?.answer?.kind ?? (item.seen ? 'seen' : null);
-  }).toBe('seen');
+    return item.terminal?.answer?.kind ?? (item.acknowledged ? 'acknowledged' : null);
+  }).toBe('acknowledged');
 });
 
 test("the list's Mark all seen marks normal messages only", async ({ page }) => {
@@ -103,7 +105,7 @@ test('the FYI digest Mark all seen sends the FYIs in one request', async ({ page
   await page.getByRole('navigation', { name: 'FYI list controls' }).getByRole('button', { name: 'Mark all seen' }).click();
   await expect(page.locator('.fyi-unseen')).toHaveText('0 unseen');
   const { bulk } = await writes(page);
-  expect(bulk.map((b) => b.path)).toEqual(['/items/viewed']);
+  expect(bulk.map((b) => b.path)).toEqual(['/items/seen']);
 });
 
 test('Progress: opening the page marks nothing, opening a bar marks it, Mark all seen marks the rest, and a new update is unseen again', async ({ page }) => {
@@ -158,7 +160,7 @@ test('Clear completed clears every 100% bar in one request', async ({ page }) =>
 });
 
 test('a Server without Seen shows no eye, no unseen marks and no Mark all seen', async ({ page }) => {
-  await setup(page, { server: { viewed: false, reminders: false, bulkDismiss: false } });
+  await setup(page, { server: { version: false, reminders: false, bulkDismiss: false }, pin: null });
   await expect(page.locator('.unseen-dot')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Mark all seen' })).toHaveCount(0);
   await expect(summary(page)).toHaveAccessibleName('Open Progress, 2 bars');
@@ -187,11 +189,11 @@ test('shared (group) items are outside Seen: never drawn unseen, no eye, not in 
 test('rows a bulk write reports retryable are sent again unchanged', async ({ page }) => {
   await setup(page);
   const bodies: unknown[] = [];
-  await page.route('**/v2/items/viewed', async (route) => {
+  await page.route('**/v2/items/seen', async (route) => {
     const body = route.request().postDataJSON() as { items: { item_id: string; request_revision: number }[] };
     bodies.push(body);
     if (bodies.length === 1) {
-      return route.fulfill({ json: { results: body.items.map((r, i) => ({ ...r, outcome: i === 0 ? 'retryable' : 'viewed' })) } });
+      return route.fulfill({ json: { results: body.items.map((r, i) => ({ ...r, outcome: i === 0 ? 'retryable' : 'seen' })) } });
     }
     await route.continue();
   });
@@ -210,8 +212,23 @@ test('a Clear completed the Server could not confirm says so', async ({ page }) 
 });
 
 test('without Seen on the Server, the FYI list keeps its bulk action, as Acknowledge all', async ({ page }) => {
-  await setup(page, { server: { viewed: false, reminders: false, bulkDismiss: false } });
+  await setup(page, { server: { version: false, reminders: false, bulkDismiss: false }, pin: null });
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
   await page.getByRole('button', { name: 'Acknowledge all' }).click();
   await expect(page.locator('.fyi-entries .fyi-item')).toHaveCount(0);
+});
+
+test('a build pinned before 2026-12-16 gets today\'s shapes from a versioned Server: no Seen, and Acknowledge is /seen', async ({ page }) => {
+  await setup(page, { pin: null });
+  await expect(page.locator('.unseen-dot')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Mark all seen' })).toHaveCount(0);
+  const me = await (await page.request.get('/v2/me', { headers: { 'harklight-api-version': '2026-12-09' } })).json();
+  expect(me.api).toEqual({ version: '2026-12-09', oldest: '2026-12-09', newest: '2026-12-16' });
+  await page.getByRole('button', { name: /^Open FYIs/ }).click();
+  await page.getByRole('button', { name: 'Acknowledge all' }).click();
+  await expect(page.locator('.fyi-entries .fyi-item')).toHaveCount(0);
+  const inbox = await (await page.request.get('/v2/inbox', { headers: { 'harklight-api-version': '2026-12-09' } })).json();
+  const item = inbox.items.find((i: { message: { title: string } }) => i.message.title === 'Weekly note');
+  expect(item.acknowledged).toBeUndefined();
+  expect(item.terminal?.answer?.kind ?? (item.seen ? 'seen' : null)).toBe('seen');
 });
