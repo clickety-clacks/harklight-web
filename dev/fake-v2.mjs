@@ -125,12 +125,13 @@ function terminalOf(w, m) {
   const state = ['answered', 'cleared', 'expired', 'superseded'].includes(t.state) ? t.state : 'answered';
   // Terminal.answer is the person-facing answer outcome, carried as it is.
   const o = t.terminal_kind === 'no_comment' ? { kind: 'no_comment' } : t.answer_outcome;
-  const answer = o && ['seen', 'reply', 'default', 'no_comment', 'choice', 'result'].includes(o.kind)
+  const answer = o && ['seen', 'reply', 'default', 'no_comment', 'choice', 'result', 'groups'].includes(o.kind)
     ? {
         kind: o.kind,
         ...(typeof o.text === 'string' ? { text: o.text } : {}),
         ...((o.kind === 'default' || o.kind === 'result') && 'value' in o ? { value: o.value } : {}),
         ...(o.kind === 'choice' ? { id: o.id, label: o.label, ...(typeof o.note === 'string' ? { note: o.note } : {}) } : {}),
+        ...(o.kind === 'groups' ? { groups: o.groups } : {}),
       }
     : null;
   return { state, at_ms, ...(answer ? { answer } : {}), ...(t.answer_selections ? { selections: t.answer_selections } : {}), by_this_person: state === 'answered' };
@@ -571,6 +572,29 @@ export async function serveV2(req, res, url, w, ctx) {
 }
 
 /** Answer validation and effect, as the contract's section 5 states it. */
+function answerGroups(w, body, item, k, ctx, done) {
+  const ui = item.payload.answer_ui;
+  const groups = ui?.schema === 'attention-client.choice-groups/1' ? ui.groups : null;
+  const others = Object.keys(body).filter((x) => x !== 'request_revision' && x !== 'groups');
+  if (!groups || others.length || !Array.isArray(body.groups) || body.groups.length !== groups.length) return [400, { error: 'invalid_field', field: 'groups', retryable: false }];
+  if (item.terminal) return [409, { error: 'already_answered', retryable: false }];
+  if (body.request_revision !== item.revision) return [409, { error: 'stale_request', retryable: false }];
+  const outcomes = [];
+  for (const g of groups) {
+    const a = body.groups.find((x) => x.id === g.id);
+    if (!a) return [400, { error: 'invalid_field', field: 'groups', retryable: false }];
+    if ('choice' in a) {
+      const c = g.actions.find((x) => x.id === a.choice && x.kind === 'value');
+      if (!c) return [400, { error: 'invalid_field', field: 'choice', retryable: false }];
+      outcomes.push({ id: g.id, answer: { kind: 'choice', id: c.id, label: c.label, ...(a.comment?.trim() ? { note: a.comment.trim() } : {}) } });
+    } else if (typeof a.comment === 'string') outcomes.push({ id: g.id, answer: { kind: 'reply', text: a.comment } });
+    else return [400, { error: 'invalid_field', field: 'groups', retryable: false }];
+  }
+  ctx.terminate(k, { state: 'answered', by: 'answer', answer_outcome: { kind: 'groups', groups: outcomes } });
+  w.lastAnswer = { key: k, answer: Object.fromEntries(body.groups.map((a) => [a.id, a.choice ?? a.comment])) };
+  return [200, done()];
+}
+
 function answer(req, res, w, raw, body, item, k, ctx, done) {
   const idemKey = req.headers['idempotency-key'] ?? null;
   // What the request answers (answerFrames[].answer), for tests.
@@ -586,6 +610,8 @@ function answer(req, res, w, raw, body, item, k, ctx, done) {
   const record = () => (auto ? (w.answerResends = w.answerResends ?? []) : (w.answerFrames = w.answerFrames ?? [])).push({ op_id: idemKey, answer, body });
   const run = () => {
     const ui = item.payload.answer_ui;
+    // A grouped request (docs/grouped-choices.md in the Server): groups alone, one answer per group.
+    if ('groups' in body) return answerGroups(w, body, item, k, ctx, done);
     const actions = ui && ui.schema === 'attention-client.actions/1' && Array.isArray(ui.actions) ? ui.actions : [];
     // Selections ride with a result, only on a Server that takes them; an
     // older one refuses the unknown member like any other.

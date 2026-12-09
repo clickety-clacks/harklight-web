@@ -33,12 +33,14 @@ export function splitKey(key: string): MessageKey {
 export type LifecycleState = 'answered' | 'no_comment' | 'cleared' | 'expired' | 'superseded';
 
 export interface AnswerOutcome {
-  kind: 'seen' | 'reply' | 'no_comment' | 'default' | 'choice' | 'result';
+  kind: 'seen' | 'reply' | 'no_comment' | 'default' | 'choice' | 'result' | 'groups';
   text?: string;
   value?: Json;
   /** kind choice (client API v2): the matched answer action. */
   choice?: { id: string; label: string };
   note?: string;
+  /** kind groups: each question's own answer (choice or reply), in the item's group order. */
+  groups?: { id: string; answer: AnswerOutcome }[];
 }
 
 export interface Terminal {

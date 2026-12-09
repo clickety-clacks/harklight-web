@@ -10,9 +10,11 @@ import {
   messageType,
   title,
   type Choice,
+  type ChoiceGroup,
   seenWithoutAnswer,
 } from '../state/message';
 import type { LocalAnswer } from '../state/store';
+import type { GroupAnswer } from '../v2/session';
 import type { HeldMessage, Json, WireFile } from '../state/types';
 import { compose, emptyDraft, summarize, terminalScene, type Draft } from '../ui1/form';
 import { Scene, SubmittedAnswer } from '../ui1/Ui1Form';
@@ -25,7 +27,17 @@ export type AnswerChoice =
   | { kind: 'value'; choice: Choice; note?: string }
   | { kind: 'text'; choice: Choice; text: string }
   | { kind: 'no_comment' }
-  | { kind: 'ui1'; answer: unknown; summary: string; draft: Draft };
+  | { kind: 'ui1'; answer: unknown; summary: string; draft: Draft }
+  | { kind: 'groups'; answers: GroupAnswer[]; summary: string; draft: GroupsDraft };
+
+/** A grouped request's answers in progress: each question's pick, Other text and note. */
+export interface GroupsDraft {
+  picks: Record<string, string>;
+  texts: Record<string, string>;
+  notes: Record<string, string>;
+}
+
+const emptyGroups = (): GroupsDraft => ({ picks: {}, texts: {}, notes: {} });
 
 export interface DetailProps {
   message: HeldMessage;
@@ -75,6 +87,7 @@ export function Detail(p: DetailProps) {
   const [text, setText] = useState(() => held?.text ?? '');
   const [note, setNote] = useState(() => held?.note ?? '');
   const [draft, setDraft] = useState<Draft>(() => (held?.control === 'form' && held.draft ? (held.draft as Draft) : emptyDraft()));
+  const [groups, setGroups] = useState<GroupsDraft>(() => (held?.control === 'groups' && held.draft ? (held.draft as GroupsDraft) : emptyGroups()));
   const [formError, setFormError] = useState<string | null>(null);
 
   // The control the person tapped carries the submission's state: a spinner
@@ -122,7 +135,8 @@ export function Detail(p: DetailProps) {
 
   const choices = form.kind === 'choices' ? form.choices : form.kind === 'ui1' && form.reply ? [form.reply] : [];
   const replyFailed = failed && choices.some((c) => c.kind === 'text' && c.id === control);
-  const formFailed = failed && control === 'form';
+  // A grouped request's answer is held and retried like a custom form's.
+  const formFailed = failed && (control === 'form' || control === 'groups');
   // A failed written answer is held exactly as sent: Retry resends it, and
   // Edit, or typing into it, turns it back into a draft whose send is a new
   // answer.
@@ -132,19 +146,24 @@ export function Detail(p: DetailProps) {
   const barRetry = replyFrozen || formFrozen;
   // A picked choice carries its own spinner and the checkmark is only disabled;
   // a written reply or a form has no control of its own, so the checkmark spins.
-  const barSpins = sending && (control === 'form' || choices.some((c) => c.kind === 'text' && c.id === control));
+  const barSpins = sending && (control === 'form' || control === 'groups' || choices.some((c) => c.kind === 'text' && c.id === control));
   const pickedChoice = choices.find((c) => c.id === picked) ?? null;
   // A custom form's checkmark stays on while the message is open; what is
   // missing is said when it is pressed, as on the phone.
   const ready =
     picked === 'no_comment' ||
     form.kind === 'ui1' ||
+    (form.kind === 'groups' && form.groups.every((g) => groupAnswered(g, groups))) ||
     (!noteFrozen && pickedChoice !== null && (pickedChoice.kind === 'value' || text.trim() !== ''));
 
   const commit = () => {
     // A locked failed answer goes out only through Retry, or as a new send after Edit.
     if (!ready || !canAnswer || barRetry) return;
     if (picked === 'no_comment') p.onAnswer({ kind: 'no_comment' });
+    else if (form.kind === 'groups') {
+      const answers = form.groups.map((g) => groupAnswer(g, groups, !!form.choiceNotes));
+      p.onAnswer({ kind: 'groups', answers, summary: groupLines(form.groups, answers.map((a) => ({ id: a.id, answer: answerOf(form.groups, a) }))).map((l) => l.text).join(' · '), draft: groups });
+    }
     else if (form.kind === 'ui1' && !(form.reply && picked === form.reply.id)) {
       const c = compose(form.doc, draft);
       if (!c.ok) {
@@ -274,6 +293,17 @@ export function Detail(p: DetailProps) {
               picks={
                 form.kind === 'ui1' && submitted ? (
                   <SubmittedAnswer ctx={{ doc: form.doc, draft: submitted, onDraft: null, files: m.firstFiles, imageUrl: p.imageUrl }} />
+                ) : form.kind === 'groups' && !noComment ? (
+                  <GroupLines
+                    lines={groupLines(
+                      form.groups,
+                      m.terminal?.outcome?.kind === 'groups'
+                        ? (m.terminal.outcome.groups ?? [])
+                        : kept?.control === 'groups' && kept.draft
+                          ? form.groups.map((g) => ({ id: g.id, answer: answerOf(form.groups, groupAnswer(g, kept.draft as GroupsDraft, !!form.choiceNotes)) }))
+                          : [],
+                    )}
+                  />
                 ) : undefined
               }
             />
@@ -284,6 +314,7 @@ export function Detail(p: DetailProps) {
               by={terminal.speaker?.display_name}
               note={terminal.answer?.note}
               text={terminal.answer?.label ?? terminal.answer?.text ?? (terminal.answer?.kind === 'no_comment' ? 'No comment' : 'Answered')}
+              picks={form.kind === 'groups' && terminal.answer?.kind === 'groups' ? <GroupLines lines={groupLines(form.groups, terminal.answer.groups ?? [])} /> : undefined}
             />
           ))}
           {seenDone && !noAck && (
@@ -366,6 +397,80 @@ export function Detail(p: DetailProps) {
                 onRetry={p.onRetry}
               />
             </AnswerRadioGroup>
+          )}
+          {open && form.kind === 'groups' && (
+            <div class="choice-groups">
+              {form.groups.map((g) => {
+                const pick = groups.picks[g.id];
+                const writingHere = g.choices.some((c) => c.kind === 'text' && c.id === pick);
+                // Changing a failed answer is an edit: the next send is new.
+                const set = (part: keyof GroupsDraft, value: string) => {
+                  if (formFrozen) p.onEdit();
+                  setGroups((d) => ({ ...d, [part]: { ...d[part], [g.id]: value } }));
+                };
+                return (
+                  <div key={g.id} class="choice-group">
+                    <p class="cg-question">{g.question}</p>
+                    <AnswerRadioGroup label={g.question}>
+                      {g.choices.map((c) =>
+                        c.kind === 'text' ? (
+                          <ReplyCard
+                            key={c.id}
+                            choice={c}
+                            on={pick === c.id}
+                            text={groups.texts[g.id] ?? ''}
+                            status={null}
+                            disabled={!editable}
+                            frozen={false}
+                            onPick={() => {
+                              set('picks', c.id);
+                              if (picked === 'no_comment') setPicked(null);
+                            }}
+                            onText={(t) => set('texts', t)}
+                            onSubmit={commit}
+                            onEdit={p.onEdit}
+                          />
+                        ) : (
+                          <div key={c.id} class={form.choiceNotes && pick === c.id ? noteCardClass(null, false) : undefined}>
+                            <ChoiceCard
+                              choice={c}
+                              on={pick === c.id}
+                              compact={writingHere}
+                              status={null}
+                              disabled={!editable}
+                              onPick={() => {
+                                set('picks', c.id);
+                                if (picked === 'no_comment') setPicked(null);
+                              }}
+                              onRetry={p.onRetry}
+                            />
+                            {form.choiceNotes && pick === c.id && (
+                              <NoteField value={groups.notes[g.id] ?? ''} disabled={!editable} onInput={(v) => set('notes', v)} />
+                            )}
+                          </div>
+                        ),
+                      )}
+                    </AnswerRadioGroup>
+                  </div>
+                );
+              })}
+              <AnswerRadioGroup label="No comment">
+                <ChoiceCard
+                  choice={{ id: 'no_comment', label: 'No comment', kind: 'value', suggested: false }}
+                  on={picked === 'no_comment'}
+                  compact={false}
+                  status={statusOf('no_comment')}
+                  dim={sending && control !== 'no_comment'}
+                  disabled={!editable}
+                  onRetry={p.onRetry}
+                  onPick={() => {
+                    if (formFrozen) p.onEdit();
+                    setPicked('no_comment');
+                    setGroups(emptyGroups());
+                  }}
+                />
+              </AnswerRadioGroup>
+            </div>
           )}
           {open && form.kind === 'ui1' && (
             <div class="u-form">
@@ -644,3 +749,53 @@ function FailMark() {
   );
 }
 
+
+/** A group has its answer: a choice, or Other with some text. */
+function groupAnswered(g: ChoiceGroup, d: GroupsDraft): boolean {
+  const c = g.choices.find((c) => c.id === d.picks[g.id]);
+  return !!c && (c.kind === 'value' || (d.texts[g.id] ?? '').trim() !== '');
+}
+
+/** What is sent for one group: its choice with any note, or its Other text alone. */
+function groupAnswer(g: ChoiceGroup, d: GroupsDraft, notes: boolean): GroupAnswer {
+  const c = g.choices.find((c) => c.id === d.picks[g.id]);
+  if (c?.kind === 'value') {
+    const note = notes ? (d.notes[g.id] ?? '').trim() : '';
+    return { id: g.id, choice: c.id, ...(note ? { comment: note } : {}) };
+  }
+  return { id: g.id, comment: d.texts[g.id] ?? '' };
+}
+
+/** A sent group answer read as the Server's outcome reads, for the answered card before the Server's arrives. */
+function answerOf(groups: ChoiceGroup[], a: GroupAnswer): GroupOutcome {
+  const c = a.choice !== undefined ? groups.find((g) => g.id === a.id)?.choices.find((c) => c.id === a.choice) : undefined;
+  return c ? { kind: 'choice', label: c.label, ...(a.comment ? { note: a.comment } : {}) } : { kind: 'reply', text: a.comment };
+}
+
+/** One group's answer as the Server's outcome or the person's own view carries it. */
+type GroupOutcome = { kind: string; label?: string; choice?: { label: string }; text?: string; note?: string };
+
+/** Each question with its answer, in the request's group order. */
+function groupLines(groups: ChoiceGroup[], answers: { id: string; answer: GroupOutcome }[]) {
+  return groups.flatMap((g) => {
+    const a = answers.find((x) => x.id === g.id)?.answer;
+    if (!a) return [];
+    return [{ question: g.question, text: a.choice?.label ?? a.label ?? a.text ?? '', note: a.note }];
+  });
+}
+
+function GroupLines(p: { lines: { question: string; text: string; note?: string }[] }) {
+  return (
+    <dl class="an-groups">
+      {p.lines.map((l) => (
+        <div key={l.question}>
+          <dt>{l.question}</dt>
+          <dd>
+            {l.text}
+            {l.note && <div class="an-note">{l.note}</div>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

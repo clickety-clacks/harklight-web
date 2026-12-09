@@ -538,6 +538,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     if (!message) return;
     if (a.kind === 'no_comment') void session.noComment(message);
     else if (a.kind === 'value') void session.answer(message, a.choice.value as Json, a.choice.label, { control: a.choice.id, note: a.note });
+    else if (a.kind === 'groups') void session.answer(message, null, a.summary, { control: 'groups', groups: a.answers, draft: a.draft });
     else if (a.kind === 'ui1') void session.answer(message, a.answer as Json, a.summary, { control: 'form', draft: a.draft });
     else void session.answer(message, a.text, a.text, { control: a.choice.id, text: a.text });
   };

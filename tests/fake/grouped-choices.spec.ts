@@ -1,0 +1,127 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Grouped choices (Server docs/grouped-choices.md): one request asks several
+// questions; each has its own choices and its own Other, and every one is
+// answered before the checkmark sends them together.
+
+const control = (page: Page, path: string, data: unknown = {}) => page.request.post(`/__fake/${path}`, { data }).then((r) => r.json());
+
+const title = 'Plan the offsite';
+
+async function grouped(page: Page, notes = true) {
+  await control(page, 'reset');
+  await control(page, 'choice-notes', { on: notes });
+  await control(page, 'send', {
+    message: {
+      sender_id: 'example:planner', message_id: 'offsite', title, message_type: 'request',
+      answer_ui: {
+        schema: 'attention-client.choice-groups/1',
+        groups: [
+          { id: 'day', question: 'Which day?', actions: [
+            { id: 'tue', label: 'Tuesday', kind: 'value', value: 'tue' },
+            { id: 'thu', label: 'Thursday', kind: 'value', value: 'thu' },
+            { id: 'harklight:other', label: 'Other', kind: 'text' },
+          ] },
+          { id: 'place', question: 'Where?', actions: [
+            { id: 'office', label: 'Office', kind: 'value', value: { site: 'office' } },
+            { id: 'park', label: 'Park', kind: 'value', value: { site: 'park' } },
+            { id: 'harklight:other', label: 'Other', kind: 'text' },
+          ] },
+        ],
+      },
+    },
+  });
+  await page.goto('/inbox');
+  await page.getByTestId('row').filter({ hasText: title }).click();
+}
+
+const group = (page: Page, question: string) => page.getByRole('radiogroup', { name: question });
+const send = (page: Page) => page.getByRole('button', { name: 'Send answer' });
+
+test('each question shows its own choices and Other; the checkmark waits for every answer', async ({ page }) => {
+  await grouped(page);
+  await expect(page.getByText('Which day?', { exact: true })).toBeVisible();
+  await expect(page.getByText('Where?', { exact: true })).toBeVisible();
+  for (const q of ['Which day?', 'Where?']) await expect(group(page, q).getByRole('radio', { name: 'Other' })).toBeVisible();
+  await expect(send(page)).toBeDisabled();
+
+  await group(page, 'Which day?').getByRole('radio', { name: 'Tuesday' }).click();
+  await expect(send(page)).toBeDisabled();
+  // Other counts once it has text.
+  await group(page, 'Where?').getByRole('radio', { name: 'Other' }).click();
+  await expect(send(page)).toBeDisabled();
+  await group(page, 'Where?').getByRole('textbox', { name: 'Other' }).fill('The library meeting room');
+  await expect(send(page)).toBeEnabled();
+  // Picking in one group leaves the other's answer alone.
+  await group(page, 'Which day?').getByRole('radio', { name: 'Thursday' }).click();
+  await expect(group(page, 'Where?').getByRole('textbox', { name: 'Other' })).toHaveValue('The library meeting room');
+  await group(page, 'Which day?').getByRole('textbox', { name: 'Add a note' }).fill('Morning if possible');
+
+  await send(page).click();
+  const answered = page.getByTestId('answered');
+  await expect(answered).toContainText('Which day?');
+  await expect(answered).toContainText('Thursday');
+  await expect(answered).toContainText('Morning if possible');
+  await expect(answered).toContainText('Where?');
+  await expect(answered).toContainText('The library meeting room');
+  expect((await control(page, 'state')).answerFrames.at(-1).body).toEqual({
+    request_revision: 1,
+    groups: [
+      { id: 'day', choice: 'thu', comment: 'Morning if possible' },
+      { id: 'place', comment: 'The library meeting room' },
+    ],
+  });
+
+  // The answered item keeps each question's answer after a reload.
+  await page.reload();
+  await page.getByTestId('row').filter({ hasText: title }).click();
+  await expect(page.getByTestId('answered')).toContainText('Thursday');
+  await expect(page.getByTestId('answered')).toContainText('The library meeting room');
+});
+
+test('without choice notes no note field is offered and no note is sent', async ({ page }) => {
+  await grouped(page, false);
+  await group(page, 'Which day?').getByRole('radio', { name: 'Tuesday' }).click();
+  await expect(page.getByRole('textbox', { name: 'Add a note' })).toHaveCount(0);
+  await group(page, 'Where?').getByRole('radio', { name: 'Park' }).click();
+  await send(page).click();
+  await expect(page.getByTestId('answered')).toContainText('Park');
+  expect((await control(page, 'state')).answerFrames.at(-1).body).toEqual({
+    request_revision: 1,
+    groups: [{ id: 'day', choice: 'tue' }, { id: 'place', choice: 'park' }],
+  });
+});
+
+test('No comment answers the whole request', async ({ page }) => {
+  await grouped(page);
+  await group(page, 'Which day?').getByRole('radio', { name: 'Tuesday' }).click();
+  await page.getByRole('radio', { name: 'No comment' }).click();
+  await expect(group(page, 'Which day?').getByRole('radio', { name: 'Tuesday' })).toHaveAttribute('aria-checked', 'false');
+  await send(page).click();
+  await expect(page.getByTestId('answered')).toContainText('No comment');
+  expect((await control(page, 'state')).answerFrames.at(-1).body).toEqual({ request_revision: 1 });
+});
+
+test('a failed send keeps every answer for Retry with the same key; Edit makes a new send', async ({ page }) => {
+  await grouped(page);
+  await control(page, 'fail-answers', { on: true });
+  await group(page, 'Which day?').getByRole('radio', { name: 'Tuesday' }).click();
+  await group(page, 'Where?').getByRole('radio', { name: 'Office' }).click();
+  await send(page).click();
+  const retry = page.getByTestId('form-failed');
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(retry).toBeVisible();
+  let frames = (await control(page, 'state')).answerFrames;
+  expect(frames.at(-1)).toEqual(frames.at(-2));
+  const key = frames.at(-1).op_id;
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await control(page, 'fail-answers', { on: false });
+  await expect(group(page, 'Which day?').getByRole('radio', { name: 'Tuesday' })).toHaveAttribute('aria-checked', 'true');
+  await group(page, 'Where?').getByRole('radio', { name: 'Park' }).click();
+  await send(page).click();
+  await expect(page.getByTestId('answered')).toContainText('Park');
+  frames = (await control(page, 'state')).answerFrames;
+  expect(frames.at(-1).op_id).not.toBe(key);
+  expect(frames.at(-1).body.groups).toEqual([{ id: 'day', choice: 'tue' }, { id: 'place', choice: 'park' }]);
+});

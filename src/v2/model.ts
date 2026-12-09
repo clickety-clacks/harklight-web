@@ -10,7 +10,7 @@ import type { State } from '../state/store';
 import type { AnswerOutcome, HeldMessage, Terminal as HeldTerminal, Thread, Turn, WireFile } from '../state/types';
 import { keyOf, splitKey } from '../state/types';
 import { freeOrderValid, viewIndex, type FreeSection, type ListItem, type ServerView, type ViewEntry } from '../state/view';
-import type { Entry, FileRef, Item, Terminal } from './wire';
+import type { Answer, Entry, FileRef, Item, Terminal } from './wire';
 
 /** Bookkeeping the store does not draw: tombstones and which threads are wanted. */
 export class Model {
@@ -38,19 +38,22 @@ export function toWireFile(f: FileRef): WireFile {
   return { name: f.name, size: f.size, sha256: f.sha256, file_id: f.file_id, ...(f.content_type ? { content_type: f.content_type } : {}) };
 }
 
+function outcomeOf(a: Answer): AnswerOutcome {
+  return {
+    kind: a.kind,
+    text: a.text,
+    value: a.value,
+    ...(a.kind === 'choice' && a.note !== undefined ? { note: a.note } : {}),
+    ...(a.kind === 'choice' && a.id !== undefined ? { choice: { id: a.id, label: a.label ?? a.id } } : {}),
+    ...(a.kind === 'groups' && a.groups ? { groups: a.groups.map((g) => ({ id: g.id, answer: outcomeOf(g.answer) })) } : {}),
+  };
+}
+
 /** Today's terminal state from the item's. The answer is Terminal.answer, as the person sees it. */
 function terminalOf(t: Terminal | null | undefined, rev: number): HeldTerminal | null {
   if (!t) return null;
   if (t.state === 'retracted') return { state: 'cleared', seq: rev, retracted: true, outcome: null };
-  const outcome: AnswerOutcome | null = t.answer
-    ? {
-        kind: t.answer.kind,
-        text: t.answer.text,
-        value: t.answer.value,
-        ...(t.answer.kind === 'choice' && t.answer.note !== undefined ? { note: t.answer.note } : {}),
-        ...(t.answer.kind === 'choice' && t.answer.id !== undefined ? { choice: { id: t.answer.id, label: t.answer.label ?? t.answer.id } } : {}),
-      }
-    : null;
+  const outcome: AnswerOutcome | null = t.answer ? outcomeOf(t.answer) : null;
   if (t.state !== 'answered') return { state: t.state, seq: rev, retracted: false, outcome };
   return {
     state: outcome?.kind === 'no_comment' ? 'no_comment' : 'answered',
