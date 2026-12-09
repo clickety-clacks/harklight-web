@@ -21,7 +21,7 @@ export interface ClientSession {
    * never told. Does nothing on a Server without it. */
   markSeen?(ms: HeldMessage[]): Promise<void>;
   /** Clear completed: dismiss these Progress bars. */
-  dismissProgressAll?(ms: HeldMessage[]): Promise<void>;
+  dismissProgressAll?(ms: HeldMessage[]): Promise<boolean>;
   readConversation(m: HeldMessage): void;
   answer(m: HeldMessage, value: Json, label: string | null, opts?: { seen?: boolean; control: string; text?: string; note?: string; draft?: unknown }): Promise<void>;
   noComment(m: HeldMessage): Promise<void>;

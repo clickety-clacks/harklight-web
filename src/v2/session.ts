@@ -908,38 +908,55 @@ export class V2Session {
     const rows = ms.filter((m) => m.v2 && !m.v2.shared && m.v2.viewed !== true)
       .map((m) => ({ item_id: m.v2!.item_id, request_revision: m.revision }));
     if (!rows.length) return;
+    if (rows.length > 1) {
+      await this.bulkRows('/items/viewed', 'viewed', rows);
+      return;
+    }
     try {
-      if (rows.length === 1) {
-        const r = await call(this.api, `/items/${seg(rows[0].item_id)}/viewed`, {
-          op: 'viewed', method: 'POST', automatic: true, json: { request_revision: rows[0].request_revision },
-        });
-        this.applyWrite(readWriteResult(r.body));
-      } else {
-        await call(this.api, '/items/viewed', { op: 'viewed', method: 'POST', json: { items: rows } });
-      }
+      const r = await call(this.api, `/items/${seg(rows[0].item_id)}/viewed`, {
+        op: 'viewed', method: 'POST', automatic: true, json: { request_revision: rows[0].request_revision },
+      });
+      this.applyWrite(readWriteResult(r.body));
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) this.ended();
       else if (e instanceof ApiError && e.token === 'account_paused') this.inactive();
     }
   }
 
+  /**
+   * A bulk write of a displayed snapshot. Per the contract: a lost response
+   * resends the exact snapshot; after a valid response only the rows marked
+   * `retryable` are sent again, unchanged. Items arrive by the feed. True when
+   * nothing is left unconfirmed (stale and ineligible rows are settled by sync).
+   */
+  private async bulkRows(path: string, op: string, rows: { item_id: string; request_revision: number }[]): Promise<boolean> {
+    let pending = rows;
+    for (let attempt = 0; attempt < 2 && pending.length; attempt++) {
+      try {
+        const r = await call(this.api, path, { op, method: 'POST', json: { items: pending } });
+        const results = (r.body as { results?: { outcome?: string }[] } | null)?.results;
+        pending = Array.isArray(results) ? pending.filter((_, i) => results[i]?.outcome === 'retryable') : [];
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) this.ended();
+        else if (e instanceof ApiError && e.token === 'account_paused') this.inactive();
+        if (!(e instanceof NetworkError) && !(e instanceof ApiError && e.retryable)) return false;
+      }
+    }
+    return pending.length === 0;
+  }
+
   /** Clear completed: every given bar in one request where the Server takes it, else one by one. */
-  async dismissProgressAll(ms: HeldMessage[]): Promise<void> {
+  async dismissProgressAll(ms: HeldMessage[]): Promise<boolean> {
     const s = this.store.state;
     if (!s.bulkProgressDismissal) {
       for (const m of ms) await this.dismissProgress(m);
-      return;
+      return true;
     }
-    if (!s.progressDismissal || !this.canWrite(s)) return;
+    if (!s.progressDismissal || !this.canWrite(s)) return true;
     const rows = ms.filter((m) => m.v2 && isProgress(m.payload) && !m.v2.progressDismissed)
       .map((m) => ({ item_id: m.v2!.item_id, request_revision: m.revision }));
-    if (!rows.length) return;
-    try {
-      await call(this.api, '/items/dismiss', { op: 'dismiss', method: 'POST', json: { items: rows } });
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) this.ended();
-      else if (e instanceof ApiError && e.token === 'account_paused') this.inactive();
-    }
+    if (!rows.length) return true;
+    return this.bulkRows('/items/dismiss', 'dismiss', rows);
   }
 
   /** Dismissal has its own submission state: it never answers or marks Seen. */

@@ -464,10 +464,11 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     const m = s.messages.get(k);
     if (m) void session.markSeen?.([m]);
   });
-  const unviewedRows = useMemo(() => progressPage && s.personSeen ? rows.filter((r) => !personSeen(r.message)) : [], [progressPage, s.personSeen, rows]);
+  const unviewedRows = useMemo(() => progressPage && s.personSeen ? rows.filter((r) => !r.message.v2?.shared && !personSeen(r.message)) : [], [progressPage, s.personSeen, rows]);
   const markAllRowsSeen = useEvent(() => void session.markSeen?.(unviewedRows.map((r) => r.message)));
   const split = useMemo(() => progressPage ? {
-    viewed: (k: string) => { const m = s.messages.get(k); return !s.personSeen || (!!m && personSeen(m)); },
+    // Shared (group) items are outside Seen in this version: never shown unseen.
+    viewed: (k: string) => { const m = s.messages.get(k); return !s.personSeen || !m || !!m.v2?.shared || personSeen(m); },
     canAcknowledge: (k: string) => {
       const m = s.messages.get(k);
       return !!m && m.terminal === null && answerForm(m.payload).kind === 'seen' && !seen(k) && s.answers.get(k)?.state !== 'sending';

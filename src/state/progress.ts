@@ -140,7 +140,8 @@ function barOf(key: string, m: HeldMessage): Bar {
     segments,
     update: updateText(m.payload.progress),
     finished: progressFinished(m.payload) || percent === 100,
-    seen: personSeen(m),
+    // Shared (group) items are outside Seen in this version.
+    seen: personSeen(m) || !!m.v2?.shared,
     updatedAt: updated,
     dueAt: dueAt(m, updated),
     level: LEVEL[m.v2?.level ?? 'normal'],

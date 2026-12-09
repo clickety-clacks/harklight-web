@@ -163,3 +163,55 @@ test('a Server without Seen shows no eye, no unseen marks and no Mark all seen',
   await expect(page.getByRole('button', { name: 'Mark all seen' })).toHaveCount(0);
   await expect(summary(page)).toHaveAccessibleName('Open Progress, 2 bars');
 });
+
+test('shared (group) items are outside Seen: never drawn unseen, no eye, not in Mark all seen', async ({ page }) => {
+  await setup(page);
+  await fake(page, 'shared-messages', { on: true });
+  await fake(page, 'send', {
+    chat: true,
+    message: { sender_id: 'agent:team', message_id: 'g-1', title: 'Team lunch vote', message_type: 'request', answer_ui: OK_ACTION },
+    shared: { shared_id: 'example-shared-lunch', chat_writable: true, can_answer: true, answer_policy: { kind: 'first' }, answers: [], members: [] },
+  });
+  await page.goto('/inbox#preview');
+  const r = row(page, 'Team lunch vote');
+  await expect(r).toBeVisible();
+  await expect(r.locator('.unseen-dot')).toHaveCount(0);
+  await r.hover();
+  await expect(r.getByRole('button', { name: /^Mark seen:/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Mark all seen', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Mark all seen', exact: true })).toBeDisabled();
+  const { bulk } = await writes(page);
+  expect(bulk[0].items.map((i) => i.item_id).some((id) => id.startsWith('shared_'))).toBe(false);
+});
+
+test('rows a bulk write reports retryable are sent again unchanged', async ({ page }) => {
+  await setup(page);
+  const bodies: unknown[] = [];
+  await page.route('**/v2/items/viewed', async (route) => {
+    const body = route.request().postDataJSON() as { items: { item_id: string; request_revision: number }[] };
+    bodies.push(body);
+    if (bodies.length === 1) {
+      return route.fulfill({ json: { results: body.items.map((r, i) => ({ ...r, outcome: i === 0 ? 'retryable' : 'viewed' })) } });
+    }
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Mark all seen', exact: true }).click();
+  await expect.poll(() => bodies.length).toBe(2);
+  const [first, second] = bodies as { items: unknown[] }[];
+  expect(second.items).toEqual([first.items[0]]);
+});
+
+test('a Clear completed the Server could not confirm says so', async ({ page }) => {
+  await setup(page);
+  await page.route('**/v2/items/dismiss', (route) => route.fulfill({ status: 400, json: { error: 'invalid_field', retryable: false } }));
+  await summary(page).click();
+  await page.getByRole('button', { name: 'Clear completed' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Could not clear every completed bar.' })).toBeVisible();
+});
+
+test('without Seen on the Server, the FYI list keeps its bulk action, as Acknowledge all', async ({ page }) => {
+  await setup(page, { server: { viewed: false, reminders: false, bulkDismiss: false } });
+  await page.getByRole('button', { name: /^Open FYIs/ }).click();
+  await page.getByRole('button', { name: 'Acknowledge all' }).click();
+  await expect(page.locator('.fyi-entries .fyi-item')).toHaveCount(0);
+});
