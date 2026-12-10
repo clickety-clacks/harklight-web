@@ -80,6 +80,8 @@ export interface Message {
   defaultChoice?: string;
   /** An attention-client.ui/1 answer document. */
   answerUi?: unknown;
+  /** Several questions in one request; the Server adds Other to each. */
+  choiceGroups?: { id: string; question: string; choices: { id: string; label: string }[] }[];
   /** Messages of one thread from one sender draw together. */
   thread?: string;
   /** Percent and stage of a Progress message. */
@@ -125,6 +127,7 @@ export class Client {
     if (m.defaultChoice) args.push('--default', m.defaultChoice, '--default-at', new Date(Date.now() + 6 * 3_600_000).toISOString());
     if (m.progress) args.push('--progress', String(m.progress.percent), '--progress-stage', m.progress.stage);
     if (m.answerUi) args.push('--answer-ui', this.file('answer-ui.json', JSON.stringify(m.answerUi)));
+    if (m.choiceGroups) args.push('--choice-groups-json', this.file('choice-groups.json', JSON.stringify(m.choiceGroups)));
     const out = await this.json(...args, ...this.fileArgs(m.files));
     return { itemId: out.item_id, session: out.session_handle, messageId: out.request_id, title: m.title, by: this };
   }

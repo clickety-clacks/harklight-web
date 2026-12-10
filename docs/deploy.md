@@ -86,3 +86,5 @@ Turning it on for customers is the release.
 A message type, answer format or conversation entry this build does not recognise is shown as "Can't show this message. Please update Harklight." with a button that reloads the page to fetch the current bundle. Title and sender stay visible, and No comment stays available where it was offered.
 
 Every `/v2` request carries `Harklight-Api-Version` (and the live-update URL `?api_version=`), the one constant in `src/v2/version.ts`. Without it the Server speaks the baseline `2026-12-09`.
+
+This build declares `2026-12-11`, the grouped-questions version: it tells the Server this browser can show and answer a request that asks several questions at once. A Server refuses grouped requests to a person while any browser or device they used recently declares an earlier version, and gives such a browser answered grouped items without each question's answer.
