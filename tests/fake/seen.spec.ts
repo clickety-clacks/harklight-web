@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 // Seen (the person viewed it; eye) kept apart from Acknowledged (the
 // checkmark action agents are told about), with the progressSeen flag on and
-// a Server that serves API version 2026-12-12. Until the build's pin moves to
-// that version, the fake stands in for such a build ('client-version').
+// a Server that serves API version 2026-12-12. The fake's client-version
+// override applies the chosen pin to both browser and fixture requests.
 
 const fake = (page: Page, what: string, data: unknown = {}) => page.request.post(`/__fake/${what}`, { data });
 const SEEN_ACTION = { schema: 'attention-client.actions/1', actions: [{ id: 'seen', label: 'Seen', kind: 'value', value: 'seen' }] };
@@ -230,7 +230,7 @@ test('a versioned Server with Seen disabled still accepts Acknowledge at /acknow
 });
 
 test('a build pinned before 2026-12-12 gets today\'s shapes from a versioned Server: no Seen, and Acknowledge is /seen', async ({ page }) => {
-  await setup(page, { pin: null });
+  await setup(page, { pin: '2026-12-09' });
   await expect(page.locator('.unseen-dot')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Mark all seen' })).toHaveCount(0);
   const me = await (await page.request.get('/v2/me', { headers: { 'harklight-api-version': '2026-12-09' } })).json();
