@@ -490,7 +490,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     <FyiSummary tab={tab} items={fyis} incomplete={s.morePages} open={openFyiList} split={progressPage && (s.personSeen ? 'viewable' : true)} />,
     [groupFyi, fyis, tab, s.morePages, openFyiList, progressPage, s.personSeen]);
   const progressSummary = useMemo(() => tab === 'inbox' && bars.length > 0 &&
-    <ProgressSummary viewable={s.personSeen} bars={bars} open={openProgressPage} />, [tab, bars, openProgressPage, s.personSeen]);
+    <ProgressSummary answers={s.answers} dismissals={s.dismissals} viewable={s.personSeen} bars={bars} open={openProgressPage} />, [tab, bars, openProgressPage, s.personSeen, s.answers, s.dismissals]);
   const fyiSummary = progressSummary ? <>{progressSummary}{fyiDigest}</> : fyiDigest;
   const setListOrder = useEvent((next: ListOrder) => setOrders((previous) => ({ ...previous, [tab]: next })));
   const toggleThread = useEvent((id: string) => {
@@ -724,7 +724,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   );
 
   const progressList = progressPage && showProgress && (
-    <ProgressPage viewable={s.personSeen} bars={bars} dismissals={s.dismissals} progressDismissal={s.progressDismissal} session={session} canWrite={canWrite}
+    <ProgressPage answers={s.answers} viewable={s.personSeen} bars={bars} dismissals={s.dismissals} progressDismissal={s.progressDismissal} session={session} canWrite={canWrite}
       active={!message} phone={phone} close={closeProgressPage} openBar={openBar} />
   );
 

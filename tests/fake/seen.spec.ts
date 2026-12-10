@@ -110,12 +110,12 @@ test('the FYI digest Mark all seen sends the FYIs in one request', async ({ page
 
 test('Progress: opening the page marks nothing, opening a bar marks it, Mark all seen marks the rest, and a new update is unseen again', async ({ page }) => {
   await setup(page);
-  await expect(summary(page)).toHaveAccessibleName('Open Progress, 2 unseen');
+  await expect(summary(page)).toHaveAccessibleName(/^Open Progress, 2 unseen(?: ·|$)/);
   await summary(page).click();
   await expect(page.locator('.pbar-card--unseen')).toHaveCount(2);
   expect((await writes(page)).single).toBe(0);
   await page.screenshot({ path: 'test-results/screens/seen-progress-unseen.png' });
-  await page.getByRole('button', { name: 'Index rebuild', exact: true }).click();
+  await page.locator('.pbar-open, .fyi-open, [data-testid=\"row\"]').filter({ has: page.getByText('Index rebuild', { exact: true }) }).click();
   // A bar can be seen and cleared, never acknowledged.
   await expect(page.getByRole('button', { name: /^(Seen|Acknowledge)$/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to Progress' }).click();
@@ -123,15 +123,15 @@ test('Progress: opening the page marks nothing, opening a bar marks it, Mark all
   expect((await writes(page)).single).toBe(1);
   await page.getByRole('navigation', { name: 'Progress controls' }).getByRole('button', { name: 'Mark all seen' }).click();
   await expect(page.locator('.pbar-card--unseen')).toHaveCount(0);
-  await expect(summary(page)).toHaveAccessibleName('Open Progress, 0 unseen');
+  await expect(summary(page)).toHaveAccessibleName(/^Open Progress, 0 unseen(?: ·|$)/);
   await fake(page, 'revise', { title: 'Index rebuild', message: { progress: progress(55, [20, 60, 40, 55]) } });
-  await expect(summary(page)).toHaveAccessibleName('Open Progress, 1 unseen');
+  await expect(summary(page)).toHaveAccessibleName(/^Open Progress, 1 unseen(?: ·|$)/);
 });
 
 test("segments are drawn from each update's reported percent: backwards compresses, never trims", async ({ page }) => {
   await setup(page);
   await summary(page).click();
-  const card = page.locator('.pbar-card').filter({ has: page.getByRole('button', { name: 'Index rebuild', exact: true }) });
+  const card = page.locator('.pbar-card').filter({ has: page.locator('.pbar-open, .fyi-open, [data-testid=\"row\"]').filter({ has: page.getByText('Index rebuild', { exact: true }) }) });
   // 20, 60, then back to 40: the 20 and 40 segments shrink by 40/60, the third is zero-width.
   const widths = await card.locator('.pbar-seg').evaluateAll((els) => els.map((e) => parseFloat((e as HTMLElement).style.width)));
   expect(widths).toHaveLength(3);
@@ -146,7 +146,7 @@ test("the Server's due time drives the fade", async ({ page }) => {
   // Updated 9 hours ago, due in 1 hour: 90% of the span gone, so 40% colour left.
   await fake(page, 'progress-times', { title: 'Index rebuild', updated_at_ms: now - 9 * 3_600_000, due_at_ms: now + 3_600_000 });
   await summary(page).click();
-  const bar = page.locator('.pbar-card').filter({ has: page.getByRole('button', { name: 'Index rebuild', exact: true }) }).getByRole('progressbar');
+  const bar = page.locator('.pbar-card').filter({ has: page.locator('.pbar-open, .fyi-open, [data-testid=\"row\"]').filter({ has: page.getByText('Index rebuild', { exact: true }) }) }).getByRole('progressbar');
   await expect.poll(async () => Number(await bar.getAttribute('data-saturation'))).toBeCloseTo(0.4, 1);
 });
 
@@ -163,7 +163,7 @@ test('a Server without Seen shows no eye, no unseen marks and no Mark all seen',
   await setup(page, { server: { version: false, reminders: false, bulkDismiss: false }, pin: null });
   await expect(page.locator('.unseen-dot')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Mark all seen' })).toHaveCount(0);
-  await expect(summary(page)).toHaveAccessibleName('Open Progress, 2 bars');
+  await expect(summary(page)).toHaveAccessibleName(/^Open Progress, 2 bars(?: ·|$)/);
 });
 
 test('shared (group) items are outside Seen: never drawn unseen, no eye, not in Mark all seen', async ({ page }) => {

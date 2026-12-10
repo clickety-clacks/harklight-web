@@ -2,11 +2,12 @@ import { memo } from 'preact/compat';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ClientSession } from '../client';
 import { fyiTab, type ListOrder, type Tab } from '../state/inbox';
-import { body, fyiSeen, personSeen, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
+import { body, fyiSeen, personSeen, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import type { Dismissal, State } from '../state/store';
 import { compareCodePoints } from '../v2/model';
 import { DigestMarkdown, withoutDigestLabel } from './DigestMarkdown';
 import { DismissProgress } from './DismissProgress';
+import { progressName, useProgressDescription } from './ProgressAccessibility';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
 import { useDateKey, useEvent } from './listHooks';
@@ -230,13 +231,15 @@ const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
   onOpen: (key: string) => void; onSeenFocus: (key: string) => void; onDismissFocus: (key: string) => void;
 }) {
   const { messageKey: key, message, seen, viewed, sending, failed } = p;
+  const progress = useProgressDescription(isProgress(message.payload) ? message : undefined);
   const ack = p.split ? 'Acknowledge' : 'Seen';
   return (
     <li>
       <article class={`fyi-item type-${messageType(message.payload)}${p.split && !viewed ? ' fyi-item--unseen' : ''}`}>
         <div class="fyi-item-heading">
-          <button type="button" class="fyi-open" aria-label={title(message)} data-fyi-key={key}
+          <button type="button" class="fyi-open" aria-label={isProgress(message.payload) ? progressName(message, { seen: p.split ? viewed : seen, failed: failed || p.dismissal?.state === 'failed' }) : title(message)} aria-describedby={isProgress(message.payload) ? progress.id : undefined} data-fyi-key={key}
             onClick={() => p.onOpen(key)}>
+            {progress.description}
             <span class="row-head">
               <span class="initials" aria-hidden="true">{initials(senderLabel(message))}</span>
               <span class="sender">{senderLabel(message)}{viaSuffix(senderLabel(message), message.v2?.via)}{isProcessNotice(message) && ' · Automated notice'}</span>

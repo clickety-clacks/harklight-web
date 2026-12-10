@@ -171,7 +171,7 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
   await page.getByRole('button', { name: /Open FYIs/ }).click();
   await expect(article(page, 'Answered elsewhere')).toHaveCount(0);
   await expect(article(page, 'Retracted later')).toHaveCount(0);
-  await article(page, 'No Seen action').getByRole('button', { name: 'No Seen action', exact: true }).click();
+  await article(page, 'No Seen action').locator('.fyi-open').filter({ has: page.getByText('No Seen action', { exact: true }) }).click();
   await expect(page.getByRole('radio', { name: 'Reply' }).or(page.getByRole('textbox', { name: 'Reply' })).first()).toBeVisible();
   await expect(page.getByTestId('seen-done')).toHaveCount(0);
 });
@@ -185,7 +185,7 @@ test('a substantive edit clears flag-only Progress Seen in the same tab', async 
   await expect(item.locator('.fyi-seen')).toHaveText('Seen');
   expect((await fake(page, 'revise', { title: 'No Seen action', message: { body: 'New request details' } })).ok()).toBe(true);
   await expect(item.getByRole('button', { name: 'Mark seen: No Seen action' })).toBeVisible();
-  await item.getByRole('button', { name: 'No Seen action', exact: true }).click();
+  await item.locator('.fyi-open').filter({ has: page.getByText('No Seen action', { exact: true }) }).click();
   await expect(page.getByTestId('seen-done')).toHaveCount(0);
   await expect(page.getByRole('radio', { name: 'Reply' }).or(page.getByRole('textbox', { name: 'Reply' })).first()).toBeVisible();
 });
