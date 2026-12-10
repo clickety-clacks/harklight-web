@@ -298,7 +298,7 @@ const ANSWER_KINDS: Answer['kind'][] = ['seen', 'reply', 'default', 'no_comment'
 
 function readAnswer(v: unknown): Answer | undefined {
   const o = obj(v);
-  // From API version 2026-12-16 an acknowledgement is kind `acknowledged`.
+  // From API version 2026-12-12 an acknowledgement is kind `acknowledged`.
   const kind = o?.kind === 'acknowledged' ? 'seen' : o?.kind;
   if (!o || !ANSWER_KINDS.includes(kind as Answer['kind'])) return undefined;
   return {
@@ -473,7 +473,7 @@ export function readItem(v: unknown): Item | null {
     ...(shared ? { shared } : {}),
     message: message as JsonObject,
     files: readFiles(o.files),
-    // From API version 2026-12-16 the checkmark is `acknowledged` and `seen`
+    // From API version 2026-12-12 the checkmark is `acknowledged` and `seen`
     // is Seen (viewed); before it, `seen` is the checkmark and Seen is absent.
     ...(typeof o.acknowledged === 'boolean'
       ? { seen: o.acknowledged, viewed: o.seen === true }
@@ -613,7 +613,7 @@ export interface Me {
   sharedMessages: boolean;
   choiceNotes: boolean;
   progressDismissal: boolean;
-  /** Seen (viewed) per item, apart from Acknowledged: API version SEEN_VERSION or later applied. */
+  /** The Server offers Seen (viewed) per item on this connection. */
   viewed: boolean;
   /** Clear completed in one request: POST /v2/items/dismiss. */
   bulkProgressDismissal: boolean;
@@ -642,13 +642,14 @@ export function readMe(v: unknown): Me | null {
   if (!o || !limits) return null;
   const cap = limits.upload_cap_bytes_per_file;
   const ui = obj(limits.answer_ui_limits);
+  const api = readApi(o.api);
   const caps: Record<string, number> = {};
   for (const [k, n] of Object.entries(ui ?? {})) if (int(n, 0) !== null) caps[k] = n as number;
   return {
     sharedMessages: obj(o.features)?.shared_messages === true,
     choiceNotes: obj(o.features)?.choice_notes === true,
     progressDismissal: obj(o.features)?.progress_dismissal === true,
-    viewed: (readApi(o.api)?.version ?? '') >= SEEN_VERSION,
+    viewed: (api?.version ?? '') >= SEEN_VERSION && obj(o.features)?.seen === true,
     bulkProgressDismissal: obj(o.features)?.bulk_progress_dismissal === true && obj(o.features)?.progress_dismissal === true,
     ui1Selections: obj(o.features)?.ui1_selections === true,
     personId: id(obj(o.principal)?.person_id),
@@ -656,7 +657,7 @@ export function readMe(v: unknown): Me | null {
     uploadCap: int(cap, 0),
     inlineBudget: int(limits.inline_decoded_bytes_per_entry, 0) ?? 0,
     answerUiLimits: ui ? caps : null,
-    api: readApi(o.api),
+    api,
   };
 }
 
