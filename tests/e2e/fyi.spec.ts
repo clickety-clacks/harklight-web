@@ -8,13 +8,16 @@ import { expect, test, type Sent, type World } from './support/stack';
 
 const sendProgress = async (world: World, title: string, percent: number) =>
   (await world.agent()).send({ type: 'progress', title, progress: { percent, stage: 'Build' } });
-/** The Seen writes sent for these messages, as "<title> <seen|answer>". */
-function seenWrites(page: Page, ...sent: Sent[]): string[] {
+/** The checkmark writes sent for these messages, as "<title> <acknowledge|answer>". */
+function checkmarkWrites(page: Page, ...sent: Sent[]): string[] {
   const titles = new Map(sent.map((s) => [s.itemId, s.title]));
   const writes: string[] = [];
   page.on('request', (r) => {
-    const m = r.method() === 'POST' && new URL(r.url()).pathname.match(/items\/([^/]+)\/(answer|seen)$/);
-    if (m && titles.has(m[1])) writes.push(`${titles.get(m[1])} ${m[2]}`);
+    const m = r.method() === 'POST' && new URL(r.url()).pathname.match(/items\/([^/]+)\/(answer|seen|acknowledge)$/);
+    if (m && titles.has(m[1])) {
+      const action = m[2] === 'seen' && !r.postDataJSON()?.request_revision ? 'acknowledge' : m[2];
+      writes.push(`${titles.get(m[1])} ${action}`);
+    }
   });
   return writes;
 }
@@ -30,7 +33,7 @@ test('FYI preview, full list and Seen actions at phone width using the keyboard'
   await page.setViewportSize({ width: 320, height: 700 });
   const writes: string[] = [];
   page.on('request', (request) => {
-    if (request.method() === 'POST' && /\/(answer|seen)$/.test(new URL(request.url()).pathname)) {
+    if (request.method() === 'POST' && /\/(answer|seen|acknowledge)$/.test(new URL(request.url()).pathname)) {
       writes.push(request.url());
     }
   });
@@ -102,7 +105,7 @@ test('opening a FYI shows detail and reads its history without marking Seen', { 
   const operations: string[] = [];
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
-    if (/\/(entries|answer|seen)$/.test(path)) operations.push(`${request.method()} ${path}`);
+    if (/\/(entries|answer|seen|acknowledge)$/.test(path)) operations.push(`${request.method()} ${path}`);
   });
   await world.signIn(page);
   await page.getByRole('button', { name: /^Open FYIs/ }).press('Enter');
@@ -170,16 +173,16 @@ test('Seen and Mark All Seen leave unfinished Progress open, so the agent can ke
   const one = await sendProgress(world, 'Progress one', 30);
   const two = await sendProgress(world, 'Progress two', 60);
   const done = await sendProgress(world, 'Progress done', 100);
-  const writes = seenWrites(page, one, two, done);
+  const writes = checkmarkWrites(page, one, two, done);
   await openFyis(page, world);
   await page.getByRole('button', { name: 'Mark seen: Progress one' }).click();
   await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
   await expect(page.locator('button.fyi-seen:focus, #fyi-title:focus')).toHaveCount(1);
-  expect(writes).toEqual(['Progress one seen']);
+  expect(writes).toEqual(['Progress one acknowledge']);
   await page.getByRole('button', { name: 'Mark All Seen' }).click();
   await expect(page.getByRole('button', { name: 'Mark All Seen' })).toBeDisabled();
   await expect(page.locator('.fyi-unseen')).toHaveText('0 unseen');
-  await expect.poll(() => [...writes].sort()).toEqual(['Progress done answer', 'Progress one seen', 'Progress two seen']);
+  await expect.poll(() => [...writes].sort()).toEqual(['Progress done answer', 'Progress one acknowledge', 'Progress two acknowledge']);
   // The agent can still update the unfinished ones, and only those.
   await one.by.progress(one, 40, 'Build');
   await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
@@ -194,14 +197,14 @@ test('Seen and Mark All Seen leave unfinished Progress open, so the agent can ke
 
 test('Seen on the message itself leaves unfinished Progress open', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
   const one = await sendProgress(world, 'Progress one', 30);
-  const writes = seenWrites(page, one);
+  const writes = checkmarkWrites(page, one);
   await openFyis(page, world);
   await article(page, 'Progress one').getByRole('button', { name: 'Progress one', exact: true }).click();
   expect(writes).toEqual([]);
   await page.locator('button.seen-under').click();
   await expect(page.getByTestId('seen-done')).toBeVisible();
   await expect(page.locator('button.seen-under')).toHaveCount(0);
-  expect(writes).toEqual(['Progress one seen']);
+  expect(writes).toEqual(['Progress one acknowledge']);
   await one.by.progress(one, 50, 'Build');
 });
 
