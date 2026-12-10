@@ -29,12 +29,12 @@ test('a grouped request is answered question by question and the agent gets one 
   const answered = page.getByTestId('answered');
   await expect(answered).toContainText('Thursday');
   await expect(answered).toContainText('The library meeting room');
-  await expect.poll(async () => (await sent.by.message(sent)).terminal?.outcome).toMatchObject({
-    kind: 'groups',
-    groups: [
-      { id: 'day', answer: { kind: 'choice', id: 'thu', label: 'Thursday' } },
-      { id: 'place', answer: { kind: 'reply', text: 'The library meeting room' } },
-    ],
+  // The agent's raw answer is keyed by question: the picked choice's value,
+  // or the Other text. (The per-question outcome goes to agent tools that
+  // declare the grouped-questions API version.)
+  await expect.poll(async () => (await sent.by.message(sent)).terminal?.answer).toEqual({
+    day: 'thu',
+    place: 'The library meeting room',
   });
 
   // After a reload the answered request still shows each question's answer.
