@@ -211,7 +211,7 @@ test('Seen on the message itself leaves unfinished Progress open', { tag: ['@fyi
 test('finished Progress that is already marked Seen offers nothing on its own page', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
   const done = await sendProgress(world, 'Progress done', 100);
   await (await world.device()).seen(done);
-  const writes = seenWrites(page, done);
+  const writes = checkmarkWrites(page, done);
   await page.setViewportSize({ width: 1280, height: 800 });
   await world.signIn(page);
   await tabTo(page, 'Replied');
@@ -232,7 +232,7 @@ test('opening a FYI that offers Seen does not take it out of Inbox', { tag: ['@f
   const { quarterly } = await sampleInbox(world);
   // Another device explicitly marks it Seen.
   await (await world.device()).seen(quarterly);
-  const writes = seenWrites(page, quarterly);
+  const writes = checkmarkWrites(page, quarterly);
   await openFyis(page, world);
   await article(page, 'Quarterly report is ready').getByRole('button', { name: /Mark seen/ }).click();
   await expect(article(page, 'Quarterly report is ready')).toHaveCount(0);
