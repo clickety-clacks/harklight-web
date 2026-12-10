@@ -31,7 +31,7 @@ async function setup(page: Page, width = 1400) {
 }
 
 const summary = (page: Page) => page.getByRole('button', { name: /^Open Progress/ });
-const card = (page: Page, title: string) => page.locator('.pbar-card').filter({ has: page.getByRole('button', { name: title, exact: true }) });
+const card = (page: Page, title: string) => page.locator('.pbar-card').filter({ has: page.locator('.pbar-open, .fyi-open, [data-testid=\"row\"]').filter({ has: page.getByText(title, { exact: true }) }) });
 
 test('Progress leaves the FYI digest for one main-list entry showing the latest bar', async ({ page }) => {
   await setup(page);
@@ -41,7 +41,7 @@ test('Progress leaves the FYI digest for one main-list entry showing the latest 
   await expect(summary(page).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
   await expect(page.getByRole('button', { name: 'Weekly note', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Build release', exact: true })).toHaveCount(0);
+  await expect(page.locator('.pbar-open, .fyi-open, [data-testid=\"row\"]').filter({ has: page.getByText('Build release', { exact: true }) })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/screens/progress-main-list.png' });
 });
 
@@ -106,7 +106,7 @@ test('a bar fades to grey over the last quarter before its next update is due', 
 test('a bar opens its own page with its chat, and Back returns to Progress', async ({ page }) => {
   await setup(page);
   await summary(page).click();
-  await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await page.locator('.pbar-open, .fyi-open, [data-testid=\"row\"]').filter({ has: page.getByText('Deploy', { exact: true }) }).click();
   await expect(page.locator('.detail .msg-title')).toHaveText('Deploy');
   await expect(page.getByRole('textbox', { name: 'Write a message' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^(Seen|Acknowledge)$/ })).toHaveCount(0);
@@ -132,7 +132,7 @@ test('with the flag off, Progress stays in the FYI lists as before', async ({ pa
   await page.goto('/inbox#preview');
   await expect(summary(page)).toHaveCount(0);
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
-  await expect(page.getByRole('button', { name: 'Build release', exact: true })).toBeVisible();
+  await expect(page.locator('.pbar-open, .fyi-open, [data-testid=\"row\"]').filter({ has: page.getByText('Build release', { exact: true }) })).toBeVisible();
 });
 
 test('on a phone the Progress page has its own Back', async ({ page }) => {

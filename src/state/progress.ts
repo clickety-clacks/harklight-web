@@ -128,7 +128,7 @@ export function saturation(bar: Pick<Bar, 'updatedAt' | 'dueAt'>, now: number): 
 
 const barsOf = new WeakMap<HeldMessage, Bar>();
 
-function barOf(key: string, m: HeldMessage): Bar {
+export function barOf(key: string, m: HeldMessage): Bar {
   const held = barsOf.get(m);
   if (held && held.key === key) return held;
   const { percent, segments } = drawnSegments(m.payload.progress);

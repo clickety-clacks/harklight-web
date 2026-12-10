@@ -6,8 +6,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'preact/h
 import type { ClientSession } from '../client';
 import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
 import type { Dismissal } from '../state/store';
-import { body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
+import { body, fyiSeen, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import { DismissProgress } from './DismissProgress';
+import { progressName, useProgressDescription } from './ProgressAccessibility';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
 import { useDateKey } from './listHooks';
@@ -347,7 +348,7 @@ function RowWithActions(props: {
       <MessageRow
         dateKey={props.dateKey} message={r.message} messageKey={r.key} priority={r.priority} history={r.history}
         selected={props.selected} unread={props.unread} seen={props.seen} needsAnswer={props.needsAnswer}
-        tab={props.tab} submission={props.submission} onOpen={props.onOpen} unseen={!!split && !split.viewed} ack={!!split}
+        tab={props.tab} submission={props.submission} dismissalFailed={props.dismissal?.state === 'failed'} onOpen={props.onOpen} unseen={!!split && !split.viewed} ack={!!split}
       />
       {split && (!split.viewed || split.canAck) && (
         <span class="row-actions">
@@ -401,6 +402,7 @@ const MessageRow = memo(function MessageRow(props: {
   needsAnswer: boolean;
   tab: Tab;
   submission: 'sending' | 'failed' | null;
+  dismissalFailed: boolean;
   onOpen: (key: string) => void;
   /** Not yet viewed (Seen kept apart from Acknowledged). */
   unseen?: boolean;
@@ -408,6 +410,7 @@ const MessageRow = memo(function MessageRow(props: {
   ack?: boolean;
 }) {
   const m = props.message;
+  const progress = useProgressDescription(isProgress(m.payload) ? m : undefined);
   const type = messageType(m.payload);
   const sender = senderLabel(m);
   const replied = props.tab === 'replied';
@@ -432,10 +435,13 @@ const MessageRow = memo(function MessageRow(props: {
     <button
       type="button"
       class={cls.join(' ')}
+      aria-label={isProgress(m.payload) ? progressName(m, { seen: props.seen || fyiSeen(m), unread: props.unread, failed: props.submission === 'failed' || props.dismissalFailed }) : undefined}
+      aria-describedby={isProgress(m.payload) ? progress.id : undefined}
       aria-current={props.selected ? 'true' : undefined}
       onClick={() => props.onOpen(props.messageKey)}
       data-testid="row"
     >
+      {progress.description}
       <span class="row-head">
         <span class="initials" aria-hidden="true">
           {initials(sender)}

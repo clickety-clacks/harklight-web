@@ -7,6 +7,7 @@ import type { State } from '../state/store';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
 import { useDateKey } from './listHooks';
+import { progressName, useProgressDescription } from './ProgressAccessibility';
 
 /** Segment colours, one per update in turn: the design system's accent hues. */
 const SEGMENT_COLOURS = ['var(--teal)', 'var(--sky)', 'var(--violet)', 'var(--amber)', 'var(--coral)'];
@@ -46,13 +47,16 @@ export function ProgressBar({ bar, small }: { bar: Bar; small?: boolean }) {
 }
 
 /** The main list's Progress entry: the latest bar, small, and how many bars are unseen. */
-export const ProgressSummary = memo(function ProgressSummary({ bars, open, viewable }: { bars: Bar[]; open: () => void; viewable: boolean }) {
+export const ProgressSummary = memo(function ProgressSummary({ bars, open, viewable, answers, dismissals }: { bars: Bar[]; open: () => void; viewable: boolean; answers: State['answers']; dismissals: State['dismissals'] }) {
+  useDateKey();
   const latest = latestBar(bars);
+  const progress = useProgressDescription(latest?.message);
   const unseen = bars.filter((b) => !b.seen).length;
   // Without Seen on the Server there is no unseen count to show.
   const count = viewable ? `${unseen} unseen` : `${bars.length} ${bars.length === 1 ? 'bar' : 'bars'}`;
   return (
-    <button class="progress-summary row" type="button" aria-label={`Open Progress, ${count}`} onClick={open}>
+    <button class="progress-summary row" type="button" aria-label={`Open Progress, ${count}${latest ? ` · ${progressName(latest.message, { seen: viewable ? latest.seen : undefined, failed: answers.get(latest.key)?.state === 'failed' || dismissals.get(latest.key)?.state === 'failed' })}` : ''}`} aria-describedby={latest ? progress.id : undefined} onClick={open}>
+      {progress.description}
       <span class="progress-summary-title">
         Progress · <span class="fyi-count">{count}</span>
       </span>
@@ -75,6 +79,7 @@ export const ProgressPage = memo(function ProgressPage(p: {
   /** The Server keeps Seen: bars show unseen, with Mark all seen. */
   viewable: boolean;
   dismissals: State['dismissals'];
+  answers: State['answers'];
   progressDismissal: boolean;
   session: ClientSession;
   canWrite: boolean;
@@ -131,19 +136,8 @@ export const ProgressPage = memo(function ProgressPage(p: {
         {bars.map((bar) => (
           <li key={bar.key}>
             <article class={bar.seen || !p.viewable ? 'pbar-card' : 'pbar-card pbar-card--unseen'}>
-              <button type="button" class="pbar-open" aria-label={title(bar.message)} data-bar-key={bar.key} onClick={() => p.openBar(bar.key)}>
-                <span class="row-head">
-                  <span class="sender">{senderLabel(bar.message)}{viaSuffix(senderLabel(bar.message), bar.message.v2?.via)}</span>
-                  <time class="time">{friendlyTime(bar.updatedAt)}</time>
-                </span>
-                <span class="pbar-title">
-                  {p.viewable && !bar.seen && <span class="pbar-new" title="Unseen"><span class="visually-hidden">Unseen</span></span>}
-                  <span class="t">{title(bar.message)}</span>
-                  <span class="progress-percent">{percentText(bar)}</span>
-                </span>
-                <ProgressBar bar={bar} />
-                {bar.update && <span class="pbar-update">{bar.update}</span>}
-              </button>
+              <ProgressOpen bar={bar} viewable={p.viewable} openBar={p.openBar}
+                failed={p.answers.get(bar.key)?.state === 'failed' || p.dismissals.get(bar.key)?.state === 'failed'} />
               <div class="pbar-actions">
                 <DismissProgress clear message={bar.message} enabled={p.progressDismissal} canWrite={p.canWrite}
                   submission={p.dismissals.get(bar.key)} session={p.session}
@@ -154,5 +148,26 @@ export const ProgressPage = memo(function ProgressPage(p: {
         ))}
       </ul>
     </main>
+  );
+});
+
+const ProgressOpen = memo(function ProgressOpen({ bar, viewable, failed, openBar }: { bar: Bar; viewable: boolean; failed: boolean; openBar: (key: string) => void }) {
+  useDateKey();
+  const progress = useProgressDescription(bar.message);
+  return (
+    <button type="button" class="pbar-open" aria-label={progressName(bar.message, { seen: viewable ? bar.seen : undefined, failed })} aria-describedby={progress.id} data-bar-key={bar.key} onClick={() => openBar(bar.key)}>
+      {progress.description}
+      <span class="row-head">
+        <span class="sender">{senderLabel(bar.message)}{viaSuffix(senderLabel(bar.message), bar.message.v2?.via)}</span>
+        <time class="time">{friendlyTime(bar.updatedAt)}</time>
+      </span>
+      <span class="pbar-title">
+        {viewable && !bar.seen && <span class="pbar-new" title="Unseen"><span class="visually-hidden">Unseen</span></span>}
+        <span class="t">{title(bar.message)}</span>
+        <span class="progress-percent">{percentText(bar)}</span>
+      </span>
+      <ProgressBar bar={bar} />
+      {bar.update && <span class="pbar-update">{bar.update}</span>}
+    </button>
   );
 });
