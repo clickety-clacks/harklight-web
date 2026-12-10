@@ -642,7 +642,9 @@ test('draws the Server view: a chat reply row opens the chat without reporting a
   expect(await top(reply)).toBeLessThan(history);
   expect(await top(page.getByTestId('row').filter({ hasText: 'Approve the survey questions?' }))).toBeGreaterThan(history);
   const seenWrites: string[] = [];
-  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/seen')) seenWrites.push(r.url()); });
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/(seen|acknowledge)$/.test(new URL(r.url()).pathname)) seenWrites.push(r.url());
+  });
   // The row needs only the newest page, read once even as other changes arrive.
   expect(conversationReads).toHaveLength(1);
   await reply.click();
