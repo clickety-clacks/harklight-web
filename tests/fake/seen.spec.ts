@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 // Seen (the person viewed it; eye) kept apart from Acknowledged (the
 // checkmark action agents are told about), with the progressSeen flag on and
-// a Server that serves API version 2026-12-16. Until the build's pin moves to
+// a Server that serves API version 2026-12-12. Until the build's pin moves to
 // that version, the fake stands in for such a build ('client-version').
 
 const fake = (page: Page, what: string, data: unknown = {}) => page.request.post(`/__fake/${what}`, { data });
@@ -14,7 +14,7 @@ const progress = (percent: number, reported: number[], at = new Date().toISOStri
   segments: reported.map((r, i) => ({ stage: `Step ${i + 1}`, width: 0, reported_percent: r })),
 });
 
-async function setup(page: Page, { width = 1400, server = { version: true, reminders: true, bulkDismiss: true }, pin = '2026-12-16' as string | null } = {}) {
+async function setup(page: Page, { width = 1400, server = { version: true, reminders: true, bulkDismiss: true, viewed: true }, pin = '2026-12-12' as string | null } = {}) {
   await fake(page, 'reset');
   await fake(page, 'progress-seen-flag', { on: true });
   await fake(page, 'progress-dismissal', { on: true });
@@ -58,7 +58,7 @@ test('row actions: the eye marks Seen and the checkmark Acknowledges', async ({ 
   await expect(r.locator('.unseen-dot')).toHaveCount(0);
   await r.hover();
   await r.getByRole('button', { name: 'Acknowledge: Heads up on the rota' }).click();
-  // Acknowledged is the answer the agent is told about (kind `acknowledged` in 2026-12-16).
+  // Acknowledged is the answer the agent is told about (kind `acknowledged` in 2026-12-12).
   await expect.poll(async () => {
     const inbox = await (await page.request.get('/v2/inbox')).json();
     const item = inbox.items.find((i: { message: { title: string } }) => i.message.title === 'Heads up on the rota');
@@ -160,7 +160,7 @@ test('Clear completed clears every 100% bar in one request', async ({ page }) =>
 });
 
 test('a Server without Seen shows no eye, no unseen marks and no Mark all seen', async ({ page }) => {
-  await setup(page, { server: { version: false, reminders: false, bulkDismiss: false }, pin: null });
+  await setup(page, { server: { version: false, reminders: false, bulkDismiss: false, viewed: false }, pin: null });
   await expect(page.locator('.unseen-dot')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Mark all seen' })).toHaveCount(0);
   await expect(summary(page)).toHaveAccessibleName('Open Progress, 2 bars');
@@ -218,12 +218,23 @@ test('without Seen on the Server, the FYI list keeps its bulk action, as Acknowl
   await expect(page.locator('.fyi-entries .fyi-item')).toHaveCount(0);
 });
 
-test('a build pinned before 2026-12-16 gets today\'s shapes from a versioned Server: no Seen, and Acknowledge is /seen', async ({ page }) => {
+test('a versioned Server with Seen disabled still accepts Acknowledge at /acknowledge', async ({ page }) => {
+  await setup(page, { server: { version: true, reminders: false, bulkDismiss: false, viewed: false } });
+  await fake(page, 'send', { message: { sender_id: 'agent:news', message_id: 'fyi-no-answer', title: 'Office hours', message_type: 'fyi' } });
+  await expect(page.locator('.unseen-dot')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Mark all seen' })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Open FYIs/ }).click();
+  const response = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v2\/items\/[^/]+\/acknowledge$/.test(r.url()));
+  await page.getByRole('button', { name: 'Acknowledge: Office hours' }).click();
+  expect((await response).ok()).toBe(true);
+});
+
+test('a build pinned before 2026-12-12 gets today\'s shapes from a versioned Server: no Seen, and Acknowledge is /seen', async ({ page }) => {
   await setup(page, { pin: null });
   await expect(page.locator('.unseen-dot')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Mark all seen' })).toHaveCount(0);
   const me = await (await page.request.get('/v2/me', { headers: { 'harklight-api-version': '2026-12-09' } })).json();
-  expect(me.api).toEqual({ version: '2026-12-09', oldest: '2026-12-09', newest: '2026-12-16' });
+  expect(me.api).toEqual({ version: '2026-12-09', oldest: '2026-12-09', newest: '2026-12-12' });
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
   await page.getByRole('button', { name: 'Acknowledge all' }).click();
   await expect(page.locator('.fyi-entries .fyi-item')).toHaveCount(0);

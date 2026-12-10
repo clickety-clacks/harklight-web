@@ -263,11 +263,11 @@ function itemOf(w, m) {
     request_revision: m.revision,
     message: m.payload,
     files: (m.files ?? []).map((f) => fileRef(w, f)),
-    // A Server with API version 2026-12-16 keeps items in that shape: the
+    // A Server with API version 2026-12-12 keeps items in that shape: the
     // checkmark is `acknowledged` and `seen` is Seen (viewed), per request
     // revision. Requests declaring an older version get today's shape (send()).
     ...(w.seenVersion
-      ? { acknowledged: m.seenRevision === m.revision, seen: !m.shared && m.viewedRevision === m.revision }
+      ? { acknowledged: m.seenRevision === m.revision, ...(w.viewedEnabled ? { seen: !m.shared && m.viewedRevision === m.revision } : {}) }
       : { seen: m.seenRevision === m.revision }),
     progress_dismissed: m.progressDismissed === true,
     ...(w.progressReminders && m.payload.progress !== undefined ? {
@@ -340,11 +340,11 @@ function withRev(w, id, data) {
 
 // ---------- HTTP ----------
 
-export const SEEN_VERSION = '2026-12-16';
+export const SEEN_VERSION = '2026-12-12';
 const BASELINE_VERSION = '2026-12-09';
 
 /**
- * Today's (baseline) shape of a 2026-12-16 body, as the Server's version-change
+ * Today's (baseline) shape of a 2026-12-12 body, as the Server's version-change
  * file translates it for a client that declared an older version: the
  * checkmark is `seen` again, Seen (viewed) is absent, and an acknowledged
  * answer is kind `seen`.
@@ -460,6 +460,7 @@ export async function serveV2(req, res, url, w, ctx) {
         retention_days: 30,
       },
       features: { progress_dismissal: w.progressDismissal === true,
+        ...(newShapes && w.viewedEnabled ? { seen: true } : {}),
         ...(w.progressReminders ? { progress_reminders: true } : {}),
         ...(w.bulkProgressDismissal ? { bulk_progress_dismissal: true } : {}), choice_notes: w.choiceNotes === true, ui1_selections: w.ui1Selections === true, server_matched_push_routing: true, priority_level_editing: true,
         ...(w.sharedMessages !== undefined ? { shared_messages: w.sharedMessages } : {}) },
@@ -522,7 +523,7 @@ export async function serveV2(req, res, url, w, ctx) {
   }
 
   // Bulk Seen (viewed) and bulk Progress dismissal: one result per row, in order.
-  if (method === 'POST' && ((p === '/items/seen' && newShapes) || (p === '/items/dismiss' && w.bulkProgressDismissal))) {
+  if (method === 'POST' && ((p === '/items/seen' && newShapes && w.viewedEnabled) || (p === '/items/dismiss' && w.bulkProgressDismissal))) {
     let body;
     try {
       body = JSON.parse((await readBody(req)).toString() || '{}');
@@ -557,7 +558,7 @@ export async function serveV2(req, res, url, w, ctx) {
   const item = findItem(w, decodeURIComponent(m[1]));
   if (!item || (item.shared && !sharedEnabled(req, w))) return fail(res, 404, 'not_found');
   const k = key(item.sender_id, item.message_id);
-  // In 2026-12-16, /seen is Seen (viewed) and /acknowledge is today's /seen.
+  // In 2026-12-12, /seen is Seen (viewed) and /acknowledge is today's /seen.
   // No version has a /viewed route; ' viewed' is the fake's internal name for Seen.
   const sub = newShapes && m[2] === '/seen' ? ' viewed' : newShapes && m[2] === '/acknowledge' ? '/seen'
     : (!newShapes && m[2] === '/acknowledge') || m[2] === '/viewed' ? '/not-found' : (m[2] ?? '');
@@ -602,6 +603,7 @@ export async function serveV2(req, res, url, w, ctx) {
     });
   }
   if (method === 'POST' && sub === ' viewed') {
+    if (!w.viewedEnabled) return fail(res, 404, 'not_found');
     if (item.shared) return fail(res, 400, 'unsupported');
     if (Object.keys(body).length !== 1 || !Number.isSafeInteger(body.request_revision)) return fail(res, 400, 'invalid_field', { field: 'request_revision' });
     if (body.request_revision !== item.revision) return fail(res, 409, 'stale_request', { field: 'request_revision' });
@@ -931,8 +933,9 @@ export function v2Control(w, what, body) {
       return true;
     case 'progress-seen':
       // The Server parts of the Seen and Progress contract, each advertised in /me.
-      // A Server that serves API version 2026-12-16 (Seen kept apart from Acknowledged).
+      // A Server that serves API version 2026-12-12 (Seen kept apart from Acknowledged).
       w.seenVersion = body.version === true;
+      w.viewedEnabled = w.seenVersion && body.viewed !== false;
       w.progressReminders = body.reminders === true;
       w.bulkProgressDismissal = body.bulkDismiss === true;
       syncV2(w);

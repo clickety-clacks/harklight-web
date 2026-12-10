@@ -25,7 +25,7 @@ import { ErrorLog, type ErrorDetails } from './errorLog';
 import { browserDeviceName, FocusReporter, type FocusScreen } from './focus';
 import { ApiError, call, NetworkError, newKey, seg, type ApiDeps, type Response2 } from './http';
 import { applyEntry, applyItem, applyRemoved, isOwnEntry, itemIdOf, keyOfItem, Model, viewOf, wantThread } from './model';
-import { API_VERSION } from './version';
+import { API_VERSION, SEEN_VERSION } from './version';
 import {
   CHANGE_KINDS,
   readBatchChange,
@@ -123,6 +123,7 @@ export class V2Session {
   /** The rev of the last change applied from the feed. */
   private cursor = 0;
   private sharedMessages = false;
+  private acknowledgeRoute = 'seen';
   private continuation: string | null = null;
   private scopeGeneration = 0;
   private feed: EventSourceLike | null = null;
@@ -556,6 +557,7 @@ export class V2Session {
       }
       const me = readMe(response.body);
       if (!me) return null;
+      this.acknowledgeRoute = (me.api?.version ?? '') >= SEEN_VERSION ? 'acknowledge' : 'seen';
       this.store.update((s) => {
         // The answer-screen limits the Server publishes; the web's own generous set otherwise.
         const ui1 = parseUi1Limits(me.answerUiLimits);
@@ -1106,8 +1108,7 @@ export class V2Session {
       return;
     }
     const w: FrozenWrite = {
-      // From API version 2026-12-16 (personSeen) the checkmark is /acknowledge; /seen is Seen.
-      type: 'v2', op: 'seen', method: 'POST', path: `/items/${seg(current.v2.item_id)}/${this.store.state.personSeen ? 'acknowledge' : 'seen'}`,
+      type: 'v2', op: 'seen', method: 'POST', path: `/items/${seg(current.v2.item_id)}/${this.acknowledgeRoute}`,
       body: current.v2.shared ? { request_revision: current.revision } : {}, key: newKey(), explicit: true,
     };
     this.store.update((s) => {
