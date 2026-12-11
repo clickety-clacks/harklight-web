@@ -67,6 +67,7 @@ function useLayout(): Layout {
 type Page = 'inbox' | 'settings' | 'connect-agent';
 
 interface HistoryPane {
+  shown?: boolean;
   selected?: string | null;
   chat?: boolean;
   viaReply?: boolean;
@@ -167,6 +168,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   progressShown.current = showProgress;
   const current = useRef({ tab, selected: null as string | null, split: layout !== 'phone', groupFyi: false });
   const [selected, setSelected] = useState<string | null>(restoredFyi?.selected ?? null);
+  const [shown, setShown] = useState(false);
   /** Whether the chat is open. Where there's room it shows as a side panel,
    * otherwise as a modal over the message; a resize switches between them and
    * keeps it open. */
@@ -218,6 +220,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       setShowProgress(!!st?.progress);
       // Beside the list, a step never brings back a message that has since left that tab.
       const sel = st?.selected ?? null;
+      setShown(!!st?.shown);
+      if (sel && !st?.shown) session.opened?.();
       if (sel && !store.state.loaded) unchecked.current = sel;
       if (sel && store.state.loaded && now.split && sel !== now.selected && !progressDismissed(store.state.messages.get(sel)) && !onTab(store.state, sel, to, now.groupFyi)) {
         history.replaceState({ selected: null, chat: false, fyi: !!st?.fyi, progress: !!st?.progress, tab: to }, '', location.href);
@@ -244,7 +248,9 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   }, []);
 
   const base = useMemo(() => location.pathname.replace(/\/(inbox|settings|connect-agent)\/?$/, ''), []);
-  const go = (p: Page, sel: string | null, chat: boolean, fromReply = false, fyi = false, replyTarget?: string, progress = false) => {
+  const go = (p: Page, sel: string | null, chat: boolean, fromReply = false, fyi = false, replyTarget?: string, progress = false, shown = false) => {
+    if (!shown) session.opened?.();
+    setShown(shown);
     const previous = history.state as HistoryPane | null;
     const fyiBack = p === 'inbox' && fyi && sel
       ? chat ? previous?.fyiBack && previous.fyiBack + 1 : 1
@@ -252,7 +258,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     const progressBack = p === 'inbox' && progress && sel
       ? chat ? previous?.progressBack && previous.progressBack + 1 : 1
       : undefined;
-    history.pushState({ selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget, ...(progress ? { progress, progressBack } : {}) }, '', `${base}/${p}`);
+    history.pushState({ selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget, shown, ...(progress ? { progress, progressBack } : {}) }, '', `${base}/${p}`);
     setPage(p);
     setShowFyi(fyi);
     setShowProgress(progress);
@@ -261,6 +267,17 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     setViaReply(fromReply);
     setReplyTarget(replyTarget);
   };
+
+  const showMessage = useEvent((key: string, target: 'message' | 'chat') => {
+    if (target === 'chat' && page === 'inbox' && selected === key && chatVisible) return;
+    if (target === 'chat') {
+      setPanelClosed(false);
+      // Closing a cross-item Chat returns to its own detail, then to the prior screen.
+      if (page !== 'inbox' || selected !== key) go('inbox', key, false, false, false, undefined, false, true);
+    }
+    go('inbox', key, target === 'chat', false, false, undefined, false, true);
+  });
+  useEffect(() => session.onShow?.(showMessage), [session, showMessage]);
 
   // Where there's room the panel is open by default, unless the person
   // closed it. This also opens it when a resize makes room.
@@ -324,6 +341,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     if (s.messages.has(sel) || !s.morePages || sel !== selected) unchecked.current = null;
   });
   const openFyi = () => {
+    session.opened?.();
+    setShown(false);
     if (showFyi) return;
     fyiMemory.current = { order: 'priority', opener: null };
     history.pushState({ fyi: true, opened: true, tab }, '', location.pathname);
@@ -333,6 +352,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   };
   // Opening Progress marks nothing seen: only its Mark all seen does.
   const openProgress = () => {
+    session.opened?.();
+    setShown(false);
     if (showProgress && !selected) return;
     history.pushState({ progress: true, opened: true, tab }, '', location.pathname);
     setSelected(null);
@@ -344,6 +365,8 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   // was last open there, if that is still on that tab.
   const panes = useRef<Partial<Record<Tab, { selected: string | null; fyi: boolean; viaReply: boolean }>>>({});
   const switchPane = (to: Tab) => {
+    session.opened?.();
+    setShown(false);
     panes.current[tab] = { selected, fyi: showFyi, viaReply };
     const last = panes.current[to];
     const showingFyiList = showFyi && !selected;
@@ -413,9 +436,9 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   // That includes a Progress bar's own page; opening the Progress page marks nothing.
   const viewed = !!message && personSeen(message);
   useEffect(() => {
-    if (!progressPage || !s.personSeen || !message || page !== 'inbox' || viewed) return;
+    if (shown || !progressPage || !s.personSeen || !message || page !== 'inbox' || viewed) return;
     void session.markSeen?.([message]);
-  }, [progressPage, s.personSeen, message?.sender_id, message?.message_id, message?.revision, page, viewed]);
+  }, [shown, progressPage, s.personSeen, message?.sender_id, message?.message_id, message?.revision, page, viewed]);
 
   useLayoutEffect(() => {
     if (page === 'inbox' && (showFyi || showProgress) && message) document.querySelector<HTMLElement>('.detail .msg-title')?.focus();

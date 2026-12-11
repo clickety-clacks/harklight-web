@@ -1,4 +1,5 @@
-import { FocusTabs } from './focusTabs';
+import { FocusTabs, type OfferedShow } from './focusTabs';
+import { readShow, type Show } from './show';
 import { ApiError, call, type ApiDeps } from './http';
 
 export type FocusScreen =
@@ -43,11 +44,27 @@ export class FocusReporter {
   private debounce?: ReturnType<typeof setTimeout>;
   private refresh?: ReturnType<typeof setInterval>;
   private closed = false;
-  private tabs = new FocusTabs(() => this.dispose());
+  private openGeneration = 0;
+  private tabs = new FocusTabs(() => this.dispose(), (offer) => void this.openShow(offer));
 
-  constructor(private api: Pick<ApiDeps, 'base' | 'fetch' | 'log'>, private deviceName: string) {
+  constructor(private api: Pick<ApiDeps, 'base' | 'fetch' | 'log'>, private deviceName: string,
+    private prepareShow?: (show: Show, owns: () => boolean) => Promise<(() => void) | undefined>) {
     document.addEventListener('visibilitychange', this.visibilityChanged);
     window.addEventListener('focus', this.foreground);
+  }
+
+  opened(): void { this.openGeneration++; this.tabs.opened(); }
+
+  receiveShow(show: Show): void {
+    if (!this.closed) this.tabs.show(show);
+  }
+
+  private async openShow(offer: OfferedShow): Promise<void> {
+    const generation = this.openGeneration;
+    const owns = () => generation === this.openGeneration && !this.closed && document.visibilityState === 'visible' && document.hasFocus() && this.tabs.canShow(offer);
+    if (!owns() || !this.prepareShow) return;
+    const navigate = await this.prepareShow(offer.show, owns);
+    if (navigate) await this.tabs.showOnce(offer, owns, navigate);
   }
 
   update(report: FocusScreen): void {
@@ -128,16 +145,20 @@ export class FocusReporter {
   }
 
   private async send(report: FocusReport): Promise<void> {
+    // A held response can spend time in flight after the Server writes held_ms.
+    const generation = this.openGeneration;
     const controller = new AbortController();
     this.controller = controller;
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
-      await call(this.api, '/devices/me/focus', {
+      const response = await call(this.api, '/devices/me/focus', {
         op: 'focus',
         method: 'PUT',
         json: { ...report, ttl_s: 120, ...(report.screen === 'signed_out' ? {} : { device_name: this.deviceName }) },
         signal: controller.signal,
       });
+      const show = readShow((response.body as { show?: unknown } | null)?.show);
+      if (show && generation === this.openGeneration) this.receiveShow(show);
     } catch (error) {
       // The transport logged the error. Older Servers may forbid the route.
       if (error instanceof ApiError && [403, 404, 405].includes(error.status)) {

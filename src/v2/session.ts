@@ -25,6 +25,7 @@ import { ErrorLog, type ErrorDetails } from './errorLog';
 import { browserDeviceName, FocusReporter, type FocusScreen } from './focus';
 import { ApiError, call, NetworkError, newKey, seg, type ApiDeps, type Response2 } from './http';
 import { applyEntry, applyItem, applyRemoved, isOwnEntry, itemIdOf, keyOfItem, Model, viewOf, wantThread } from './model';
+import { readShow } from './show';
 import { API_VERSION, SEEN_VERSION } from './version';
 import {
   CHANGE_KINDS,
@@ -120,6 +121,7 @@ export class V2Session {
   private model = new Model();
   private api: ApiDeps;
   private focus?: FocusReporter;
+  private showNavigation?: (key: string, target: 'message' | 'chat') => void;
   /** The rev of the last change applied from the feed. */
   private cursor = 0;
   private sharedMessages = false;
@@ -242,8 +244,41 @@ export class V2Session {
     if (!this.deps.config.flags.webClient || this.stopped || !this.store.state.loaded) return;
     // Focus failures use the same private log without affecting the UI or feed.
     const { base, fetch, log } = this.api;
-    this.focus ??= new FocusReporter({ base, fetch, log }, browserDeviceName(navigator.userAgent));
+    this.focus ??= new FocusReporter({ base, fetch, log }, browserDeviceName(navigator.userAgent),
+      (show, owns) => this.prepareShow(show.item_id, show.target, owns));
     this.focus.update(screen);
+  }
+
+  opened(): void { this.focus?.opened(); }
+
+  onShow(navigate: (key: string, target: 'message' | 'chat') => void): () => void {
+    this.showNavigation = navigate;
+    return () => { if (this.showNavigation === navigate) this.showNavigation = undefined; };
+  }
+
+  /** Prepare navigation without holding the Focus PUT lock across the item read. */
+  private async prepareShow(itemId: string, target: 'message' | 'chat', owns: () => boolean): Promise<(() => void) | undefined> {
+    if (!owns() || !this.showNavigation || this.stopped) return;
+    const generation = this.scopeGeneration;
+    let key = this.model.keyFor(itemId);
+    if (!key || !this.store.state.messages.has(key)) {
+      try {
+        const r = await this.get(`/items/${seg(itemId)}`, 'item');
+        if (!owns() || this.stopped || generation !== this.scopeGeneration) return;
+        const item = readItem((r.body as { item?: unknown } | null)?.item);
+        if (!item || item.item_id !== itemId) return;
+        this.applyItems([item]);
+        key = this.model.keyFor(itemId);
+      } catch {
+        // An unavailable item has no destination, just as in the normal item read.
+        return;
+      }
+    }
+    const navigate = this.showNavigation;
+    if (key && navigate && owns() && !this.stopped) {
+      const selected = key;
+      return () => navigate(selected, target);
+    }
   }
 
   /** Try now instead of waiting, for example when the network comes back. */
@@ -746,6 +781,14 @@ export class V2Session {
         if (c) this.applyChanges([c]);
       });
     }
+    es.addEventListener('show', (ev) => {
+      if (es !== this.feed) return;
+      this.heard = Date.now();
+      try {
+        const show = readShow(JSON.parse(ev.data));
+        if (show) this.focus?.receiveShow(show);
+      } catch { /* An unreadable optional frame changes neither navigation nor cursor. */ }
+    });
     // The heartbeat carries no id: it only shows the feed is alive.
     es.addEventListener('heartbeat', () => {
       if (es === this.feed) this.heard = Date.now();
