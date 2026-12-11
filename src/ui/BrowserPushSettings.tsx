@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { disableBrowserPush, enableBrowserPush, preparePushRegistration, readPushAvailability, type PushAvailability } from '../v2/browserPush';
+import { disableBrowserPush, enableBrowserPush, preparePushRegistration, readPushAvailability, StalePushSession, type PushAvailability } from '../v2/browserPush';
 
 export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
   const [binding, setBinding] = useState<PushAvailability | null>(null);
@@ -33,16 +33,29 @@ export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
     return () => { active = false; };
   }, [apiPath, supported]);
 
+  async function refreshAfterStaleSession() {
+    setBinding(null);
+    try {
+      const availability = await readPushAvailability(apiPath);
+      if (registration) setSubscription(await registration.pushManager.getSubscription());
+      setBinding(availability);
+      setMessage('Your sign-in changed. Choose again to update notifications.');
+    } catch {
+      setMessage('Notification settings are unavailable. Reopen Settings to try again.');
+    }
+  }
+
   async function enable() {
-    if (!registration || !binding?.public_key) return;
+    if (!registration || !binding?.public_key || !binding.session_guard) return;
     setBusy(true);
     setMessage('');
     try {
-      const result = await enableBrowserPush(apiPath, registration, binding.public_key, subscription);
+      const result = await enableBrowserPush(apiPath, registration, binding.public_key, binding.session_guard, subscription);
       setSubscription(result.subscription);
       setBinding(result.binding);
-    } catch {
-      setMessage(Notification.permission === 'denied'
+    } catch (error) {
+      if (error instanceof StalePushSession) await refreshAfterStaleSession();
+      else setMessage(Notification.permission === 'denied'
         ? 'Notifications are blocked in your browser settings.'
         : 'Could not enable notifications. Try again.');
     } finally {
@@ -51,15 +64,17 @@ export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
   }
 
   async function disable() {
+    if (!binding?.session_guard) return;
     setBusy(true);
     setMessage('');
     try {
-      const cleaned = await disableBrowserPush(apiPath);
+      const cleaned = await disableBrowserPush(apiPath, binding.session_guard);
       setBinding(current => current && ({ ...current, subscription_id: null }));
       setSubscription(null);
       if (!cleaned) setMessage('Delivery is off. Browser subscription cleanup could not finish.');
-    } catch {
-      setMessage('Could not disable notifications. Try again.');
+    } catch (error) {
+      if (error instanceof StalePushSession) await refreshAfterStaleSession();
+      else setMessage('Could not disable notifications. Try again.');
     } finally {
       setBusy(false);
     }

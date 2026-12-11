@@ -4,12 +4,18 @@ export type PushAvailability = {
   supported: boolean;
   public_key: string | null;
   subscription_id: string | null;
+  session_guard: string | null;
 };
 
-const unavailable: PushAvailability = { supported: false, public_key: null, subscription_id: null };
+const unavailable: PushAvailability = { supported: false, public_key: null, subscription_id: null, session_guard: null };
 
-function subscriptionRequest(apiPath: string, method: 'GET' | 'PUT' | 'DELETE', subscription?: PushSubscription) {
+export class StalePushSession extends Error {}
+
+function subscriptionRequest(
+  apiPath: string, method: 'GET' | 'PUT' | 'DELETE', sessionGuard?: string, subscription?: PushSubscription,
+) {
   const headers: Record<string, string> = { 'harklight-api-version': API_VERSION, accept: 'application/json' };
+  if (sessionGuard) headers['Harklight-Push-Session'] = sessionGuard;
   if (subscription) headers['content-type'] = 'application/json';
   return fetch(`${apiPath}/browser-push/subscription`, {
     method, credentials: 'same-origin', cache: 'no-store', redirect: 'manual', headers,
@@ -17,11 +23,17 @@ function subscriptionRequest(apiPath: string, method: 'GET' | 'PUT' | 'DELETE', 
   });
 }
 
+async function readBinding(response: Response): Promise<PushAvailability> {
+  const binding: PushAvailability | null = await response.json();
+  return binding?.supported === true && typeof binding.session_guard === 'string' && binding.session_guard
+    ? binding : unavailable;
+}
+
 export async function readPushAvailability(apiPath: string): Promise<PushAvailability> {
   const response = await subscriptionRequest(apiPath, 'GET');
   if (response.status === 404) return unavailable;
   if (!response.ok) throw new Error('Notification settings are unavailable');
-  return response.json();
+  return readBinding(response);
 }
 
 export async function preparePushRegistration(): Promise<ServiceWorkerRegistration> {
@@ -45,20 +57,23 @@ export async function preparePushRegistration(): Promise<ServiceWorkerRegistrati
 }
 
 export async function enableBrowserPush(
-  apiPath: string, registration: ServiceWorkerRegistration, key: string, existing: PushSubscription | null,
+  apiPath: string, registration: ServiceWorkerRegistration, key: string, sessionGuard: string,
+  existing: PushSubscription | null,
 ): Promise<{ binding: PushAvailability; subscription: PushSubscription }> {
   // Keep subscribe on the click path, without awaiting unrelated preparation.
   const subscription = existing ?? await registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: Uint8Array.from(atob(key.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0)),
   });
-  const response = await subscriptionRequest(apiPath, 'PUT', subscription);
+  const response = await subscriptionRequest(apiPath, 'PUT', sessionGuard, subscription);
+  if (response.status === 409) throw new StalePushSession();
   if (response.status !== 200) throw new Error('Could not enable notifications');
-  return { binding: await response.json(), subscription };
+  return { binding: await readBinding(response), subscription };
 }
 
-export async function disableBrowserPush(apiPath: string): Promise<boolean> {
-  const response = await subscriptionRequest(apiPath, 'DELETE');
+export async function disableBrowserPush(apiPath: string, sessionGuard: string): Promise<boolean> {
+  const response = await subscriptionRequest(apiPath, 'DELETE', sessionGuard);
+  if (response.status === 409) throw new StalePushSession();
   if (response.status !== 204) throw new Error('Could not disable notifications');
   try {
     const registration = await navigator.serviceWorker.getRegistration('/app/');

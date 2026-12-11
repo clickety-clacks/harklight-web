@@ -56,6 +56,10 @@ feed's 25 s heartbeat.
 
 Pages it links to: `/connections`, `/devices` (when a sign-in ends), `/components`, the hosted account page.
 
+For browser push, the proxy passes `Harklight-Push-Session` with PUT and
+DELETE. The client sends the opaque `session_guard` from the subscription
+response so the Server can identify a change of browser session before writing.
+
 ## `config.json`
 
 A JSON object; every key is optional and falls back to the default in
