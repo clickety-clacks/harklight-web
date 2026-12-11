@@ -79,6 +79,7 @@ test('FYI preview, full list and Seen actions at phone width using the keyboard'
   await expect(page.getByRole('button', { name: 'Open FYIs, 1 unseen' })).toBeFocused();
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Mark All Seen' }).press('Enter');
+  await page.getByRole('dialog', { name: 'Mark all FYIs seen?' }).getByRole('button', { name: 'Mark all seen', exact: true }).click();
   await expect(page.getByText('All FYIs are seen')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mark All Seen' })).toBeDisabled();
   await expect(rows).toHaveCount(0);
@@ -180,6 +181,7 @@ test('Seen and Mark All Seen leave unfinished Progress open, so the agent can ke
   await expect(page.locator('button.fyi-seen:focus, #fyi-title:focus')).toHaveCount(1);
   expect(writes).toEqual(['Progress one acknowledge']);
   await page.getByRole('button', { name: 'Mark All Seen' }).click();
+  await page.getByRole('dialog', { name: 'Mark all FYIs seen?' }).getByRole('button', { name: 'Mark all seen', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Mark All Seen' })).toBeDisabled();
   await expect(page.locator('.fyi-unseen')).toHaveText('0 unseen');
   await expect.poll(() => [...writes].sort()).toEqual(['Progress done answer', 'Progress one acknowledge', 'Progress two acknowledge']);

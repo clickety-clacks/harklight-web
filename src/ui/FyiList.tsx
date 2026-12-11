@@ -127,6 +127,8 @@ export const FyiList = memo(function FyiList(p: {
   const [order, setOrder] = useState(p.memory.order);
   const [loading, setLoading] = useState(false);
   const [marking, setMarking] = useState(false);
+  const [askingSeen, setAskingSeen] = useState(false);
+  const bulkOpener = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const list = useRef<HTMLElement>(null);
 
@@ -198,13 +200,13 @@ export const FyiList = memo(function FyiList(p: {
           setOrder(next);
         }} />
         {p.split && p.viewable ? (
-          <button type="button" disabled={!p.canWrite || marking || !unviewed.length || !p.session.markSeen} onClick={() => void markAll()}>
+          <button type="button" ref={bulkOpener} disabled={!p.canWrite || marking || !unviewed.length || !p.session.markSeen} onClick={() => setAskingSeen(true)}>
             <Icon name="eye" />
             Mark all seen
           </button>
         ) : p.tab === 'inbox' && (
           // Without Seen on the Server, today's bulk action stays: it acknowledges.
-          <button type="button" disabled={!p.canWrite || p.incomplete || marking || !unseen.length || unseen.some((item) => item.sending)} onClick={() => void markAll()}>
+          <button type="button" ref={bulkOpener} disabled={!p.canWrite || p.incomplete || marking || !unseen.length || unseen.some((item) => item.sending)} onClick={() => p.split ? void markAll() : setAskingSeen(true)}>
             {p.split ? <><Icon name="row-check" />Acknowledge all</> : 'Mark All Seen'}
           </button>
         )}
@@ -220,9 +222,40 @@ export const FyiList = memo(function FyiList(p: {
           progressDismissal={p.progressDismissal} dismissal={p.dismissals.get(item.key)}
           onOpen={open} onSeenFocus={onSeenFocus} onDismissFocus={onDismissFocus} />)}
       </ul>
+      {askingSeen && <ConfirmAllSeen
+        onCancel={() => setAskingSeen(false)}
+        onConfirm={() => { setAskingSeen(false); void markAll(); }}
+        restoreFocus={() => (bulkOpener.current && !bulkOpener.current.disabled ? bulkOpener.current : heading.current)?.focus()}
+      />}
     </main>
   );
 });
+
+function ConfirmAllSeen(p: { onCancel: () => void; onConfirm: () => void; restoreFocus: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const confirmed = useRef(false);
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    d?.showModal();
+    return () => {
+      if (d?.open) d.close();
+      // The confirmed bulk action can disable its opener or remove every row.
+      // Restore focus after the list update, falling back to its heading.
+      queueMicrotask(p.restoreFocus);
+    };
+  }, []);
+  return <dialog ref={dialog} class="dialog" aria-labelledby="fyi-confirm-seen-title" aria-describedby="fyi-confirm-seen-text"
+    onCancel={(event) => { event.preventDefault(); p.onCancel(); }}>
+    <h2 id="fyi-confirm-seen-title" class="dialog-title">Mark all FYIs seen?</h2>
+    <p id="fyi-confirm-seen-text" class="dialog-text">This marks all currently unseen FYIs in this list as seen.</p>
+    <button type="button" class="btn btn--block" onClick={() => {
+      if (confirmed.current) return;
+      confirmed.current = true;
+      p.onConfirm();
+    }}>Mark all seen</button>
+    <button type="button" class="btn btn--bordered btn--block" autoFocus onClick={p.onCancel}>Cancel</button>
+  </dialog>;
+}
 
 const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
   messageKey: string; dateKey: string; canWrite: boolean; marking: boolean; session: ClientSession; split: boolean; viewable: boolean;
