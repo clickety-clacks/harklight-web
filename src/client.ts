@@ -31,7 +31,7 @@ export interface ClientSession {
   readConversation(m: HeldMessage): void;
   answer(m: HeldMessage, value: Json, label: string | null, opts?: { seen?: boolean; control: string; text?: string; note?: string; draft?: unknown; groups?: import('./v2/session').GroupAnswer[] }): Promise<void>;
   noComment(m: HeldMessage): Promise<void>;
-  retryAnswer(key: string): void;
+  retryAnswer(key: string): void | Promise<void>;
   editFailedAnswer(key: string): void;
   chat(m: HeldMessage, text: string, files: ChatSend['files']): Promise<void>;
   retryChat(opId: string): void;

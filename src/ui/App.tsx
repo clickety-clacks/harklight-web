@@ -10,10 +10,12 @@ import type { ClientSession } from '../client';
 import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
 import { answerForm, canStartChatSend, chatClosesIn, personSeen, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
 import { chatOpen, hasUnread, type State, type Store } from '../state/store';
-import type { Json, WireFile } from '../state/types';
+import type { WireFile } from '../state/types';
 import { imageUrlFor } from './images';
 import { Chat, SavedConversation, type ChatDraft } from './Chat';
 import { Detail, type AnswerChoice, type ChoiceDraftMemory } from './Detail';
+import { answerMessage } from './answerMessage';
+import { QuestionsPage, questionsMemory, type QuestionsMemory } from './QuestionsPage';
 import { FyiList, FyiSummary, createFyiSelector, type FyiListMemory } from './FyiList';
 import { DismissProgress } from './DismissProgress';
 import { ProgressPage, ProgressSummary } from './ProgressPage';
@@ -68,6 +70,7 @@ function useLayout(): Layout {
 type Page = 'inbox' | 'settings' | 'connect-agent';
 
 interface HistoryPane {
+  questions?: boolean;
   shown?: boolean;
   selected?: string | null;
   chat?: boolean;
@@ -162,6 +165,16 @@ export function App(props: {
   const [orders, setOrders] = useState<Record<Tab, ListOrder>>({ inbox: 'priority', replied: 'priority' });
   const [showFyi, setShowFyi] = useState(!!restoredFyi?.fyi);
   const [showProgress, setShowProgress] = useState(!!restoredFyi?.progress);
+  const [showQuestions, setShowQuestions] = useState(() => !!config.flags.waitingQuestions && !!(history.state as HistoryPane | null)?.questions);
+  const questionDrafts = useRef<QuestionsMemory | null>(null);
+  if (config.flags.waitingQuestions && !questionDrafts.current) questionDrafts.current = questionsMemory();
+  const questionsFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!showQuestions && questionsFocus.current) {
+      questionsFocus.current = false;
+      document.getElementById('waiting-questions-open')?.focus();
+    }
+  }, [showQuestions]);
   const restoreFyiFocus = useRef(false);
   const fyiMemory = useRef<FyiListMemory>({ order: 'priority', opener: null });
   const closingTab = useRef<Tab | null>(null);
@@ -213,6 +226,9 @@ export function App(props: {
   useEffect(() => {
     const on = () => {
       setPage(pageFromPath(location.pathname));
+      const wasQuestions = !!questionDrafts.current && !!document.querySelector('.questions-page');
+      if (wasQuestions) questionsFocus.current = true;
+      setShowQuestions(!!config.flags.waitingQuestions && !!(history.state as HistoryPane | null)?.questions);
       let st = history.state as HistoryPane | null;
       const now = current.current;
       // Closing a list stays on its tab, whatever the step before it has become.
@@ -269,6 +285,7 @@ export function App(props: {
       : undefined;
     history.pushState({ selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget, shown, ...(progress ? { progress, progressBack } : {}) }, '', `${base}/${p}`);
     setPage(p);
+    setShowQuestions(false);
     setShowFyi(fyi);
     setShowProgress(progress);
     setSelected(sel);
@@ -468,6 +485,11 @@ export function App(props: {
   }, [page, showFyi, showProgress, message?.message_id]);
 
   const open = useEvent((key: string) => go('inbox', key, false));
+  const openQuestions = useEvent(() => {
+    go('inbox', null, false);
+    history.replaceState({ ...history.state, questions: true }, '', location.href);
+    setShowQuestions(true);
+  });
   const index = selected ? rows.findIndex((r) => r.key === selected) : -1;
   const thread = selected ? s.threads.get(selected) : undefined;
   const unread = useCallback((k: string) => hasUnread(s, k), [s.messages, s.threads]);
@@ -582,11 +604,7 @@ export function App(props: {
 
   const onAnswer = (a: AnswerChoice) => {
     if (!message) return;
-    if (a.kind === 'no_comment') void session.noComment(message);
-    else if (a.kind === 'value') void session.answer(message, a.choice.value as Json, a.choice.label, { control: a.choice.id, note: a.note });
-    else if (a.kind === 'groups') void session.answer(message, null, a.summary, { control: 'groups', groups: a.answers, draft: a.draft });
-    else if (a.kind === 'ui1') void session.answer(message, a.answer as Json, a.summary, { control: 'form', draft: a.draft });
-    else void session.answer(message, a.text, a.text, { control: a.choice.id, text: a.text });
+    void answerMessage(session, message, a);
   };
   // The session sends the Seen action as a v2 choice.
   const onSeen = () => {
@@ -655,6 +673,12 @@ export function App(props: {
     );
   }
 
+  if (config.flags.waitingQuestions && showQuestions && questionDrafts.current) {
+    return <QuestionsPage state={s} store={store} session={session} memory={questionDrafts.current}
+      close={() => history.back()} phone={phone} attachments={config.flags.attachments}
+      answerForms={config.flags.answerForms} imageUrl={imageUrl} ui1Limits={s.fileLimits?.ui1} />;
+  }
+
   const sender = message ? senderLabel(message) : '';
   const fileHref = (id: string) => session.fileHref(id, !!message?.v2?.shared);
 
@@ -682,6 +706,7 @@ export function App(props: {
       onTab={selectTab}
       onOpen={open}
       onSettings={openSettings}
+      onQuestions={config.flags.waitingQuestions ? openQuestions : undefined}
       onNearEnd={loadMore}
       phone={phone}
     />
