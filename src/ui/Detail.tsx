@@ -1,7 +1,7 @@
 import { AnswerRadioGroup } from './AnswerRadioGroup';
 import type { Ui1Limits } from '../ui1/validate';
 import type { ComponentChildren } from 'preact';
-import { useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   answerForm,
   answeredText,
@@ -40,8 +40,14 @@ export interface GroupsDraft {
 
 const emptyGroups = (): GroupsDraft => ({ picks: {}, texts: {}, notes: {} });
 
+/** Only the currently open ordinary choice screen, across responsive remounts. */
+export interface ChoiceDraftMemory {
+  current?: { picked: string | null; text: string; note: string };
+}
+
 export interface DetailProps {
   message: HeldMessage;
+  choiceDraft?: ChoiceDraftMemory;
   position: { index: number; total: number } | null;
   local: LocalAnswer | undefined;
   unread: boolean;
@@ -84,9 +90,12 @@ export function Detail(p: DetailProps) {
   // A failed or sending written answer reopens as it was sent, so its text
   // and its Retry survive leaving the message and coming back.
   const held = p.local && (p.local.state === 'failed' || p.local.state === 'sending') ? p.local : null;
-  const [picked, setPicked] = useState<string | null>(() => (held && (held.text !== undefined || held.note !== undefined) ? held.control : null));
-  const [text, setText] = useState(() => held?.text ?? '');
-  const [note, setNote] = useState(() => held?.note ?? '');
+  const retained = form.kind === 'choices' && !held ? p.choiceDraft?.current : undefined;
+  const [picked, setPicked] = useState<string | null>(() => held
+    ? (held.text !== undefined || held.note !== undefined ? held.control : null)
+    : retained?.picked ?? null);
+  const [text, setText] = useState(() => held?.text ?? retained?.text ?? '');
+  const [note, setNote] = useState(() => held?.note ?? retained?.note ?? '');
   const [draft, setDraft] = useState<Draft>(() => (held?.control === 'form' && held.draft ? (held.draft as Draft) : emptyDraft()));
   const [groups, setGroups] = useState<GroupsDraft>(() => (held?.control === 'groups' && held.draft ? (held.draft as GroupsDraft) : emptyGroups()));
   const [formError, setFormError] = useState<string | null>(null);
@@ -125,6 +134,11 @@ export function Detail(p: DetailProps) {
   const shared = m.v2?.shared;
   const canRespond = !shared || shared.answer_policy === null || shared.can_answer;
   const open = canRespond && m.terminal === null && !answered && !seenDone && !ended;
+  useLayoutEffect(() => {
+    if (p.choiceDraft && form.kind === 'choices') {
+      p.choiceDraft.current = open && !held ? { picked, text, note } : undefined;
+    }
+  }, [p.choiceDraft, form.kind, open, held, picked, text, note]);
   // A line only when the reason is not already visible where they tapped:
   // once the message shows its own closed or retracted state, it says why.
   const refusalLine = refused && m.terminal === null ? (REFUSAL_TEXT[refused] ?? REFUSAL_TEXT.closed) : null;
