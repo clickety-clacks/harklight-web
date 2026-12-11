@@ -127,7 +127,7 @@ export const FyiList = memo(function FyiList(p: {
   const [order, setOrder] = useState(p.memory.order);
   const [loading, setLoading] = useState(false);
   const [marking, setMarking] = useState(false);
-  const [askingSeen, setAskingSeen] = useState(false);
+  const [askingSeen, setAskingSeen] = useState<'viewed' | 'acknowledge' | null>(null);
   const bulkOpener = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const list = useRef<HTMLElement>(null);
@@ -151,6 +151,15 @@ export const FyiList = memo(function FyiList(p: {
     (a, b) => level(b) - level(a) || (b.message.v2?.score ?? 0) - (a.message.v2?.score ?? 0) || byPosted(a, b)), [p.items, order]);
   const unseen = useMemo(() => p.tab === 'inbox' ? items.filter((item) => !item.seen) : [], [items, p.tab]);
   const unviewed = useMemo(() => items.filter((item) => !item.viewed), [items]);
+  const bulkAction = p.split ? (p.viewable ? 'viewed' : null) : p.tab === 'inbox' ? 'acknowledge' : null;
+  const bulkDisabled = p.split && p.viewable
+    ? !p.canWrite || marking || !unviewed.length || !p.session.markSeen
+    : !p.canWrite || p.incomplete || marking || !unseen.length || unseen.some((item) => item.sending);
+  const canConfirmSeen = p.active && !bulkDisabled && askingSeen === bulkAction;
+  useLayoutEffect(() => {
+    // A pending Seen intent must never turn into Acknowledge after discovery.
+    if (askingSeen && !canConfirmSeen) setAskingSeen(null);
+  }, [askingSeen, canConfirmSeen]);
   // When a Seen button disappears, move focus to the next Seen button or the heading.
   const focused = useRef<{ key: string; index: number; dismiss?: boolean } | null>(null);
   const open = useEvent((key: string) => {
@@ -171,10 +180,10 @@ export const FyiList = memo(function FyiList(p: {
       : list.current?.querySelectorAll<HTMLElement>('button.fyi-seen:not(:disabled)')[was.index];
     (next ?? heading.current)?.focus();
   });
-  const markAll = async () => {
+  const markAll = async (action: 'viewed' | 'acknowledge') => {
     setMarking(true);
     try {
-      if (p.split && p.viewable) await p.session.markSeen?.(unviewed.map((item) => item.message));
+      if (action === 'viewed') await p.session.markSeen?.(unviewed.map((item) => item.message));
       else for (const item of unseen) await p.session.markFyiSeen(item.message);
     } finally {
       setMarking(false);
@@ -200,13 +209,13 @@ export const FyiList = memo(function FyiList(p: {
           setOrder(next);
         }} />
         {p.split && p.viewable ? (
-          <button type="button" ref={bulkOpener} disabled={!p.canWrite || marking || !unviewed.length || !p.session.markSeen} onClick={() => setAskingSeen(true)}>
+          <button type="button" ref={bulkOpener} disabled={bulkDisabled} onClick={() => setAskingSeen('viewed')}>
             <Icon name="eye" />
             Mark all seen
           </button>
         ) : p.tab === 'inbox' && (
           // Without Seen on the Server, today's bulk action stays: it acknowledges.
-          <button type="button" ref={bulkOpener} disabled={!p.canWrite || p.incomplete || marking || !unseen.length || unseen.some((item) => item.sending)} onClick={() => p.split ? void markAll() : setAskingSeen(true)}>
+          <button type="button" ref={bulkOpener} disabled={bulkDisabled} onClick={() => p.split ? void markAll('acknowledge') : setAskingSeen('acknowledge')}>
             {p.split ? <><Icon name="row-check" />Acknowledge all</> : 'Mark All Seen'}
           </button>
         )}
@@ -222,9 +231,12 @@ export const FyiList = memo(function FyiList(p: {
           progressDismissal={p.progressDismissal} dismissal={p.dismissals.get(item.key)}
           onOpen={open} onSeenFocus={onSeenFocus} onDismissFocus={onDismissFocus} />)}
       </ul>
-      {askingSeen && <ConfirmAllSeen
-        onCancel={() => setAskingSeen(false)}
-        onConfirm={() => { setAskingSeen(false); void markAll(); }}
+      {askingSeen && canConfirmSeen && <ConfirmAllSeen
+        onCancel={() => setAskingSeen(null)}
+        onConfirm={() => {
+          setAskingSeen(null);
+          if (canConfirmSeen) void markAll(askingSeen);
+        }}
         restoreFocus={() => (bulkOpener.current && !bulkOpener.current.disabled ? bulkOpener.current : heading.current)?.focus()}
       />}
     </main>

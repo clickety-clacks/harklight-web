@@ -7,7 +7,7 @@ const dialog = (page: Page) => page.getByRole('dialog', { name: 'Mark all FYIs s
 const bulkButton = (page: Page) => page.getByRole('navigation', { name: 'FYI list controls' }).getByRole('button', { name: /^Mark all seen$/i });
 const inbox = async (page: Page) => (await page.request.get('/v2/inbox')).json();
 
-async function setup(page: Page, split: boolean, width: number) {
+async function setup(page: Page, split: boolean, width: number, shared = false) {
   await fake(page, 'reset');
   if (split) {
     await fake(page, 'progress-seen-flag', { on: true });
@@ -20,6 +20,7 @@ async function setup(page: Page, split: boolean, width: number) {
   for (const [i, title] of titles.entries()) {
     await fake(page, 'send', { message: { sender_id: 'agent:news', message_id: `digest-${i}`, title, message_type: 'fyi', answer_ui: seenAction } });
   }
+  if (shared) await fake(page, 'shared-messages', { on: true });
   await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ colorScheme: width === 390 ? 'light' : 'dark' });
   await page.goto('/inbox#preview');
@@ -123,3 +124,41 @@ test('the separately labelled Digest Acknowledge all remains direct', async ({ p
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.locator('.fyi-open')).toHaveCount(0);
 });
+
+for (const width of [390, 1280]) {
+  test(`Digest discards Seen confirmation when the Server removes Seen at ${width}px`, async ({ page }) => {
+    await setup(page, true, width, true);
+    const writes: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.startsWith('/v2/items/')) writes.push(request.url());
+    });
+    await bulkButton(page).click();
+    await expect(dialog(page)).toBeVisible();
+    // A normal reconnect refreshes the Server capabilities while the dialog is open.
+    await fake(page, 'progress-seen', { version: true, viewed: false });
+    await fake(page, 'expire-cursor');
+    const acknowledge = page.getByRole('button', { name: 'Acknowledge all', exact: true });
+    await expect(acknowledge).toBeVisible({ timeout: 15000 });
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(acknowledge).toBeFocused();
+    await expect(page.locator('.fyi-open')).toHaveCount(3);
+    expect(writes).toEqual([]);
+    const items = (await inbox(page)).items.filter((item: { message: { title: string } }) => titles.includes(item.message.title));
+    expect(items).toHaveLength(3);
+    for (const item of items) {
+      expect(item.acknowledged).toBe(false);
+      expect(item.terminal).toBeNull();
+    }
+    // Restoring the capability cannot revive the discarded confirmation.
+    await fake(page, 'progress-seen', { version: true, viewed: true });
+    await fake(page, 'expire-cursor');
+    await expect(bulkButton(page)).toBeVisible({ timeout: 15000 });
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator('.fyi-unseen')).toHaveText('3 unseen');
+    expect(writes).toEqual([]);
+    await bulkButton(page).click();
+    await dialog(page).getByRole('button', { name: 'Mark all seen', exact: true }).click();
+    await expect(page.locator('.fyi-unseen')).toHaveText('0 unseen');
+    await expect(page.getByRole('button', { name: /^Acknowledge:/ })).toHaveCount(3);
+  });
+}
