@@ -9,6 +9,10 @@ export interface ClientSession {
   start(): void;
   stop(): void | Promise<void>;
   reportFocus?(screen: FocusScreen): void;
+  /** The person intentionally opened a screen; older held Shows must yield. */
+  opened?(): void;
+  /** Navigate an accessible Show target in the owning Focus tab. */
+  onShow?(navigate: (key: string, target: 'message' | 'chat') => void): () => void;
   /** Try now instead of waiting, for example when the network comes back. */
   nudge(): void;
   /** After a failure a retry will not fix: start again, keeping what the tab holds. */

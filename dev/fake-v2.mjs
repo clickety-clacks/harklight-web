@@ -446,7 +446,9 @@ export async function serveV2(req, res, url, w, ctx) {
       return fail(res, 400, 'invalid_field');
     }
     (w.focusReports ??= []).push(body);
-    return send(res, 200, { rev: v.rev });
+    const held = !['signed_out', 'not_in_front'].includes(screen) ? w.heldShow : undefined;
+    if (held) w.heldShow = undefined;
+    return send(res, 200, { rev: v.rev, ...(held ? { show: { ...held.show, held_ms: Date.now() - held.acceptedAt } } : {}) });
   }
 
   if (method === 'GET' && p === '/changes') return changes(req, res, url, w);
@@ -928,6 +930,12 @@ function changes(req, res, url, w) {
 export function v2Control(w, what, body) {
   const v = v2State(w);
   switch (what) {
+    case 'show': {
+      const show = body.show;
+      if (body.delivery !== 'sse') w.heldShow = { show, acceptedAt: Date.now() - (show.held_ms ?? 0) };
+      if (body.delivery !== 'focus') for (const f of v.feeds) f.res.write(`event: show\ndata: ${JSON.stringify(show)}\n\n`);
+      return true;
+    }
     case 'progress-dismissal':
       w.progressDismissal = body.on === true;
       return true;
