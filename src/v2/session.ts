@@ -288,7 +288,8 @@ export class V2Session {
         const r = await this.get(`/items/${seg(itemId)}`, 'item');
         if (!owns() || this.stopped || generation !== this.scopeGeneration) return;
         const item = readItem((r.body as { item?: unknown } | null)?.item);
-        if (!item || item.item_id !== itemId || (freshQuestion && item.terminal)) return;
+        if (!item || item.item_id !== itemId) return;
+        if (freshQuestion && (item.terminal || item.shared?.can_answer === false)) return;
         this.applyItems([item]);
         key = this.model.keyFor(itemId);
       } catch (error) {

@@ -159,6 +159,21 @@ test('a question that closes before the item read does not open from a notificat
   await expect(page.getByRole('heading', { name: title })).toHaveCount(0);
 });
 
+test('a shared question that stops accepting this person’s answer does not open from a notification', async ({ page }) => {
+  await enableFeature(page);
+  await page.route('**/v2/browser-push/intents/shared-question', route => route.fulfill({ json: { item_id: itemId } }));
+  await page.route(`**${itemPath}`, async route => {
+    const response = await route.fetch();
+    const { item } = await response.json();
+    return route.fulfill({ response, json: {
+      item: { ...item, terminal: null, shared: { shared_id: 'shared-question', can_answer: false, members: [], answers: [] } },
+    } });
+  });
+  await page.goto('/inbox?notification=shared-question');
+  await expect(page.getByText('This question is unavailable in this account.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: title })).toHaveCount(0);
+});
+
 test('an unavailable intent preserves the current account without reading the target item', async ({ page }) => {
   await enableFeature(page);
   let itemReads = 0;
