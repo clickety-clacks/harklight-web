@@ -151,6 +151,48 @@ test("the Server's due time drives the fade", async ({ page }) => {
   await expect.poll(async () => Number(await bar.getAttribute('data-saturation'))).toBeCloseTo(0.4, 1);
 });
 
+test('Progress detail keeps backwards segments and matches their stale colors to update notes', async ({ page }) => {
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
+  await setup(page);
+  const updates = progress(40, [20, 60, 40]);
+  const notes = ['Indexing started', 'Most records indexed', 'Recount lowered the estimate'];
+  await fake(page, 'revise', {
+    title: 'Index rebuild',
+    message: { progress: { ...updates, segments: updates.segments.map((segment, i) => ({ ...segment, note: notes[i] })) } },
+  });
+  await fake(page, 'progress-times', { title: 'Index rebuild', updated_at_ms: now - 9 * 3_600_000, due_at_ms: now + 3_600_000 });
+  await fake(page, 'reply', { sender_id: 'agent:build', message_id: 'p-1', text: 'Ordinary chat reply' });
+  await summary(page).click();
+
+  const openBar = page.getByRole('button', { name: 'Index rebuild', exact: true });
+  const listBar = openBar.getByRole('progressbar');
+  const segments = (bar: typeof listBar) => bar.locator('.pbar-seg').evaluateAll((elements) =>
+    elements.map((e: HTMLElement) => ({ color: getComputedStyle(e).backgroundColor, width: parseFloat(e.style.width) })));
+  await expect(listBar).toHaveAttribute('data-saturation', '0.40');
+  const listSegments = await segments(listBar);
+  const filter = await listBar.evaluate((e) => getComputedStyle(e).filter);
+  expect(listSegments.map((s) => s.width)).toEqual([13.3333, 26.6667, 0]);
+  await openBar.click();
+
+  const detail = page.locator('.progress-detail');
+  const detailBar = detail.getByRole('progressbar');
+  await expect(detailBar).toHaveAttribute('aria-valuenow', '40');
+  await expect(detailBar).toHaveCSS('filter', filter);
+  expect(await segments(detailBar)).toEqual(listSegments);
+  await expect(detail.locator('.progress-detail-note')).toHaveText(notes);
+  expect(await detail.locator('.progress-detail-marker').evaluateAll((elements) =>
+    elements.map((e) => {
+      const style = getComputedStyle(e);
+      return { color: style.backgroundColor, filter: style.filter };
+    }))).toEqual(listSegments.map(({ color }) => ({ color, filter })));
+
+  const reply = page.getByRole('region', { name: 'Chat' }).locator('.turn').filter({ hasText: 'Ordinary chat reply' });
+  await expect(reply).toBeVisible();
+  await expect(reply.locator('.progress-detail-marker')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/screens/progress-detail-stale.png' });
+});
+
 test('Clear completed clears every 100% bar in one request', async ({ page }) => {
   await setup(page);
   await summary(page).click();

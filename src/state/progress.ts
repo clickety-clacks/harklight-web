@@ -14,7 +14,8 @@ import type { HeldMessage, Json, JsonObject } from './types';
 
 export interface Segment {
   stage: string;
-  /** Percentage points this update added, after truncation. */
+  note: string;
+  /** Percentage points this update contributes after any backward scaling. */
   width: number;
 }
 
@@ -52,16 +53,18 @@ export function drawnSegments(progress: Json | undefined): { percent: number | n
   let total = 0;
   const listed = (Array.isArray(progress.segments) ? progress.segments : []).filter(isObject);
   const stageOf = (s: JsonObject) => (typeof s.stage === 'string' ? s.stage : '');
+  const segment = (s: JsonObject, width: number): Segment =>
+    ({ stage: stageOf(s), note: typeof s.note === 'string' ? s.note.trim() : '', width });
   if (listed.length && listed.every((s) => num(s.reported_percent) >= 0)) {
     // Each update's own percent: drawn from the sequence, never from the
     // stored widths, which older agent CLIs trimmed on a backwards update.
     for (const s of listed) {
       const reported = Math.min(100, num(s.reported_percent));
-      if (reported >= total) segments.push({ stage: stageOf(s), width: reported - total });
+      if (reported >= total) segments.push(segment(s, reported - total));
       else {
         const scale = total > 0 ? reported / total : 0;
         segments = segments.map((x) => ({ ...x, width: x.width * scale }));
-        segments.push({ stage: stageOf(s), width: 0 });
+        segments.push(segment(s, 0));
       }
       total = reported;
     }
@@ -69,7 +72,7 @@ export function drawnSegments(progress: Json | undefined): { percent: number | n
     for (const s of listed) {
       const width = num(s.width);
       if (!(width >= 0)) continue;
-      segments.push({ stage: stageOf(s), width });
+      segments.push(segment(s, width));
       total += width;
     }
   }
@@ -83,7 +86,7 @@ export function drawnSegments(progress: Json | undefined): { percent: number | n
   // The Server's segments may not reach the current value (an older Server
   // sends one segment): the rest is drawn as the latest update's.
   if (percent !== null && percent - total > 0.000001) {
-    segments.push({ stage: typeof progress.stage === 'string' ? progress.stage : '', width: percent - total });
+    segments.push(segment(progress, percent - total));
   }
   return { percent, segments };
 }
@@ -128,7 +131,7 @@ export function saturation(bar: Pick<Bar, 'updatedAt' | 'dueAt'>, now: number): 
 
 const barsOf = new WeakMap<HeldMessage, Bar>();
 
-function barOf(key: string, m: HeldMessage): Bar {
+export function barOf(key: string, m: HeldMessage): Bar {
   const held = barsOf.get(m);
   if (held && held.key === key) return held;
   const { percent, segments } = drawnSegments(m.payload.progress);

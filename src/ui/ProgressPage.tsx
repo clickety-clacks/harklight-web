@@ -10,6 +10,8 @@ import { useDateKey } from './listHooks';
 
 /** Segment colours, one per update in turn: the design system's accent hues. */
 const SEGMENT_COLOURS = ['var(--teal)', 'var(--sky)', 'var(--violet)', 'var(--amber)', 'var(--coral)'];
+const segmentColour = (index: number) => SEGMENT_COLOURS[index % SEGMENT_COLOURS.length];
+const colourFilter = (colour: number) => (colour < 1 ? `saturate(${colour})` : undefined);
 
 const percentText = (bar: Bar) => (bar.percent === null ? 'Progress unavailable' : `${Math.round(bar.percent)}%`);
 
@@ -25,12 +27,15 @@ function useMinute(): number {
 
 /** A bar drawn in segments, one per update, in complementary colours, fading to grey as its update comes due. */
 export function ProgressBar({ bar, small }: { bar: Bar; small?: boolean }) {
-  const colour = saturation(bar, useMinute());
+  return <SegmentedBar bar={bar} small={small} colour={saturation(bar, useMinute())} />;
+}
+
+function SegmentedBar({ bar, small, colour }: { bar: Bar; small?: boolean; colour: number }) {
   return (
     <span
       class={small ? 'pbar pbar--small' : 'pbar'}
       data-saturation={colour.toFixed(2)}
-      style={colour < 1 ? { filter: `saturate(${colour})` } : undefined}
+      style={{ filter: colourFilter(colour) }}
       role="progressbar"
       aria-label={title(bar.message)}
       aria-valuemin={0}
@@ -39,9 +44,27 @@ export function ProgressBar({ bar, small }: { bar: Bar; small?: boolean }) {
       aria-valuetext={percentText(bar)}
     >
       {bar.segments.map((s, i) => (
-        <span key={i} class="pbar-seg" data-stage={s.stage} style={{ width: `${s.width}%`, background: SEGMENT_COLOURS[i % SEGMENT_COLOURS.length] }} />
+        <span key={i} class="pbar-seg" data-stage={s.stage} style={{ width: `${s.width}%`, background: segmentColour(i) }} />
       ))}
     </span>
+  );
+}
+
+export function ProgressDetail({ bar }: { bar: Bar }) {
+  const colour = saturation(bar, useMinute());
+  return (
+    <div class="progress-detail">
+      <div class="progress-detail-header">
+        <SegmentedBar bar={bar} colour={colour} />
+        <span class="progress-percent" aria-hidden="true">{percentText(bar)}</span>
+      </div>
+      {bar.segments.map(({ note }, i) => note && (
+        <p class="progress-detail-note" key={i}>
+          <span class="progress-detail-marker" aria-hidden="true" style={{ background: segmentColour(i), filter: colourFilter(colour) }} />
+          {note}
+        </p>
+      ))}
+    </div>
   );
 }
 

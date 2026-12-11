@@ -14,13 +14,15 @@ import {
   seenWithoutAnswer,
 } from '../state/message';
 import type { LocalAnswer } from '../state/store';
+import { barOf } from '../state/progress';
 import type { GroupAnswer } from '../v2/session';
-import type { HeldMessage, Json, WireFile } from '../state/types';
+import { keyOf, type HeldMessage, type Json, type WireFile } from '../state/types';
 import { compose, emptyDraft, summarize, terminalScene, type Draft } from '../ui1/form';
 import { Scene, SubmittedAnswer } from '../ui1/Ui1Form';
 import { submittedDraft } from '../ui1/submissions';
 import { NoteField, noteCardClass } from './choiceNote';
 import { MessageContent, MessageHeading } from './MessageContent';
+import { ProgressDetail } from './ProgressPage';
 import { Icon } from './Icon';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
 
@@ -298,6 +300,7 @@ export function Detail(p: DetailProps) {
       <div class="detail-scroll">
         <div class="detail-body">
           <MessageHeading message={m} timestamp={createdAt(m)} />
+          {noAck && <ProgressDetail bar={barOf(keyOf(m), m)} />}
           {!!shared?.members.length && (
             <ul class="shared-members" aria-label="Shared with">
               {shared.members.map(({ person, seen_revision }) => (
