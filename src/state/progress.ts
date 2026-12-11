@@ -28,6 +28,7 @@ export interface Bar {
   /** The latest update's words: its stage and note. */
   update: string;
   blocked: string | null;
+  plan: { steps: string[]; currentStep: string | null } | null;
   finished: boolean;
   seen: boolean;
   /** When the latest update was made, for "most recently updated". */
@@ -137,6 +138,7 @@ export function barOf(key: string, m: HeldMessage): Bar {
   if (held && held.key === key) return held;
   const progress = m.payload.progress;
   const { percent, segments } = drawnSegments(progress);
+  const plan = isObject(progress) && isObject(progress.plan) ? progress.plan : null;
   const updated = updatedAt(m);
   const bar: Bar = {
     key,
@@ -145,6 +147,10 @@ export function barOf(key: string, m: HeldMessage): Bar {
     segments,
     update: updateText(progress),
     blocked: isObject(progress) && typeof progress.blocked === 'string' ? progress.blocked : null,
+    plan: plan && {
+      steps: Array.isArray(plan.steps) ? plan.steps.filter((step): step is string => typeof step === 'string') : [],
+      currentStep: typeof plan.current_step === 'string' ? plan.current_step : null,
+    },
     finished: progressFinished(m.payload) || percent === 100,
     // Shared (group) items are outside Seen in this version.
     seen: personSeen(m) || !!m.v2?.shared,

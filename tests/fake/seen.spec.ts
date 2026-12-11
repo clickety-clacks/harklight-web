@@ -202,6 +202,48 @@ test('blocked Progress shows a red outline and reason alongside the existing due
   await expect(detail.locator('.pbar-blocked, .pbar-blocked-reason')).toHaveCount(0);
 });
 
+test('Progress detail refreshes plan and current step independently of the existing bar', async ({ page }) => {
+  await setup(page);
+  const list = page.getByRole('main', { name: 'Progress' });
+  const detail = page.locator('.progress-detail');
+  const plan = detail.getByRole('region', { name: 'Plan' });
+  await summary(page).click();
+  await list.getByRole('button', { name: 'Backfill', exact: true }).click();
+  await expect(detail.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+  await expect(plan).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to Progress' }).click();
+
+  const updates = progress(40, [20, 60, 40]);
+  const payload = {
+    ...updates,
+    blocked: 'Waiting for a response',
+    segments: updates.segments.map((segment) => ({ ...segment, note: segment.stage })),
+  };
+  const revise = (next: { steps?: string[]; current_step?: string }) =>
+    fake(page, 'revise', { title: 'Index rebuild', message: { progress: { ...payload, plan: next } } });
+  await revise({ steps: ['Collect', 'Index'], current_step: 'Verifying access' });
+  await list.getByRole('button', { name: 'Index rebuild', exact: true }).click();
+  await expect(plan.getByRole('listitem')).toHaveText(['Collect', 'Index']);
+  await expect(plan.getByText('Current step: Verifying access')).toBeVisible();
+  await expect(detail.getByText('Blocked: Waiting for a response')).toBeVisible();
+  await expect(detail.locator('.pbar-blocked')).toHaveCSS('outline-style', 'solid');
+
+  await revise({ steps: ['Collect', 'Repair', 'Index'], current_step: 'Verifying access' });
+  await expect(plan.getByRole('listitem')).toHaveText(['Collect', 'Repair', 'Index']);
+  await expect(plan.getByText('Current step: Verifying access')).toBeVisible();
+  await revise({ steps: ['Collect', 'Repair', 'Index'], current_step: 'Repair' });
+  await expect(plan.getByText('Current step: Repair')).toBeVisible();
+  await expect(plan.getByRole('listitem')).toHaveText(['Collect', 'Repair', 'Index']);
+  await expect(detail.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
+  await expect(detail.locator('.progress-detail-note')).toHaveText(['Step 1', 'Step 2', 'Step 3']);
+  await expect(detail.getByText('Blocked: Waiting for a response')).toBeVisible();
+  await page.screenshot({ path: 'test-results/screens/progress-plan.png' });
+
+  await revise({ current_step: 'Finishing' });
+  await expect(plan.getByText('Current step: Finishing')).toBeVisible();
+  await expect(plan.getByRole('list')).toHaveCount(0);
+});
+
 test('Progress detail keeps backwards segments and matches their stale colors to update notes', async ({ page }) => {
   const now = Date.now();
   await page.clock.setFixedTime(now);
