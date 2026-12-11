@@ -269,6 +269,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   };
 
   const showMessage = useEvent((key: string, target: 'message' | 'chat') => {
+    if (target === 'chat' && page === 'inbox' && selected === key && chatVisible) return;
     if (target === 'chat') {
       setPanelClosed(false);
       // Closing a cross-item Chat returns to its own detail, then to the prior screen.

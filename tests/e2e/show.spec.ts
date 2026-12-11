@@ -43,11 +43,18 @@ test('Show opens only the targeted browser session foreground tab', tags, async 
     await expect(page.locator('.detail .msg-title')).toHaveText(chat.title);
     const draft = page.getByRole('textbox', { name: 'Write a message' });
     await draft.fill('Keep the synthetic draft across Close and Back');
+    await agent.lines('show', '--item-id', chat.itemId, '--device-id', deviceId, '--chat', '--op-id', randomUUID());
     await page.getByRole('button', { name: 'Close chat', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.locator('.detail .msg-title')).toHaveText(chat.title);
     await page.goBack();
     await expect(page.locator('.detail .msg-title')).toHaveText(message.title);
+    await agent.lines('show', '--item-id', chat.itemId, '--device-id', deviceId, '--chat');
+    await expect(draft).toHaveValue('Keep the synthetic draft across Close and Back');
+    await agent.lines('show', '--item-id', chat.itemId, '--device-id', deviceId, '--chat', '--op-id', randomUUID());
+    await page.goBack();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.detail .msg-title')).toHaveText(chat.title);
     await agent.lines('show', '--item-id', chat.itemId, '--device-id', deviceId, '--chat');
     await expect(draft).toHaveValue('Keep the synthetic draft across Close and Back');
     await expect(other).toHaveURL(/\/settings$/);

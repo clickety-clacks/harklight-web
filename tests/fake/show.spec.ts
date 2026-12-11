@@ -197,3 +197,34 @@ for (const start of ['settings', 'different item']) {
     expect(writes).toEqual([]);
   });
 }
+
+for (const action of ['Close', 'Back']) {
+  test(`two distinct Shows of the visible Chat keep one history step for ${action}`, async ({ page }) => {
+    const id = await setup(page);
+    await page.goto('/settings#preview');
+    await expect(page.getByTestId('connection-status')).toHaveText('Connected');
+    await foreground(page);
+    const writes: string[] = [];
+    page.on('request', r => { if (r.method() === 'POST' && /\/(seen|acknowledge|answer)$/.test(new URL(r.url()).pathname)) writes.push(r.url()); });
+    const firstId = `visible-chat-first-${action}`;
+    const secondId = `visible-chat-second-${action}`;
+    expect(firstId).not.toBe(secondId);
+    await show(page, id('Show second'), firstId, 'chat', 'sse');
+    const draft = page.getByRole('textbox', { name: 'Write a message' });
+    await draft.fill('Do not replace this draft');
+    const historyLength = await page.evaluate(() => history.length);
+    await show(page, id('Show second'), secondId, 'chat');
+    const held = page.waitForResponse(async r => new URL(r.url()).pathname.endsWith('/devices/me/focus') && (await r.json()).show?.show_id === secondId);
+    await foreground(page);
+    await held;
+    await expect(draft).toHaveValue('Do not replace this draft');
+    expect(await page.evaluate(() => history.length)).toBe(historyLength);
+    if (action === 'Close') await page.getByRole('button', { name: 'Close chat', exact: true }).click();
+    else await page.goBack();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(title(page)).toHaveText('Show second');
+    await show(page, id('Show second'), `visible-chat-reopen-${action}`, 'chat', 'sse');
+    await expect(draft).toHaveValue('Do not replace this draft');
+    expect(writes).toEqual([]);
+  });
+}
