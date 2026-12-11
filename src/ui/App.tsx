@@ -12,7 +12,7 @@ import { chatOpen, hasUnread, type State, type Store } from '../state/store';
 import type { Json, WireFile } from '../state/types';
 import { imageUrlFor } from './images';
 import { Chat, SavedConversation, type ChatDraft } from './Chat';
-import { Detail, type AnswerChoice } from './Detail';
+import { Detail, type AnswerChoice, type ChoiceDraftMemory } from './Detail';
 import { FyiList, FyiSummary, createFyiSelector, type FyiListMemory } from './FyiList';
 import { DismissProgress } from './DismissProgress';
 import { ProgressPage, ProgressSummary } from './ProgressPage';
@@ -189,6 +189,9 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   const [replyTarget, setReplyTarget] = useState<string>();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const message = selected ? s.messages.get(selected) : undefined;
+  // Detail changes parent at the phone boundary. Keep only its current choice
+  // draft here; navigation or a new request revision starts a fresh one.
+  const choiceDraft = useMemo<ChoiceDraftMemory>(() => ({}), [page, selected, message?.revision]);
   const oneWay = !!message && isProcessNotice(message);
   // Chat closes on the clock with no Server event: re-render when it does.
   const [closedTick, setClosedTick] = useState(0);
@@ -670,6 +673,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     <Detail
       key={`${selected}\u0000${message.revision}`}
       message={message}
+      choiceDraft={choiceDraft}
       position={index >= 0 ? { index: index + 1, total: rows.length } : null}
       local={s.answers.get(selected!)}
       dismissControl={<DismissProgress clear={progressPage} message={message} enabled={s.progressDismissal} canWrite={canWrite} submission={s.dismissals.get(selected!)} session={session}
