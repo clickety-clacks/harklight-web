@@ -673,9 +673,19 @@ export function App(props: {
     );
   }
 
+  const notificationNotice = notificationResult && notificationResult !== 'opened' && (
+    <div class="banner" role="status">
+      {notificationResult === 'failed' ? 'Could not open the notification. Try opening it again.'
+        : notificationResult === 'sign-in-required'
+          ? <>Sign in to open this question. <a href={config.sessionEndedPath}>Sign in</a></>
+          : <>This question is unavailable in this account. {config.accountUrl &&
+            <a href={config.accountUrl}>Account</a>}</>}
+    </div>
+  );
+
   if (config.flags.waitingQuestions && showQuestions && questionDrafts.current) {
     return <QuestionsPage state={s} store={store} session={session} memory={questionDrafts.current}
-      close={() => history.back()} phone={phone} attachments={config.flags.attachments}
+      notice={notificationNotice} close={() => history.back()} phone={phone} attachments={config.flags.attachments}
       answerForms={config.flags.answerForms} imageUrl={imageUrl} ui1Limits={s.fileLimits?.ui1} />;
   }
 
@@ -789,15 +799,6 @@ export function App(props: {
   );
 
   const banner = <ConnectionBanner state={s} config={config} onTryAgain={() => session.tryAgain()} />;
-  const notificationNotice = notificationResult && notificationResult !== 'opened' && (
-    <div class="banner" role="status">
-      {notificationResult === 'failed' ? 'Could not open the notification. Try opening it again.'
-        : notificationResult === 'sign-in-required'
-          ? <>Sign in to open this question. <a href={config.sessionEndedPath}>Sign in</a></>
-          : <>This question is unavailable in this account. {config.accountUrl &&
-            <a href={config.accountUrl}>Account</a>}</>}
-    </div>
-  );
 
   const fyiList = groupFyi && showFyi && (
     <FyiList dismissals={s.dismissals} progressDismissal={s.progressDismissal} tab={tab} items={fyis} incomplete={s.morePages} session={session} canWrite={canWrite}

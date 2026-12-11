@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ClientSession } from '../client';
 import { waitingQuestions } from '../state/questions';
@@ -31,7 +32,7 @@ export const questionsMemory = (): QuestionsMemory => ({ records: new Map(), sen
 
 export function QuestionsPage(p: {
   state: State; store: Store; session: ClientSession; memory: QuestionsMemory;
-  close: () => void; phone: boolean; attachments: boolean; answerForms: boolean;
+  notice?: ComponentChildren; close: () => void; phone: boolean; attachments: boolean; answerForms: boolean;
   imageUrl: (file: WireFile) => Promise<string | null>; ui1Limits?: Ui1Limits;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -161,6 +162,7 @@ export function QuestionsPage(p: {
       <h1 id="questions-title" ref={heading} tabIndex={-1}>Questions</h1>
       <button type="button" class="btn" disabled={busy || !canWrite || !hasAnswer} onClick={() => void send()}>{busy ? 'Sending…' : 'Send'}</button>
     </nav>
+    {p.notice}
     <div class="questions-body">
       <p class="msg-note">Answer the questions you want to send. Unanswered questions stay waiting.</p>
       {sent > 0 && <p role="status">{sent} {sent === 1 ? 'answer sent' : 'answers sent'}.</p>}
