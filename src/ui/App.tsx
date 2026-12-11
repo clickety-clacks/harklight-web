@@ -4,6 +4,7 @@ import heronMist from '../brand/heron-mist.svg?no-inline';
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { accountAgentSetup, integratedAgentSetup, type Config } from '../config';
+import type { NotificationOpenResult } from '../v2/browserPush';
 import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession } from '../client';
 import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
@@ -106,11 +107,16 @@ function suppressFirstAgent() {
   }
 }
 
-export function App(props: { config: Config; store: Store; session: ClientSession }) {
+export function App(props: {
+  config: Config; store: Store; session: ClientSession;
+  notificationIntent?: string | null;
+  onNotificationSettled?: (needsSignIn: boolean) => void;
+}) {
   const { config, store, session } = props;
   const s = useStore(store);
   const layout = useLayout();
   const [page, setPage] = useState<Page>(() => pageFromPath(location.pathname));
+  const [notificationResult, setNotificationResult] = useState<NotificationOpenResult | null>(null);
   const [firstAgentEligible, setFirstAgentEligible] = useState(false);
   const [firstAgentCsrf, setFirstAgentCsrf] = useState<string | null>(null);
   const recordedFirstAgentActions = useRef(new Set<'opened' | 'dismissed'>());
@@ -281,6 +287,20 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     go('inbox', key, target === 'chat', false, false, undefined, false, true);
   });
   useEffect(() => session.onShow?.(showMessage), [session, showMessage]);
+  const openNotification = useEvent(async (intent: string, owns: () => boolean) => {
+    const result = s.connection === 'ended' ? 'sign-in-required'
+      : await session.openNotification?.(intent, owns) ?? 'unavailable';
+    if (!owns()) return;
+    props.onNotificationSettled?.(result === 'sign-in-required');
+    setNotificationResult(result);
+  });
+  const notificationReady = s.loaded || s.connection === 'ended';
+  useEffect(() => {
+    if (!props.notificationIntent || !notificationReady || page !== 'inbox') return;
+    let active = true;
+    if (!notificationResult) void openNotification(props.notificationIntent, () => active);
+    return () => { active = false; };
+  }, [props.notificationIntent, notificationReady, page, notificationResult, openNotification]);
 
   // Where there's room the panel is open by default, unless the person
   // closed it. This also opens it when a resize makes room.
@@ -744,6 +764,15 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
   );
 
   const banner = <ConnectionBanner state={s} config={config} onTryAgain={() => session.tryAgain()} />;
+  const notificationNotice = notificationResult && notificationResult !== 'opened' && (
+    <div class="banner" role="status">
+      {notificationResult === 'failed' ? 'Could not open the notification. Try opening it again.'
+        : notificationResult === 'sign-in-required'
+          ? <>Sign in to open this question. <a href={config.sessionEndedPath}>Sign in</a></>
+          : <>This question is unavailable in this account. {config.accountUrl &&
+            <a href={config.accountUrl}>Account</a>}</>}
+    </div>
+  );
 
   const fyiList = groupFyi && showFyi && (
     <FyiList dismissals={s.dismissals} progressDismissal={s.progressDismissal} tab={tab} items={fyis} incomplete={s.morePages} session={session} canWrite={canWrite}
@@ -761,7 +790,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     </ChatModal>
   );
 
-  const firstAgentPrompt = firstAgentEligible && !firstAgentDismissed && s.connection === 'connected' &&
+  const firstAgentPrompt = !props.notificationIntent && firstAgentEligible && !firstAgentDismissed && s.connection === 'connected' &&
     tab === 'inbox' && !message && !showFyi && !showProgress && <FirstAgentDialog href={config.componentsPath} onOpen={openAgentSetup}
       onDismiss={() => recordFirstAgentAction('dismissed')} />;
 
@@ -771,6 +800,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
       <DownloadBytes.Provider value={downloadBytes}>
         <div class="app app--phone">
           {banner}
+          {notificationNotice}
           {fyiList}
           {progressList}
           {message ? detail : !fyiList && !progressList && list}
@@ -787,6 +817,7 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
         {list}
         <div class="main-col">
           {banner}
+          {notificationNotice}
           {fyiList}
           {progressList}
           {detail || (!fyiList && !progressList && (

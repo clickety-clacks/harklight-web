@@ -9,6 +9,7 @@ produces a CI artifact named
 
 - `index.html`
 - `assets/` (hashed file names; safe to cache for a long time)
+- `push-worker.js` (question notification worker)
 
 ## Where it goes
 
@@ -19,6 +20,7 @@ deploy writes nowhere else:
 | Path on the origin | Serves |
 |---|---|
 | `/app/index.html`, `/app/assets/*` | the unpacked tarball |
+| `/app/push-worker.js` | the unpacked worker as JavaScript with `Cache-Control: no-cache` and scope `/app/` |
 | `/app/config.json` | deployment configuration (below); not in the tarball |
 | `/inbox`, `/settings` | `/app/index.html` |
 
@@ -46,11 +48,17 @@ feed's 25 s heartbeat.
 | `POST /v2/items/<id>/seen`, `/answer`, `/replies`; `PUT /v2/items/<id>/read-position` | the person's actions, each with an `Idempotency-Key` |
 | `POST /v2/files` | one raw file body with its `Content-Type`, `Content-Length` and `Content-Disposition: attachment; filename*=UTF-8''<name>` |
 | `GET /v2/files/<file id>` | file download |
+| `GET`, `PUT`, `DELETE /v2/browser-push/subscription` | question notification subscription for the current browser session, when enabled |
+| `GET /v2/browser-push/intents/<id>` | find a still-actionable question for the signed-in recipient before the ordinary item read |
 | `POST /sign-out` | sign-out form (`confirm=sign_out`) |
 | `GET /api/profile` | the account's display name, `{"display_name": ...}` (`accountInfoPath`) |
 | `GET /account/web-settings.json` | hosted only: `{"admin_url": "/account/..." or null}` (`webSettingsPath`); a path under `/account/` shows an Admin button in the Settings header, anything else (null, 401, an error) shows nothing |
 
 Pages it links to: `/connections`, `/devices` (when a sign-in ends), `/components`, the hosted account page.
+
+For browser push, the proxy passes `Harklight-Push-Session` with PUT and
+DELETE. The client sends the opaque `session_guard` from the subscription
+response so the Server can identify a change of browser session before writing.
 
 ## `config.json`
 
@@ -75,10 +83,10 @@ the control that leads there.
 | `flags.answerForms` | `false`: custom answer forms (attention-client.ui/1) offer the plain Reply and No comment, and say the custom screen is not shown |
 | `flags.attachments` | `false`: no attach control; files show name and size only |
 | `flags.fyiInbox` | `true`: FYIs are grouped into an Inbox summary and a full list; `false` lists them as ordinary messages |
+| `flags.browserPush` | `false`: question notifications require deployment opt-in, Server support, and the person's explicit browser opt-in |
 
-A tester can turn every feature on in their own browser only, whatever the
-deployment's flags, by opening `/inbox#preview` (and off again with
-`#preview-off`). Customers keep the deployment's settings.
+A tester can preview the web client, custom forms, attachments and FYI Inbox
+by opening `/inbox#preview`. `#preview-off` restores the deployment settings.
 Turning it on for customers is the release.
 
 ## Unknown content and the API version

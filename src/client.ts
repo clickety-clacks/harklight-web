@@ -4,6 +4,7 @@
 import type { State } from './state/store';
 import type { ChatSend, HeldMessage, Json } from './state/types';
 import type { FocusScreen } from './v2/focus';
+import type { NotificationOpenResult } from './v2/browserPush';
 
 export interface ClientSession {
   start(): void;
@@ -13,6 +14,7 @@ export interface ClientSession {
   opened?(): void;
   /** Navigate an accessible Show target in the owning Focus tab. */
   onShow?(navigate: (key: string, target: 'message' | 'chat') => void): () => void;
+  openNotification?(intent: string, owns: () => boolean): Promise<NotificationOpenResult>;
   /** Try now instead of waiting, for example when the network comes back. */
   nudge(): void;
   /** After a failure a retry will not fix: start again, keeping what the tab holds. */

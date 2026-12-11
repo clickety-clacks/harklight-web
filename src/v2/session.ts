@@ -24,6 +24,7 @@ import { parseUi1Limits } from '../ui1/validate';
 import { ErrorLog, type ErrorDetails } from './errorLog';
 import { browserDeviceName, FocusReporter, type FocusScreen } from './focus';
 import { ApiError, call, NetworkError, newKey, seg, type ApiDeps, type Response2 } from './http';
+import type { NotificationOpenResult } from './browserPush';
 import { applyEntry, applyItem, applyRemoved, isOwnEntry, itemIdOf, keyOfItem, Model, viewOf, wantThread } from './model';
 import { readShow } from './show';
 import { API_VERSION, SEEN_VERSION } from './version';
@@ -256,20 +257,43 @@ export class V2Session {
     return () => { if (this.showNavigation === navigate) this.showNavigation = undefined; };
   }
 
+  async openNotification(intent: string, owns: () => boolean): Promise<NotificationOpenResult> {
+    if (!this.deps.config.flags.browserPush || !owns() || this.stopped) return 'unavailable';
+    const generation = this.scopeGeneration;
+    const current = () => owns() && !this.stopped && generation === this.scopeGeneration;
+    try {
+      const response = await this.get(`/browser-push/intents/${seg(intent)}`, 'notification_intent');
+      if (!current()) return 'unavailable';
+      const { item_id: id } = (response.body ?? {}) as { item_id?: unknown };
+      if (typeof id !== 'string' || !id) return 'unavailable';
+      const navigate = await this.prepareShow(id, 'message', current, true);
+      if (!navigate || !current()) return 'unavailable';
+      navigate();
+      return 'opened';
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return 'sign-in-required';
+      if (error instanceof ApiError && error.status === 404) return 'unavailable';
+      return 'failed';
+    }
+  }
+
   /** Prepare navigation without holding the Focus PUT lock across the item read. */
-  private async prepareShow(itemId: string, target: 'message' | 'chat', owns: () => boolean): Promise<(() => void) | undefined> {
+  private async prepareShow(itemId: string, target: 'message' | 'chat', owns: () => boolean,
+    freshQuestion = false): Promise<(() => void) | undefined> {
     if (!owns() || !this.showNavigation || this.stopped) return;
     const generation = this.scopeGeneration;
     let key = this.model.keyFor(itemId);
-    if (!key || !this.store.state.messages.has(key)) {
+    if (freshQuestion || !key || !this.store.state.messages.has(key)) {
       try {
         const r = await this.get(`/items/${seg(itemId)}`, 'item');
         if (!owns() || this.stopped || generation !== this.scopeGeneration) return;
         const item = readItem((r.body as { item?: unknown } | null)?.item);
         if (!item || item.item_id !== itemId) return;
+        if (freshQuestion && (item.terminal || item.shared?.can_answer === false)) return;
         this.applyItems([item]);
         key = this.model.keyFor(itemId);
-      } catch {
+      } catch (error) {
+        if (freshQuestion) throw error;
         // An unavailable item has no destination, just as in the normal item read.
         return;
       }
