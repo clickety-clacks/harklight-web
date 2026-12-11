@@ -1637,6 +1637,24 @@ span.fyi-seen {
 .pbar-seg { flex: none; height: 100%; }
 .pbar-seg + .pbar-seg { box-shadow: inset 1px 0 0 var(--panel); }
 
+.pbar-blocked {
+  display: block;
+  width: 100%;
+  border-radius: 999px;
+  outline: 2px solid var(--coral);
+}
+.pbar-blocked-reason {
+  margin: 6px 0 0;
+  font: 600 14px/1.45 var(--sans);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.progress-summary-latest .pbar-blocked-reason {
+  margin: 0;
+  font-size: 12px;
+}
+.pbar-open .pbar-blocked-reason { margin: 0; }
+
 .progress-detail { margin-block: 12px; }
 .progress-detail-header {
   display: flex;

@@ -27,6 +27,7 @@ export interface Bar {
   segments: Segment[];
   /** The latest update's words: its stage and note. */
   update: string;
+  blocked: string | null;
   finished: boolean;
   seen: boolean;
   /** When the latest update was made, for "most recently updated". */
@@ -134,14 +135,16 @@ const barsOf = new WeakMap<HeldMessage, Bar>();
 export function barOf(key: string, m: HeldMessage): Bar {
   const held = barsOf.get(m);
   if (held && held.key === key) return held;
-  const { percent, segments } = drawnSegments(m.payload.progress);
+  const progress = m.payload.progress;
+  const { percent, segments } = drawnSegments(progress);
   const updated = updatedAt(m);
   const bar: Bar = {
     key,
     message: m,
     percent,
     segments,
-    update: updateText(m.payload.progress),
+    update: updateText(progress),
+    blocked: isObject(progress) && typeof progress.blocked === 'string' ? progress.blocked : null,
     finished: progressFinished(m.payload) || percent === 100,
     // Shared (group) items are outside Seen in this version.
     seen: personSeen(m) || !!m.v2?.shared,
