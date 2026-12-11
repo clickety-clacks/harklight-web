@@ -3,6 +3,7 @@ import { accountAgentSetup, integratedAgentSetup, type Config } from '../config'
 import type { ConnectionState } from '../state/types';
 import { Icon } from './Icon';
 import { SignOutDialog } from './SignOutDialog';
+import { BrowserPushSettings } from './BrowserPushSettings';
 
 const STATUS_TEXT: Record<ConnectionState, string> = {
   connecting: 'Connecting',
@@ -130,6 +131,7 @@ export function Settings(props: {
             </a>
           )}
         </section>
+        {config.flags.browserPush && <BrowserPushSettings apiPath={config.apiPath} />}
         {config.signOutPath && (
           <button type="button" class="btn btn--bordered btn--block" onClick={() => setAsking(true)}>
             Sign out

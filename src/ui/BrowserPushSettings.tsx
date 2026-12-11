@@ -1,0 +1,92 @@
+import { useEffect, useState } from 'preact/hooks';
+import { disableBrowserPush, enableBrowserPush, preparePushRegistration, readPushAvailability, type PushAvailability } from '../v2/browserPush';
+
+export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
+  const [binding, setBinding] = useState<PushAvailability | null>(null);
+  const [registration, setRegistration] = useState<ServiceWorkerRegistration | null>(null);
+  const [subscription, setSubscription] = useState<PushSubscription | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const supported = isSecureContext && 'Notification' in window && 'PushManager' in window &&
+    'serviceWorker' in navigator;
+  const permission = supported ? Notification.permission : 'denied';
+
+  useEffect(() => {
+    if (!supported) return;
+    let active = true;
+    void (async () => {
+      try {
+        const availability = await readPushAvailability(apiPath);
+        if (!active) return;
+        setBinding(availability);
+        if (!availability.supported) return;
+        const worker = await preparePushRegistration();
+        const local = await worker.pushManager.getSubscription();
+        if (active) {
+          setRegistration(worker);
+          setSubscription(local);
+        }
+      } catch {
+        if (active) setMessage('Notification settings are unavailable. Reopen Settings to try again.');
+      }
+    })();
+    return () => { active = false; };
+  }, [apiPath, supported]);
+
+  async function enable() {
+    if (!registration || !binding?.public_key) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await enableBrowserPush(apiPath, registration, binding.public_key, subscription);
+      setSubscription(result.subscription);
+      setBinding(result.binding);
+    } catch {
+      setMessage(Notification.permission === 'denied'
+        ? 'Notifications are blocked in your browser settings.'
+        : 'Could not enable notifications. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disable() {
+    setBusy(true);
+    setMessage('');
+    try {
+      const cleaned = await disableBrowserPush(apiPath);
+      setBinding(current => current && ({ ...current, subscription_id: null }));
+      setSubscription(null);
+      if (!cleaned) setMessage('Delivery is off. Browser subscription cleanup could not finish.');
+    } catch {
+      setMessage('Could not disable notifications. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const bound = !!binding?.subscription_id;
+  const enabled = bound && !!subscription && permission === 'granted';
+  const status = !supported ? 'Unavailable in this browser'
+    : binding?.supported === false ? 'Unavailable on this server'
+    : permission === 'denied' ? 'Blocked in browser settings'
+    : !binding ? (message ? 'Unavailable' : 'Checking…')
+    : enabled ? 'On' : bound ? 'Needs browser permission or setup' : 'Off';
+
+  return (
+    <section class="group" aria-labelledby="g-notifications">
+      <h2 id="g-notifications" class="label group-title">Question notifications</h2>
+      <div class="grow">
+        <span class="grow-l">This browser</span>
+        <span class="grow-v" role="status">{status}</span>
+      </div>
+      {registration && binding?.public_key && permission !== 'denied' && !enabled && (
+        <button type="button" class="btn btn--bordered" disabled={busy} onClick={enable}>Enable notifications</button>
+      )}
+      {bound && (
+        <button type="button" class="btn btn--bordered" disabled={busy} onClick={disable}>Disable notifications</button>
+      )}
+      {message && <p role="status">{message}</p>}
+    </section>
+  );
+}

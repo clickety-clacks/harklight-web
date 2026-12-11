@@ -18,13 +18,14 @@ the Web product owner.
 | `attachments` | Chat files: attaching and uploading, and downloading files. Off sends text only and lists files without a download link. | Web client delivery owner | `wi_cf6ed278` | off | on | A live upload above 256 KB passes on hosted and files are on for customers. Delete the flag and the off path. |
 | `fyiInbox` | Groups FYIs into an Inbox summary and full list. | Web client delivery owner | `wi_ed1f7278` | on | on | The paired FYI rollout and browser verification pass. |
 | `progressSeen` | The Progress page and its main-list entry, and Seen (the person viewed it; eye) kept apart from Acknowledged (the checkmark action agents are told about). Off keeps Progress in the FYI lists and today's single Seen. | Web client delivery owner | `wi_8e4984df` | off | off | The Server's Seen contract is live on hosted and self-hosted, and the browser checks pass with the flag on. Delete the flag and the off path. |
+| `browserPush` | Lets signed-in people opt in to browser notifications for questions. | Web client delivery owner | `wi_2553af73-5bd1-49c2-b1b1-29f34b977907` | off | off | Server support and browser delivery are verified, and the rollout is accepted. |
 
 ## The `#preview` tester switch
 
-A testing tool, not a release flag. Opening the site with `#preview` turns
-every flag on in that one browser, for testing a deployment before its flags
-are on for customers; `#preview-off` turns that back off. It changes nothing
-for anyone else.
+Opening the site with `#preview` enables the web client, custom answer forms,
+attachments and the FYI Inbox in that browser. `#preview-off` restores the
+deployment configuration. The `browserPush` flag is set by deployment
+configuration, independently of preview.
 
 - Owner: the web client delivery owner (`wi_cf6ed278`).
 - Remove when: all flags above are removed, so there is nothing left to

@@ -21,6 +21,8 @@ export interface Flags {
   /** The Progress page and its main-list entry, and Seen (viewed) kept apart
    * from Acknowledged. Off keeps Progress in the FYI lists and today's Seen. */
   progressSeen?: boolean;
+  /** Opt-in question notifications. Requires the Server browser push capability. */
+  browserPush?: boolean;
 }
 
 export interface Config {
@@ -67,7 +69,7 @@ export const DEFAULT_CONFIG: Config = {
   devicesPath: '/connections',
   accountInfoPath: '/api/profile',
   webSettingsPath: '/account/web-settings.json',
-  flags: { webClient: false, attachments: false, answerForms: false, fyiInbox: true, progressSeen: false },
+  flags: { webClient: false, attachments: false, answerForms: false, fyiInbox: true, progressSeen: false, browserPush: false },
 };
 
 export function mergeConfig(base: Config, override: unknown): Config {
@@ -108,9 +110,7 @@ export async function loadConfig(): Promise<Config> {
 const PREVIEW_KEY = 'harklight.preview';
 
 /**
- * A per-browser preview for testers: every feature flag on in this browser
- * only, so unreleased features (the client itself, custom forms, chat files)
- * can be checked live while customers keep the deployment's settings.
+ * A per-browser preview for the web client, custom forms, chat files and FYI Inbox.
  */
 export function applyPreview(config: Config, hash: string, storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>): Config {
   if (hash === '#preview') storage.setItem(PREVIEW_KEY, '1');
