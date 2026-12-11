@@ -71,7 +71,19 @@ export function ProgressDetail({ bar }: { bar: Bar }) {
           {note}
         </p>
       ))}
+      {bar.plan && <ProgressPlan steps={bar.plan.steps} currentStep={bar.plan.currentStep} />}
     </div>
+  );
+}
+
+function ProgressPlan({ steps, currentStep }: { steps: string[]; currentStep: string | null }) {
+  if (!steps.length && currentStep === null) return null;
+  return (
+    <section class="progress-plan" aria-label="Plan">
+      <h3>Plan</h3>
+      {steps.length > 0 && <ol>{steps.map((step, index) => <li key={index}>{step}</li>)}</ol>}
+      {currentStep !== null && <p class="progress-current-step"><strong>Current step:</strong> {currentStep}</p>}
+    </section>
   );
 }
 

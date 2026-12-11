@@ -1670,6 +1670,28 @@ span.fyi-seen {
   overflow-wrap: anywhere;
 }
 .progress-detail-marker { border-radius: 2px; }
+.progress-plan {
+  margin-top: 16px;
+  font: 400 14px/1.45 var(--sans);
+}
+.progress-plan h3 {
+  margin: 0;
+  font: 600 14px/1.45 var(--sans);
+}
+.progress-plan ol {
+  margin: 6px 0 0;
+  padding-inline-start: 22px;
+}
+.progress-plan li {
+  margin-block: 4px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.progress-current-step {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 
 .pbar-grid {
   display: grid;
