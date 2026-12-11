@@ -1,7 +1,14 @@
 // Real Agent -> Server -> targeted browser Show. Controlled duplicate delivery
 // and item-read handoff cases live in tests/fake/show.spec.ts.
 import { randomUUID } from 'node:crypto';
+import type { Page } from '@playwright/test';
 import { expect, test, webOrigin } from './support/stack';
+
+// Headless tab activation does not consistently emit the native window event.
+async function foreground(page: Page) {
+  await page.bringToFront();
+  await page.evaluate(() => { window.focus(); window.dispatchEvent(new Event('focus')); });
+}
 
 const tags = { tag: ['@focus-priority', '@feed', '@chat'] };
 test('Show opens only the targeted browser session foreground tab', tags, async ({ page, context, browser, world }) => {
@@ -20,7 +27,7 @@ test('Show opens only the targeted browser session foreground tab', tags, async 
     const isolated = await separate.newPage();
     await world.signIn(isolated);
     await isolated.getByRole('button', { name: 'Settings' }).click();
-    await page.bringToFront();
+    await foreground(page);
     await expect.poll(async () => (await clients()).find(c => c.device_id === deviceId)?.screen).toBe('inbox');
     const before = await page.evaluate(() => history.length);
     const opId = randomUUID();
@@ -36,7 +43,7 @@ test('Show opens only the targeted browser session foreground tab', tags, async 
     await expect(page.getByRole('textbox', { name: 'Write a message' })).toBeVisible();
     await expect(other).toHaveURL(/\/settings$/);
     await expect(isolated).toHaveURL(/\/settings$/);
-    await other.bringToFront();
+    await foreground(other);
     await expect.poll(async () => (await clients()).find(c => c.device_id === deviceId)?.screen).toBe('settings');
     await agent.lines('show', '--item-id', message.itemId, '--device-id', deviceId);
     await expect(other.locator('.detail .msg-title')).toHaveText(message.title);
