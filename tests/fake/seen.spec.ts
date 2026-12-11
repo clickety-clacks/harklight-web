@@ -103,6 +103,7 @@ test('the FYI digest Mark all seen sends the FYIs in one request', async ({ page
   await setup(page);
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
   await page.getByRole('navigation', { name: 'FYI list controls' }).getByRole('button', { name: 'Mark all seen' }).click();
+  await page.getByRole('dialog', { name: 'Mark all FYIs seen?' }).getByRole('button', { name: 'Mark all seen', exact: true }).click();
   await expect(page.locator('.fyi-unseen')).toHaveText('0 unseen');
   const { bulk } = await writes(page);
   expect(bulk.map((b) => b.path)).toEqual(['/items/seen']);

@@ -63,6 +63,7 @@ test('FYI preview, full list and Seen actions at phone width using the keyboard'
   await expect(page.getByRole('button', { name: 'Open FYIs, 1 unseen' })).toBeFocused();
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Mark All Seen' }).press('Enter');
+  await page.getByRole('dialog', { name: 'Mark all FYIs seen?' }).getByRole('button', { name: 'Mark all seen', exact: true }).click();
   await expect(page.getByText('All FYIs are seen')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mark All Seen' })).toBeDisabled();
   await expect(rows).toHaveCount(0);
@@ -153,6 +154,7 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
   await sendProgress(page, 'p-plain', 'No Seen action', 30, null);
   await openFyis(page);
   await page.getByRole('button', { name: 'Mark All Seen' }).click();
+  await page.getByRole('dialog', { name: 'Mark all FYIs seen?' }).getByRole('button', { name: 'Mark all seen', exact: true }).click();
   await expect(page.locator('.fyi-unseen')).toHaveText('0 unseen');
   await expect(article(page, 'No Seen action').locator('.fyi-seen')).toHaveText('Seen');
   await fake(page, 'answer-elsewhere', { title: 'Answered elsewhere', text: 'From the phone' });
@@ -344,6 +346,7 @@ test('Mark All Seen skips a FYI that is retracted while it runs', async ({ page 
   await openFyis(page);
   await page.getByRole('navigation', { name: 'FYI list controls' }).getByRole('button', { name: 'Sort: Priority' }).click(); // newest first
   await page.getByRole('button', { name: 'Mark All Seen' }).click();
+  await page.getByRole('dialog', { name: 'Mark all FYIs seen?' }).getByRole('button', { name: 'Mark all seen', exact: true }).click();
   await expect.poll(() => writes.length).toBeGreaterThan(0);
   const pending = ['First notice', 'Second notice', 'Quarterly report is ready', 'The hosting card expires next month'];
   const later = pending.filter((t) => !writes.some((w) => w.startsWith({ 'First notice': 'f-a', 'Second notice': 'f-b', 'Quarterly report is ready': 'quarterly', 'The hosting card expires next month': 'card-expiry' }[t]!)));
