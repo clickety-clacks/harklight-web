@@ -151,6 +151,57 @@ test("the Server's due time drives the fade", async ({ page }) => {
   await expect.poll(async () => Number(await bar.getAttribute('data-saturation'))).toBeCloseTo(0.4, 1);
 });
 
+test('blocked Progress shows a red outline and reason alongside the existing due-time fade', async ({ page }) => {
+  const now = Date.now();
+  const hour = 3_600_000;
+  const reason = 'Waiting for the search cluster';
+  await page.clock.setFixedTime(now);
+  await setup(page);
+  const updates = progress(40, [20, 60, 40]);
+  await fake(page, 'revise', { title: 'Index rebuild', message: { progress: { ...updates, blocked: reason } } });
+  await fake(page, 'progress-times', { title: 'Index rebuild', updated_at_ms: now - 9 * hour, due_at_ms: now + hour });
+  await fake(page, 'progress-times', { title: 'Backfill', updated_at_ms: now - 10 * hour });
+  const reasonText = `Blocked: ${reason}`;
+  const coral = await page.locator('body').evaluate((body) =>
+    getComputedStyle(body).getPropertyValue('--coral').trim());
+  const blockedOutline = async (container: ReturnType<Page['locator']>) => {
+    await expect(container.getByText(reasonText, { exact: true })).toBeVisible();
+    const outline = container.locator('.pbar-blocked');
+    await expect(outline).toBeVisible();
+    await expect(outline).toHaveCSS('outline-style', 'solid');
+    expect(await outline.evaluate((element, color) => {
+      const canvas = document.createElement('canvas').getContext('2d')!;
+      canvas.fillStyle = getComputedStyle(element).outlineColor;
+      const outlineColor = canvas.fillStyle;
+      canvas.fillStyle = color;
+      return outlineColor === canvas.fillStyle;
+    }, coral)).toBe(true);
+    await expect(outline.getByRole('progressbar')).toHaveAttribute('data-saturation', '0.40');
+  };
+
+  const digest = summary(page);
+  await blockedOutline(digest);
+  await digest.click();
+  const pageRegion = page.getByRole('main', { name: 'Progress' });
+  const blocked = pageRegion.getByRole('button', { name: 'Index rebuild', exact: true });
+  await blockedOutline(blocked);
+  const ordinary = pageRegion.getByRole('button', { name: 'Backfill', exact: true });
+  await expect(ordinary.getByRole('progressbar')).toBeVisible();
+  await expect(ordinary.locator('.pbar-blocked, .pbar-blocked-reason')).toHaveCount(0);
+  await blocked.click();
+  const detail = page.locator('.progress-detail');
+  await blockedOutline(detail);
+  await expect(detail.locator('.pbar-seg')).toHaveCount(3);
+  await page.screenshot({ path: 'test-results/screens/progress-blocked.png' });
+  await fake(page, 'revise', { title: 'Index rebuild', message: { progress: updates } });
+  await expect(detail.locator('.pbar-blocked, .pbar-blocked-reason')).toHaveCount(0);
+  await expect(detail.locator('.pbar-seg')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Back to Progress' }).click();
+  await ordinary.click();
+  await expect(detail.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+  await expect(detail.locator('.pbar-blocked, .pbar-blocked-reason')).toHaveCount(0);
+});
+
 test('Progress detail keeps backwards segments and matches their stale colors to update notes', async ({ page }) => {
   const now = Date.now();
   await page.clock.setFixedTime(now);

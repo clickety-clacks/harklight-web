@@ -14,6 +14,10 @@ const segmentColour = (index: number) => SEGMENT_COLOURS[index % SEGMENT_COLOURS
 const colourFilter = (colour: number) => (colour < 1 ? `saturate(${colour})` : undefined);
 
 const percentText = (bar: Bar) => (bar.percent === null ? 'Progress unavailable' : `${Math.round(bar.percent)}%`);
+function blockedText(bar: Bar): string | undefined {
+  if (bar.blocked === null) return undefined;
+  return bar.blocked ? `Blocked: ${bar.blocked}` : 'Blocked';
+}
 
 /** The time, moved on every minute, so a bar fades as its update comes due. */
 function useMinute(): number {
@@ -31,7 +35,7 @@ export function ProgressBar({ bar, small }: { bar: Bar; small?: boolean }) {
 }
 
 function SegmentedBar({ bar, small, colour }: { bar: Bar; small?: boolean; colour: number }) {
-  return (
+  const track = (
     <span
       class={small ? 'pbar pbar--small' : 'pbar'}
       data-saturation={colour.toFixed(2)}
@@ -48,6 +52,8 @@ function SegmentedBar({ bar, small, colour }: { bar: Bar; small?: boolean; colou
       ))}
     </span>
   );
+  // Keep the outline outside the filter so overdue segments can fade independently.
+  return bar.blocked !== null ? <span class="pbar-blocked">{track}</span> : track;
 }
 
 export function ProgressDetail({ bar }: { bar: Bar }) {
@@ -58,6 +64,7 @@ export function ProgressDetail({ bar }: { bar: Bar }) {
         <SegmentedBar bar={bar} colour={colour} />
         <span class="progress-percent" aria-hidden="true">{percentText(bar)}</span>
       </div>
+      {bar.blocked !== null && <p class="pbar-blocked-reason">{blockedText(bar)}</p>}
       {bar.segments.map(({ note }, i) => note && (
         <p class="progress-detail-note" key={i}>
           <span class="progress-detail-marker" aria-hidden="true" style={{ background: segmentColour(i), filter: colourFilter(colour) }} />
@@ -75,7 +82,8 @@ export const ProgressSummary = memo(function ProgressSummary({ bars, open, viewa
   // Without Seen on the Server there is no unseen count to show.
   const count = viewable ? `${unseen} unseen` : `${bars.length} ${bars.length === 1 ? 'bar' : 'bars'}`;
   return (
-    <button class="progress-summary row" type="button" aria-label={`Open Progress, ${count}`} onClick={open}>
+    <button class="progress-summary row" type="button" aria-label={`Open Progress, ${count}`}
+      aria-description={latest && blockedText(latest)} onClick={open}>
       <span class="progress-summary-title">
         Progress · <span class="fyi-count">{count}</span>
       </span>
@@ -86,6 +94,7 @@ export const ProgressSummary = memo(function ProgressSummary({ bars, open, viewa
             <span class="progress-percent">{percentText(latest)}</span>
           </span>
           <ProgressBar bar={latest} small />
+          {latest.blocked !== null && <span class="pbar-blocked-reason">{blockedText(latest)}</span>}
         </span>
       )}
     </button>
@@ -154,7 +163,8 @@ export const ProgressPage = memo(function ProgressPage(p: {
         {bars.map((bar) => (
           <li key={bar.key}>
             <article class={bar.seen || !p.viewable ? 'pbar-card' : 'pbar-card pbar-card--unseen'}>
-              <button type="button" class="pbar-open" aria-label={title(bar.message)} data-bar-key={bar.key} onClick={() => p.openBar(bar.key)}>
+              <button type="button" class="pbar-open" aria-label={title(bar.message)} aria-description={blockedText(bar)}
+                data-bar-key={bar.key} onClick={() => p.openBar(bar.key)}>
                 <span class="row-head">
                   <span class="sender">{senderLabel(bar.message)}{viaSuffix(senderLabel(bar.message), bar.message.v2?.via)}</span>
                   <time class="time">{friendlyTime(bar.updatedAt)}</time>
@@ -165,6 +175,7 @@ export const ProgressPage = memo(function ProgressPage(p: {
                   <span class="progress-percent">{percentText(bar)}</span>
                 </span>
                 <ProgressBar bar={bar} />
+                {bar.blocked !== null && <span class="pbar-blocked-reason">{blockedText(bar)}</span>}
                 {bar.update && <span class="pbar-update">{bar.update}</span>}
               </button>
               <div class="pbar-actions">
