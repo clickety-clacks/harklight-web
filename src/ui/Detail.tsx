@@ -740,7 +740,7 @@ function ReplyCard(p: {
         {p.status !== 'failed' && <span class="ti">{p.choice.label}</span>}
       </button>
       {p.frozen && (
-        <button type="button" class="tool tool--inline rc-edit" onClick={p.onEdit}>
+        <button type="button" class="tool tool--inline rc-edit" disabled={p.disabled} onClick={p.onEdit}>
           Edit
         </button>
       )}

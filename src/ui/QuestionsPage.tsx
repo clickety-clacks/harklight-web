@@ -15,6 +15,7 @@ interface QuestionRecord {
   memory: QuestionDraftMemory;
   entered: boolean;
   committed: boolean;
+  editorVersion: number;
   operationKey?: string;
   local?: LocalAnswer;
   error?: string;
@@ -58,7 +59,7 @@ export function QuestionsPage(p: {
     const id = `${row.key}\u0000${row.message.revision}`;
     let record = p.memory.records.get(id);
     if (!record) {
-      record = { id, key: row.key, message: row.message, memory: {}, entered: false, committed: false };
+      record = { id, key: row.key, message: row.message, memory: {}, entered: false, committed: false, editorVersion: 0 };
       p.memory.records.set(id, record);
     }
     record.message = row.message;
@@ -69,6 +70,13 @@ export function QuestionsPage(p: {
   // This also catches the existing session's automatic lost-response replay.
   for (const record of p.memory.records.values()) {
     const local = p.state.answers.get(record.key);
+    // Detail and Questions share one operation per item/revision. A held
+    // Detail answer is already entered: keep its payload and ordinary Retry.
+    if (local?.resend?.op === 'answer' && local.requestRevision === record.message.revision && local.operationKey) {
+      if (record.operationKey !== local.operationKey) record.editorVersion++;
+      record.operationKey = local.operationKey;
+      record.entered = true;
+    }
     if (record.operationKey && local?.operationKey === record.operationKey) {
       record.local = local;
       if (local.state === 'accepted') record.committed = true;
@@ -82,7 +90,7 @@ export function QuestionsPage(p: {
     return !!now && now.revision === record.message.revision && !now.terminal && now.v2?.shared?.can_answer !== false && record.local?.state !== 'refused';
   };
   const canWrite = p.session.canWrite(p.state);
-  const hasAnswer = records.some(record => eligible(record) && (record.entered || !!record.local?.resend));
+  const hasAnswer = records.some(record => eligible(record) && record.local?.state !== 'sending' && (record.entered || !!record.local?.resend));
   const sent = [...p.memory.records.values()].filter(record => record.committed).length;
 
   const send = async () => {
@@ -127,6 +135,9 @@ export function QuestionsPage(p: {
           if (!local || local.operationKey !== record.operationKey || local.state !== 'failed' || !local.resend) continue;
           await p.session.retryAnswer(record.key);
         } else if (answer) {
+          // A Detail send may have started while this batch awaited another
+          // item. Never replace that current revision's frozen operation.
+          if (local?.resend?.op === 'answer' && local.requestRevision === now.revision) continue;
           const pending = answerMessage(p.session, now, answer);
           record.operationKey = p.store.state.answers.get(record.key)?.operationKey;
           await pending;
@@ -194,8 +205,9 @@ function QuestionCard(p: {
     {!p.readOnly && (failed || p.local?.state === 'refused') && <p class="msg-note msg-note--bad" role="status">Could not send this answer. Your draft is kept.</p>}
     {p.record.error && <p class="msg-note msg-note--bad" role="alert">{p.record.error}</p>}
     {failed && !p.readOnly && <button type="button" class="tool" disabled={p.busy} onClick={p.onEdit}>Edit answer</button>}
-    <Detail message={message} questionEditor={{ memory: p.record.memory, register, locked: p.busy, readOnly: p.readOnly }}
-      position={null} local={p.readOnly ? undefined : p.local} unread={false} phone={p.phone} attachments={p.attachments}
+    <Detail key={p.record.editorVersion} message={message} questionEditor={{ memory: p.record.memory, register, locked: p.busy, readOnly: p.readOnly }}
+      position={null} local={p.readOnly && p.local?.state !== 'failed' && p.local?.state !== 'sending' ? undefined : p.local}
+      unread={false} phone={p.phone} attachments={p.attachments}
       answerForms={p.answerForms} choiceNotes={p.state.choiceNotes} ui1Notes={p.state.ui1Selections}
       ui1Limits={p.ui1Limits} imageUrl={p.imageUrl} canAct={p.canWrite && !p.readOnly}
       chatButton={false} onPrev={null} onNext={null} onBack={null} onChat={() => {}}

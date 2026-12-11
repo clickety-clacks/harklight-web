@@ -20,6 +20,8 @@ export type AnswerSendState = 'sending' | 'accepted' | 'failed' | 'refused' | 'i
 export interface LocalAnswer {
   /** Identifies the exact per-item intent even after its frozen body is released. */
   operationKey?: string;
+  /** Revision captured by this answer, including an ordinary Detail intent. */
+  requestRevision?: number;
   state: AnswerSendState;
   /** What the person picked, for the answered card. */
   label: string | null;

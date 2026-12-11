@@ -73,6 +73,29 @@ test('ranked questions settle independently for two Agents and retain partial, s
     expect(retry[1]).toEqual(retry[0]);
     expect(writes.filter(write => write.id !== reply.itemId)).toHaveLength(2);
 
+    const ordinary = await alpha.send({ title: 'A held Detail answer', from: 'Planning', reply: true });
+    await page.getByRole('button', { name: 'Back to Inbox' }).click();
+    await page.getByTestId('row').filter({ hasText: ordinary.title }).click();
+    let failDetail = true;
+    await page.route(`**/v2/items/${ordinary.itemId}/answer`, async route => {
+      if (!failDetail) return route.continue();
+      failDetail = false;
+      await route.fulfill({ status: 400, json: { error: 'invalid_field', retryable: false } });
+    });
+    await page.getByRole('radio', { name: 'Reply', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Reply', exact: true }).fill('Keep this exact Detail answer');
+    await page.getByRole('button', { name: 'Send answer', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+    await page.goBack();
+    await page.getByRole('button', { name: 'Answer questions', exact: true }).click();
+    await expect(question(page, ordinary.title).getByRole('textbox', { name: 'Reply', exact: true })).toHaveValue('Keep this exact Detail answer');
+    await send(page).click();
+    await expect(page.getByRole('status').filter({ hasText: '4 answers sent.' })).toBeVisible();
+    expect((await ordinary.by.message(ordinary)).terminal.answer).toBe('Keep this exact Detail answer');
+    const detailRetry = writes.filter(write => write.id === ordinary.itemId);
+    expect(detailRetry).toHaveLength(2);
+    expect(detailRetry[1]).toEqual(detailRetry[0]);
+
     const stale = await alpha.send({ title: 'A changing question', from: 'Planning', reply: true });
     const withdrawn = await beta.send({ title: 'A withdrawn question', from: 'Review', reply: true });
     const lost = await beta.send({ title: 'A reply with a lost response', from: 'Review', reply: true });
@@ -97,7 +120,7 @@ test('ranked questions settle independently for two Agents and retain partial, s
       await route.abort('connectionreset');
     });
     await send(page).click();
-    await expect(page.getByRole('status').filter({ hasText: '4 answers sent.' })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('status').filter({ hasText: '5 answers sent.' })).toBeVisible({ timeout: 15000 });
     const saved = page.locator('.questions-card').filter({ hasText: 'Your earlier draft is kept below' });
     for (const item of [stale, withdrawn]) {
       await expect(saved.filter({ has: question(page, item.title) }).getByRole('textbox', { name: 'Reply', exact: true })).toHaveValue(`Draft for ${item.title}`);
@@ -110,7 +133,7 @@ test('ranked questions settle independently for two Agents and retain partial, s
     expect(replay).toHaveLength(2);
     expect(replay[1]).toEqual(replay[0]);
     expect(writes.filter(write => [reply.itemId, choice.itemId, groups.itemId].includes(write.id))).toHaveLength(4);
-    const settled = await Promise.all([reply, choice, groups, stale, withdrawn, lost].map(async (item: Sent) => ({
+    const settled = await Promise.all([reply, choice, groups, ordinary, stale, withdrawn, lost].map(async (item: Sent) => ({
       title: item.title, terminal: (await item.by.message(item)).terminal ?? null,
     })));
     await info.attach('originating-agent-terminals', { body: Buffer.from(JSON.stringify(settled, null, 2)), contentType: 'application/json' });

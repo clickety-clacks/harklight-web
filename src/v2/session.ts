@@ -1197,7 +1197,7 @@ export class V2Session {
     const key = keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id });
     const w: FrozenWrite = { type: 'v2', op: 'answer', method: 'POST', path: `/items/${seg(m.v2.item_id)}/answer`, body, key: newKey() };
     this.store.update((s) => {
-      s.answers.set(key, { state: 'sending', ...what, resend: w, operationKey: w.key });
+      s.answers.set(key, { state: 'sending', ...what, resend: w, operationKey: w.key, requestRevision: m.revision });
     });
     await this.resendAnswer(key, w);
   }
