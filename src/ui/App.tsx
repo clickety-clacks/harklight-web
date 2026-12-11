@@ -268,7 +268,14 @@ export function App(props: { config: Config; store: Store; session: ClientSessio
     setReplyTarget(replyTarget);
   };
 
-  const showMessage = useEvent((key: string, target: 'message' | 'chat') => go('inbox', key, target === 'chat', false, false, undefined, false, true));
+  const showMessage = useEvent((key: string, target: 'message' | 'chat') => {
+    if (target === 'chat') {
+      setPanelClosed(false);
+      // Closing a cross-item Chat returns to its own detail, then to the prior screen.
+      if (page !== 'inbox' || selected !== key) go('inbox', key, false, false, false, undefined, false, true);
+    }
+    go('inbox', key, target === 'chat', false, false, undefined, false, true);
+  });
   useEffect(() => session.onShow?.(showMessage), [session, showMessage]);
 
   // Where there's room the panel is open by default, unless the person

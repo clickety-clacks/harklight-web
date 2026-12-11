@@ -136,3 +136,64 @@ test('same-cookie ownership handoff during an awaited item read acts only in the
     await expect(title(page)).toHaveCount(0);
   } finally { release(); }
 });
+
+test('a delayed Focus response cannot override an intentional open after the Server writes it', async ({ page }) => {
+  const id = await setup(page);
+  await page.goto('/inbox#preview'); await foreground(page);
+  await expect.poll(async () => (await (await control(page, 'state')).json()).focusReports.length).toBeGreaterThan(0);
+  await page.clock.install();
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let written = false;
+  await page.route('**/v2/devices/me/focus', async route => {
+    const response = await route.fetch(); const body = await response.json();
+    if (body.show?.show_id === 'delayed-response') { written = true; await held; }
+    await route.fulfill({ response, json: body });
+  });
+  try {
+    await show(page, id('Show second'), 'delayed-response', 'message', 'focus');
+    const received = page.waitForResponse(async r => new URL(r.url()).pathname.endsWith('/devices/me/focus') && (await r.json()).show?.show_id === 'delayed-response');
+    await foreground(page);
+    await expect.poll(() => written).toBe(true);
+    await row(page, 'Show first').click();
+    await expect(title(page)).toHaveText('Show first');
+    // Model the response spending time in flight after its age was written.
+    await page.clock.fastForward(250);
+    release();
+    await received;
+    await expect.poll(async () => (await (await control(page, 'state')).json()).focusReports.at(-1)?.item_id).toBe(id('Show first'));
+    await expect(title(page)).toHaveText('Show first');
+  } finally { release(); }
+});
+
+for (const start of ['settings', 'different item']) {
+  test(`Chat Show installs detail before Chat when starting from ${start}`, async ({ page }) => {
+    const id = await setup(page);
+    await page.goto(start === 'settings' ? '/settings#preview' : '/inbox#preview');
+    if (start === 'settings') await expect(page.getByTestId('connection-status')).toHaveText('Connected');
+    else await expect(row(page, 'Show first')).toBeVisible();
+    await foreground(page);
+    if (start === 'different item') {
+      const seen = page.waitForResponse(r => new URL(r.url()).pathname === `/v2/items/${id('Show first')}/seen`);
+      await row(page, 'Show first').click();
+      await seen;
+    }
+    const writes: string[] = [];
+    page.on('request', r => { if (r.method() === 'POST' && /\/(seen|acknowledge|answer)$/.test(new URL(r.url()).pathname)) writes.push(r.url()); });
+    await show(page, id('Show second'), `chat-history-${start}`, 'chat', 'sse');
+    const draft = page.getByRole('textbox', { name: 'Write a message' });
+    await draft.fill('Draft survives Close and Back');
+    await page.getByRole('button', { name: 'Close chat', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(title(page)).toHaveText('Show second');
+    await page.goBack();
+    if (start === 'settings') await expect(page).toHaveURL(/\/settings$/);
+    else await expect(title(page)).toHaveText('Show first');
+    await show(page, id('Show second'), `chat-history-again-${start}`, 'chat', 'sse');
+    await expect(draft).toHaveValue('Draft survives Close and Back');
+    await page.goBack();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(title(page)).toHaveText('Show second');
+    expect(writes).toEqual([]);
+  });
+}

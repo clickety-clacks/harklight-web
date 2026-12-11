@@ -21,6 +21,7 @@ test('Show opens only the targeted browser session foreground tab', tags, async 
   await expect.poll(async () => (await clients()).find(c => c.device_id.startsWith('browser-'))?.screen).toBe('inbox');
   const deviceId = (await clients()).find(c => c.device_id.startsWith('browser-'))!.device_id;
   const other = await context.newPage();
+  await other.setViewportSize({ width: 390, height: 850 });
   await other.goto('/settings');
   const separate = await browser.newContext({ baseURL: webOrigin(), ignoreHTTPSErrors: true, viewport: { width: 390, height: 850 } });
   try {
@@ -40,13 +41,26 @@ test('Show opens only the targeted browser session foreground tab', tags, async 
     await expect(isolated).toHaveURL(/\/settings$/);
     await agent.lines('show', '--item-id', chat.itemId, '--device-id', deviceId, '--chat');
     await expect(page.locator('.detail .msg-title')).toHaveText(chat.title);
-    await expect(page.getByRole('textbox', { name: 'Write a message' })).toBeVisible();
+    const draft = page.getByRole('textbox', { name: 'Write a message' });
+    await draft.fill('Keep the synthetic draft across Close and Back');
+    await page.getByRole('button', { name: 'Close chat', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.detail .msg-title')).toHaveText(chat.title);
+    await page.goBack();
+    await expect(page.locator('.detail .msg-title')).toHaveText(message.title);
+    await agent.lines('show', '--item-id', chat.itemId, '--device-id', deviceId, '--chat');
+    await expect(draft).toHaveValue('Keep the synthetic draft across Close and Back');
     await expect(other).toHaveURL(/\/settings$/);
     await expect(isolated).toHaveURL(/\/settings$/);
     await foreground(other);
     await expect.poll(async () => (await clients()).find(c => c.device_id === deviceId)?.screen).toBe('settings');
-    await agent.lines('show', '--item-id', message.itemId, '--device-id', deviceId);
+    await agent.lines('show', '--item-id', message.itemId, '--device-id', deviceId, '--chat');
+    await expect(other.getByRole('textbox', { name: 'Write a message' })).toBeVisible();
+    await other.getByRole('button', { name: 'Close chat', exact: true }).click();
+    await expect(other.getByRole('dialog')).toHaveCount(0);
     await expect(other.locator('.detail .msg-title')).toHaveText(message.title);
+    await other.goBack();
+    await expect(other).toHaveURL(/\/settings$/);
     await expect(page.locator('.detail .msg-title')).toHaveText(chat.title);
     await expect(isolated).toHaveURL(/\/settings$/);
   } finally { await separate.close(); }

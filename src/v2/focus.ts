@@ -44,6 +44,7 @@ export class FocusReporter {
   private debounce?: ReturnType<typeof setTimeout>;
   private refresh?: ReturnType<typeof setInterval>;
   private closed = false;
+  private openGeneration = 0;
   private tabs = new FocusTabs(() => this.dispose(), (offer) => void this.openShow(offer));
 
   constructor(private api: Pick<ApiDeps, 'base' | 'fetch' | 'log'>, private deviceName: string,
@@ -52,14 +53,15 @@ export class FocusReporter {
     window.addEventListener('focus', this.foreground);
   }
 
-  opened(): void { this.tabs.opened(); }
+  opened(): void { this.openGeneration++; this.tabs.opened(); }
 
   receiveShow(show: Show): void {
     if (!this.closed) this.tabs.show(show);
   }
 
   private async openShow(offer: OfferedShow): Promise<void> {
-    const owns = () => !this.closed && document.visibilityState === 'visible' && document.hasFocus() && this.tabs.canShow(offer);
+    const generation = this.openGeneration;
+    const owns = () => generation === this.openGeneration && !this.closed && document.visibilityState === 'visible' && document.hasFocus() && this.tabs.canShow(offer);
     if (!owns() || !this.prepareShow) return;
     const navigate = await this.prepareShow(offer.show, owns);
     if (navigate) await this.tabs.showOnce(offer, owns, navigate);
@@ -143,6 +145,8 @@ export class FocusReporter {
   }
 
   private async send(report: FocusReport): Promise<void> {
+    // A held response can spend time in flight after the Server writes held_ms.
+    const generation = this.openGeneration;
     const controller = new AbortController();
     this.controller = controller;
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -154,7 +158,7 @@ export class FocusReporter {
         signal: controller.signal,
       });
       const show = readShow((response.body as { show?: unknown } | null)?.show);
-      if (show) this.receiveShow(show);
+      if (show && generation === this.openGeneration) this.receiveShow(show);
     } catch (error) {
       // The transport logged the error. Older Servers may forbid the route.
       if (error instanceof ApiError && [403, 404, 405].includes(error.status)) {
