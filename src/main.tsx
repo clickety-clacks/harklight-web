@@ -5,6 +5,7 @@ import './ui/app.css';
 import { render } from 'preact';
 import { applyPreview, loadConfig } from './config';
 import { V2Session, type EventSourceLike } from './v2/session';
+import { takeNotificationIntent } from './v2/browserPush';
 import { Store } from './state/store';
 import { App, NotYet } from './ui/App';
 import { setProgressPage } from './state/inbox';
@@ -28,9 +29,13 @@ async function main() {
   }
   setProgressPage(!!config.flags.progressSeen);
   const store = new Store();
+  const notificationIntent = config.flags.browserPush ? takeNotificationIntent() : null;
+  let explicitSignIn = !!notificationIntent;
   // A Server page: without a sign-in the Server sends the browser to hosted
   // sign-in (A-3).
-  const onSessionEnded = () => location.assign(config.sessionEndedPath);
+  const onSessionEnded = () => {
+    if (!explicitSignIn) location.assign(config.sessionEndedPath);
+  };
   // Harklight client API v2: fetch reads, one change feed, idempotent writes.
   const session = new V2Session({
     config,
@@ -53,7 +58,8 @@ async function main() {
     if (document.visibilityState === 'visible') session.nudge(true);
   });
   session.start();
-  render(<App config={config} store={store} session={session} />, document.getElementById('app')!);
+  render(<App config={config} store={store} session={session} notificationIntent={notificationIntent}
+    onNotificationSettled={(needsSignIn) => { explicitSignIn = needsSignIn; }} />, document.getElementById('app')!);
 }
 
 void main();
