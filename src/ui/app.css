@@ -1637,6 +1637,22 @@ span.fyi-seen {
 .pbar-seg { flex: none; height: 100%; }
 .pbar-seg + .pbar-seg { box-shadow: inset 1px 0 0 var(--panel); }
 
+.progress-detail { margin-block: 12px; }
+.progress-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.progress-detail-note {
+  display: grid;
+  grid-template-columns: 3px minmax(0, 1fr);
+  gap: 10px;
+  margin: 10px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.progress-detail-marker { border-radius: 2px; }
+
 .pbar-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
