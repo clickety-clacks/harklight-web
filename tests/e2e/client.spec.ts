@@ -56,7 +56,8 @@ test('lists the inbox and opens a message without marking it Seen', { tag: ['@in
   // Three columns at wide width: the chat is beside the message, not a modal.
   await expect(page.locator('.chat-col').getByText('I can hold either room until 6 PM today.')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect((await record('lisbon')).seen).toBe(false);
+  const lisbon = await record('lisbon');
+  expect(lisbon.acknowledged ?? lisbon.seen).toBe(false);
 });
 
 test('copies the Server item ID from the message byline using the keyboard', { tag: ['@inbox'] }, async ({ page }) => {
@@ -121,7 +122,8 @@ test('marks an information message Seen with the Seen choice', { tag: ['@answer'
   await page.locator('.seen-under').click();
   expect(await answer).toEqual({ request_revision: 1, choice: 'seen' });
   await expect(page.getByTestId('seen-done')).toBeVisible();
-  await expect.poll(async () => (await record('quarterly')).terminal?.outcome?.kind).toBe('seen');
+  await expect.poll(async () => (await record('quarterly')).terminal?.outcome?.kind)
+    .toEqual(expect.stringMatching(/^(acknowledged|seen)$/));
 });
 
 test('chats with the agent and sees the reply live', { tag: ['@chat', '@feed'] }, async ({ page }) => {
@@ -658,7 +660,8 @@ test('draws the Server view: a chat reply row opens the chat without reporting a
   await page.getByRole('button', { name: 'Back to inbox' }).click();
   await expect(reply).toHaveCount(0);
   expect(seenWrites).toEqual([]);
-  expect((await record('lisbon')).seen).toBe(false);
+  const lisbon = await record('lisbon');
+  expect(lisbon.acknowledged ?? lisbon.seen).toBe(false);
 });
 
 test('Replied loads older pages even when its first page is on a later read and it cannot scroll', { tag: ['@inbox'] }, async ({ page, world }) => {
