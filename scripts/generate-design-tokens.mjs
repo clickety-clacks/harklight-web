@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 
-const appCommit = 'd446e924560daa1b39b632158c7fcfe490cd6b1f';
+const appCommit = '8a6f2b4d4a899f07a0cc8ee40e9489f0a3dc65ce';
 const messageIdCommit = '534228023d97e23f4f60acc34ffec9c4bb9d27ad';
 const appCheckout = process.argv[2];
 if (!appCheckout) throw new Error('Pass the path to a Harklight App git checkout.');
