@@ -23,6 +23,8 @@ export interface Flags {
   progressSeen?: boolean;
   /** Opt-in question notifications. Requires the Server browser push capability. */
   browserPush?: boolean;
+  /** Answer entered drafts from ranked waiting questions with one Send. */
+  waitingQuestions?: boolean;
 }
 
 export interface Config {
@@ -69,7 +71,7 @@ export const DEFAULT_CONFIG: Config = {
   devicesPath: '/connections',
   accountInfoPath: '/api/profile',
   webSettingsPath: '/account/web-settings.json',
-  flags: { webClient: false, attachments: false, answerForms: false, fyiInbox: true, progressSeen: false, browserPush: false },
+  flags: { webClient: false, attachments: false, answerForms: false, fyiInbox: true, progressSeen: false, browserPush: false, waitingQuestions: false },
 };
 
 export function mergeConfig(base: Config, override: unknown): Config {
