@@ -49,6 +49,7 @@ export const InboxList = memo(function InboxList(props: {
   onTab: (t: Tab) => void;
   onOpen: (key: string) => void;
   onSettings: () => void;
+  onQuestions?: () => void;
   onNearEnd: () => void;
   phone: boolean;
 }) {
@@ -213,6 +214,7 @@ export const InboxList = memo(function InboxList(props: {
           </button>
         </div>
       </div>
+      {props.onQuestions && props.tab === 'inbox' && <button type="button" id="waiting-questions-open" class="btn btn--bordered questions-open" onClick={props.onQuestions}>Answer questions</button>}
       {tabs}
       <div
         class="rows"
