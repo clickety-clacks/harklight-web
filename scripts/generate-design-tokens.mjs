@@ -19,6 +19,11 @@ const colors = {
   'accent-fill': 'accentFill', 'on-accent': 'onAccent', link: 'link',
 };
 const tints = { 'tint-request': 'request', 'tint-info': 'info', 'tint-done': 'done', 'tint-warn': 'warning', 'tint-error': 'error' };
+// Type tints from the type-tint spec, set here until the App pin carries them.
+const typeTint = {
+  dark: { request: '#1E1B33', info: '#0B2133', done: '#00261F', warning: '#2A1D03', error: '#31170D' },
+  light: { request: '#EDEBFF', info: '#DAF2FF', done: '#D3F8EF', warning: '#FCEDD1', error: '#FFE6DA' },
+};
 const rowColors = {
   'row-request-ink': 'requestInk', 'row-request-fill': 'requestFill',
   'row-answered-ink': 'answeredInk', 'row-answered-fill': 'answeredFill',
@@ -50,7 +55,7 @@ function appearance(mode) {
   return {
     ...map(color, colors),
     ...map(inboxRow, rowColors),
-    ...map(derived.typeTint, tints),
+    ...map({ ...derived.typeTint, ...typeTint[mode] }, tints),
     ...map(derived, { 'wash-urgent': 'urgentWash', 'wash-high': 'highWash', pane: 'replyPane', scrim: 'sheetDim' }),
   };
 }
