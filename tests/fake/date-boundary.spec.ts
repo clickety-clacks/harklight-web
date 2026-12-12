@@ -41,7 +41,7 @@ for (const width of [390, 1280]) for (const pane of ['Inbox', 'FYI', 'detail', '
       if (pane === 'saved history') await page.getByTestId('reply-row').filter({ hasText: 'Saved clock entry' }).click();
       else if (pane !== 'Inbox') {
         await page.getByRole('button', { name: /Open FYIs,/ }).click();
-        if (pane === 'detail') await page.getByRole('button', { name: 'Quarterly report is ready', exact: true }).click();
+        if (pane === 'detail') await page.getByRole('button', { name: /^Quarterly report is ready(, Unseen)?$/ }).click();
       }
       const friendly = pane === 'Inbox' || pane === 'FYI';
       const label = pane === 'Inbox' ? page.locator('.rows .time').first() : pane === 'FYI' ? page.locator('.fyi-list .time').first()

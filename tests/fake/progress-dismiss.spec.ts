@@ -23,7 +23,7 @@ const dismiss = (page: Page) => page.getByRole('button', { name: `Dismiss: ${tit
 test('an automated Progress opened from the FYI list has no Chat', async ({ page }) => {
   await setup(page);
   await openList(page);
-  await page.getByRole('button', { name: 'Automated progress', exact: true }).click();
+  await page.getByRole('button', { name: /^Automated progress(, Unseen)?$/ }).click();
   await expect(page.locator('.detail .msg-title')).toHaveText('Automated progress');
   await expect(page.getByRole('button', { name: /^Chat/ })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Write a message' })).toHaveCount(0);
@@ -32,7 +32,7 @@ test('an automated Progress opened from the FYI list has no Chat', async ({ page
 test('identical Progress, timestamp refresh and unrelated edits keep dismissal across revisions', async ({ page }) => {
   await setup(page); await openList(page);
   await dismiss(page).click();
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: new RegExp(`^${title}(, Unseen)?$`) })).toHaveCount(0);
   for (const message of [
     { progress: progress(30) },
     { progress: { ...progress(30), updated_at: '2026-02-01T00:00:00Z' } },
@@ -43,15 +43,15 @@ test('identical Progress, timestamp refresh and unrelated edits keep dismissal a
     expect(inbox.items.find((i: any) => i.message.title === title).progress_dismissed).toBe(true);
   }
   await openList(page);
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: new RegExp(`^${title}(, Unseen)?$`) })).toHaveCount(0);
   await control(page, 'revise', { title, message: { progress: progress(80) } });
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: new RegExp(`^${title}(, Unseen)?$`) })).toHaveCount(1);
 });
 
 test('capability absent offers no Dismiss control', async ({ page }) => {
   await setup(page, false); await openList(page);
   await expect(page.getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);
-  await page.getByRole('button', { name: title, exact: true }).click();
+  await page.getByRole('button', { name: new RegExp(`^${title}(, Unseen)?$`) }).click();
   await expect(page.getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);
 });
 
@@ -66,9 +66,9 @@ test('stale dismissal refreshes the item and leaves it visible for a new intent'
   });
   await dismiss(page).click();
   await expect(page.getByText('Progress changed. Review it and dismiss again.')).toBeVisible();
-  await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: new RegExp(`^${title}(, Unseen)?$`) })).toBeVisible();
   await dismiss(page).click();
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: new RegExp(`^${title}(, Unseen)?$`) })).toHaveCount(0);
 });
 
 test('lost response replays the exact key and body', async ({ page }) => {
@@ -83,7 +83,7 @@ test('lost response replays the exact key and body', async ({ page }) => {
   await expect.poll(() => attempts.length).toBe(2);
   expect(attempts[0].key).toBeTruthy();
   expect(attempts[1]).toEqual(attempts[0]);
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: new RegExp(`^${title}(, Unseen)?$`) })).toHaveCount(0);
 });
 
 test('replay after newer Progress applies the current visible item', async ({ page }) => {
@@ -100,7 +100,7 @@ test('replay after newer Progress applies the current visible item', async ({ pa
   await dismiss(page).click();
   await expect.poll(() => attempts.length).toBe(2);
   expect(attempts[1]).toBe(attempts[0]);
-  await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: new RegExp(`^${title}(, Unseen)?$`) })).toHaveCount(1);
   await expect(dismiss(page)).toHaveText('Dismiss');
 });
 
@@ -110,7 +110,7 @@ for (const [status, error] of [[409, 'idempotency_conflict'], [400, 'unsupported
     await page.route('**/v2/items/*/dismiss', route => route.fulfill({ status, json: { error, retryable: false } }));
     await dismiss(page).click();
     await expect(page.getByText('Could not dismiss this Progress.')).toBeVisible();
-    await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: new RegExp(`^${title}(, Unseen)?$`) })).toBeVisible();
   });
 }
 
@@ -123,6 +123,6 @@ test('missing capability is off on list and detail', async ({ page }) => {
   });
   await openList(page);
   await expect(page.getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);
-  await page.getByRole('button', { name: title, exact: true }).click();
+  await page.getByRole('button', { name: new RegExp(`^${title}(, Unseen)?$`) }).click();
   await expect(page.getByRole('button', { name: /^Dismiss:/ })).toHaveCount(0);
 });

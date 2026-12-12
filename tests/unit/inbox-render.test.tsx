@@ -102,7 +102,8 @@ describe('Inbox rendering', () => {
       (el.querySelector('[aria-current=true]') as HTMLButtonElement).click(); expect(seen).toEqual([`latest:${key}`]);
       calls = 0; status = true; await act(() => draw(key)); expect(calls).toBe(1);
       const selectedRow = el.querySelector('[aria-current=true]')!;
-      expect(selectedRow.textContent).toContain('Unread chat reply'); expect(selectedRow.textContent).toContain('Seen');
+      expect(selectedRow.textContent).toContain('Unread chat reply'); expect(selectedRow.textContent).not.toContain('Seen');
+      expect(selectedRow.querySelectorAll('.unseen-dot')).toHaveLength(1);
       expect(selectedRow.querySelector('[aria-label="Couldn\'t send"]')).not.toBeNull();
     } finally { internal.__r = previous; render(null, el); el.remove(); }
   });

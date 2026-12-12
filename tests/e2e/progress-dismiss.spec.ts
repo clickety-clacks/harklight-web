@@ -75,7 +75,7 @@ test('completed Progress is dismissible', { tag: ['@fyi-progress'] }, async ({ p
   await expect(row).toHaveCount(0);
   // An ordinary FYI, on screen in the list, offers no Dismiss.
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
-  await expect(page.getByRole('button', { name: 'Quarterly report is ready', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Quarterly report is ready(, Unseen)?$/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Dismiss: Quarterly report is ready', exact: true })).toHaveCount(0);
 });
 

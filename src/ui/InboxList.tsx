@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'preact/h
 import type { ClientSession } from '../client';
 import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
 import type { Dismissal } from '../state/store';
-import { body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
+import { answerForm, body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, seenKeepsOpen, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
@@ -349,7 +349,8 @@ function RowWithActions(props: {
       <MessageRow
         dateKey={props.dateKey} message={r.message} messageKey={r.key} priority={r.priority} history={r.history}
         selected={props.selected} unread={props.unread} seen={props.seen} needsAnswer={props.needsAnswer}
-        tab={props.tab} submission={props.submission} onOpen={props.onOpen} unseen={!!split && !split.viewed} ack={!!split}
+        tab={props.tab} submission={props.submission} onOpen={props.onOpen} ack={!!split}
+        unseen={split ? !split.viewed : !props.seen && r.message.terminal === null && (answerForm(r.message.payload).kind === 'seen' || seenKeepsOpen(r.message))}
       />
       {split && (!split.viewed || split.canAck) && (
         <span class="row-actions">
@@ -449,10 +450,9 @@ const MessageRow = memo(function MessageRow(props: {
         <span class={tile ? `row-symbol row-tile row-tile--${tile}` : 'row-symbol'}>
           <Icon name={rowIcon} />
         </span>
-        {props.unseen && <span class="unseen-dot" aria-hidden="true" />}
         <span class="t">{title(m)}</span>
-        {props.unread && <Icon name="chat" class="chat-unread" />}
-        {props.seen && <Icon name="check" class="seen" />}
+        {(props.unseen || props.unread) && <span class="unseen-dot" aria-hidden="true" />}
+        {props.seen && props.ack && <Icon name="check" class="seen" />}
         {props.submission === 'sending' && <span class="spinner row-spinner" role="img" aria-label="Sending" />}
         {props.submission === 'failed' && (
           <span class="row-failed" role="img" aria-label="Couldn't send">
@@ -460,7 +460,7 @@ const MessageRow = memo(function MessageRow(props: {
           </span>
         )}
         {props.unread && <span class="visually-hidden">Unread chat reply</span>}
-        {props.seen && <span class="visually-hidden">{props.ack ? 'Acknowledged' : 'Seen'}</span>}
+        {props.seen && props.ack && <span class="visually-hidden">Acknowledged</span>}
         {props.unseen && <span class="visually-hidden">Unseen</span>}
       </span>
       {meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span>}
@@ -493,9 +493,11 @@ const ReplyRowView = memo(function ReplyRowView(p: Omit<ReplyRow, 'key'> & {
         <span class="sender">
           Reply · {row.speakerName ?? `${sender}${m ? viaSuffix(sender, m.v2?.via) : ''}`} · {parent}
         </span>
+        {row.unseen > 0 && <span class="unseen-dot" aria-hidden="true" />}
         {row.postedAt !== null && <time class="time">{friendlyTime(row.postedAt)}</time>}
       </span>
       <span class="row-body reply-quote">{p.quote ?? ''}</span>
+      {row.unseen > 0 && <span class="visually-hidden">Unseen</span>}
       {meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span>}
     </button>
   );
