@@ -71,7 +71,7 @@ test('browser push stays off by default, including in preview', async ({ page })
   await expect(page.getByRole('heading', { name: title })).toHaveCount(0);
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Question notifications' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Notifications' })).toHaveCount(0);
   expect(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then(registrations => registrations.length))).toBe(0);
   expect(requests).toEqual([]);
 });
@@ -104,7 +104,7 @@ test('enable is explicit, disable removes the Server binding first, and sign-out
   await expect(page.getByTestId('row').first()).toBeVisible();
   expect(requests).toEqual([]);
   await page.getByRole('button', { name: 'Settings' }).click();
-  const settings = page.getByRole('region', { name: 'Question notifications' });
+  const settings = page.getByRole('region', { name: 'Notifications' });
   const enable = settings.getByRole('button', { name: 'Enable notifications' });
   const disable = settings.getByRole('button', { name: 'Disable notifications' });
   await expect(enable).toBeVisible();
@@ -172,7 +172,7 @@ test('permission granted after a session switch cannot enable notifications for 
   const { audit, grantPermission } = await mockBrowserPush(page, { held: true });
   const { bindings, requests, replaceSession } = await mockSessionBindings(page);
   await page.goto('/settings');
-  const settings = page.getByRole('region', { name: 'Question notifications' });
+  const settings = page.getByRole('region', { name: 'Notifications' });
   const enable = settings.getByRole('button', { name: 'Enable notifications' });
   await enable.click();
   await expect.poll(audit).toEqual(['subscribe:true:true']);
@@ -197,7 +197,7 @@ test('stale disable leaves the replacement session binding and browser subscript
   const { audit } = await mockBrowserPush(page, { subscribed: true });
   const { bindings, requests, replaceSession } = await mockSessionBindings(page, true);
   await page.goto('/settings');
-  const settings = page.getByRole('region', { name: 'Question notifications' });
+  const settings = page.getByRole('region', { name: 'Notifications' });
   const disable = settings.getByRole('button', { name: 'Disable notifications' });
   await expect(settings.getByText('On', { exact: true })).toBeVisible();
   await replaceSession(true);
@@ -221,7 +221,7 @@ test('a Server without a session guard cannot offer subscription controls', asyn
   await page.route(`**${subscriptionPath}`, route =>
     route.fulfill({ json: { supported: true, public_key: 'AA', subscription_id: 'legacy-binding' } }));
   await page.goto('/settings');
-  const settings = page.getByRole('region', { name: 'Question notifications' });
+  const settings = page.getByRole('region', { name: 'Notifications' });
   await expect(settings.getByText('Unavailable on this server')).toBeVisible();
   await expect(settings.getByRole('button')).toHaveCount(0);
   expect(await audit()).toEqual([]);
@@ -234,7 +234,7 @@ test('blocked browser permission gives a status without offering Enable', async 
   await page.route(`**${subscriptionPath}`, route =>
     route.fulfill({ json: availability('a', false) }));
   await page.goto('/settings');
-  const settings = page.getByRole('region', { name: 'Question notifications' });
+  const settings = page.getByRole('region', { name: 'Notifications' });
   await expect(settings.getByRole('status')).toHaveText('Blocked in browser settings');
   await expect(settings.getByRole('button', { name: 'Enable notifications' })).toHaveCount(0);
 });
