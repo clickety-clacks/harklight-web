@@ -8,6 +8,8 @@ const base = '/app/';
 // The web app manifest that lets a phone add Harklight to its Home Screen.
 // It and its icons go under assets/ with content hashes, so they ship in the
 // archive and a self-hosted Server serves them with the rest of /app/assets/.
+// That Server serves /app/ only to a signed-in browser, so the manifest is
+// fetched with credentials.
 // Scope is the whole origin and the app opens on /inbox: the pages live at
 // /inbox and /settings, and sign-in and notification taps must stay inside
 // the installed app.
@@ -48,7 +50,7 @@ function webAppManifest(): Plugin {
       for (const [fileName, file] of files) this.emitFile({ type: 'asset', fileName, source: file.source });
     },
     transformIndexHtml() {
-      return [{ tag: 'link', attrs: { rel: 'manifest', href: base + manifestFile }, injectTo: 'head' }];
+      return [{ tag: 'link', attrs: { rel: 'manifest', href: base + manifestFile, crossorigin: 'use-credentials' }, injectTo: 'head' }];
     },
   };
 }

@@ -103,7 +103,7 @@ export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
     <section class="group" aria-labelledby="g-notifications">
       <h2 id="g-notifications" class="label group-title">Notifications</h2>
       <div class="grow">
-        <span class="grow-l">This browser</span>
+        <span class="grow-l grow-l--keep">This browser</span>
         <span class="grow-v" role="status">{status}</span>
       </div>
       {registration && binding?.public_key && permission !== 'denied' && !enabled && (
