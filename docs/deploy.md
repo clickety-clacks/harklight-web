@@ -8,8 +8,11 @@ produces a CI artifact named
 `dist/`) and its `.sha256`. The site is static. The tarball holds:
 
 - `index.html`
-- `assets/` (hashed file names; safe to cache for a long time)
-- `push-worker.js` (question notification worker)
+- `assets/` (hashed file names; safe to cache for a long time), including the
+  web app manifest (`manifest-<hash>.webmanifest`, served as
+  `application/manifest+json`) and its icons, so the app can be added to a
+  phone's Home Screen
+- `push-worker.js` (notification worker)
 
 ## Where it goes
 

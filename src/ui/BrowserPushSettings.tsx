@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'preact/hooks';
 import { disableBrowserPush, enableBrowserPush, preparePushRegistration, readPushAvailability, StalePushSession, type PushAvailability } from '../v2/browserPush';
 
+/** iPhone and iPad Safari allow notifications only for a web app added to the Home Screen. */
+function homeScreenNeeded(): boolean {
+  const agent = navigator.userAgent;
+  const apple = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
+  const safari = /Safari\//.test(agent) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(agent);
+  const installed = (navigator as Navigator & { standalone?: boolean }).standalone === true ||
+    matchMedia('(display-mode: standalone)').matches;
+  return apple && safari && !installed;
+}
+
 export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
   const [binding, setBinding] = useState<PushAvailability | null>(null);
   const [registration, setRegistration] = useState<ServiceWorkerRegistration | null>(null);
@@ -82,7 +92,8 @@ export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
 
   const bound = !!binding?.subscription_id;
   const enabled = bound && !!subscription && permission === 'granted';
-  const status = !supported ? 'Unavailable in this browser'
+  const status = !supported
+    ? homeScreenNeeded() ? 'To get notifications, tap Share, then Add to Home Screen.' : 'Unavailable in this browser'
     : binding?.supported === false ? 'Unavailable on this server'
     : permission === 'denied' ? 'Blocked in browser settings'
     : !binding ? (message ? 'Unavailable' : 'Checking…')
@@ -90,7 +101,7 @@ export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
 
   return (
     <section class="group" aria-labelledby="g-notifications">
-      <h2 id="g-notifications" class="label group-title">Question notifications</h2>
+      <h2 id="g-notifications" class="label group-title">Notifications</h2>
       <div class="grow">
         <span class="grow-l">This browser</span>
         <span class="grow-v" role="status">{status}</span>

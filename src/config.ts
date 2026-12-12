@@ -21,7 +21,7 @@ export interface Flags {
   /** The Progress page and its main-list entry, and Seen (viewed) kept apart
    * from Acknowledged. Off keeps Progress in the FYI lists and today's Seen. */
   progressSeen?: boolean;
-  /** Opt-in question notifications. Requires the Server browser push capability. */
+  /** Opt-in notifications. Requires the Server browser push capability. */
   browserPush?: boolean;
   /** Answer entered drafts from ranked waiting questions with one Send. */
   waitingQuestions?: boolean;
