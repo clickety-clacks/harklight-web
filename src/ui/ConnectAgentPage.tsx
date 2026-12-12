@@ -12,7 +12,6 @@ interface Setup {
   install_command: string;
   releases_url: string;
   devices_url: string;
-  invitation_label: string;
   enrollment_mode: 'agent_only' | 'device_and_agent';
   skills: SetupLink[];
   setup_links: SetupLink[];
@@ -28,7 +27,7 @@ function readSetup(value: unknown): Setup | null {
   const data = value as Partial<Setup> | null;
   if (!data || typeof data.install_command !== 'string' || !data.install_command ||
       !httpsUrl(data.releases_url) ||
-      !sameOriginPath(data.devices_url) || typeof data.invitation_label !== 'string' ||
+      !sameOriginPath(data.devices_url) ||
       !['agent_only', 'device_and_agent'].includes(data.enrollment_mode ?? '') ||
       !Array.isArray(data.skills) || !data.skills.every(setupLink) ||
       !Array.isArray(data.setup_links) || !data.setup_links.every(setupLink)) return null;
@@ -94,9 +93,9 @@ export function ConnectAgentPage({ contentPath, sessionEndedPath, onReady, onBac
           <section class="group">
             <h2 class="group-title">Connect your agent</h2>
             <ol>
-              <li>Open Connections and choose <strong>{setup.invitation_label}</strong>.</li>
-              <li>Follow the instructions shown with the invitation to connect your agent.</li>
-              <li>Return to Connections and approve the matching request.</li>
+              <li>Run your agent’s setup. It opens a sign-in link in your browser or sends you one.</li>
+              <li>Open the link and sign in.</li>
+              <li>Check the connection name, then choose <strong>Connect</strong>.</li>
             </ol>
             <a class="btn" href={setup.devices_url}>Open Connections</a>
           </section>

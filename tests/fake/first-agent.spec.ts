@@ -68,7 +68,6 @@ for (const viewport of [{ width: 390, height: 850 }, { width: 1280, height: 850 
         install_command: command,
         releases_url: 'https://example.com/releases',
         devices_url: '/devices',
-        invitation_label: 'Create Agent invitation',
         enrollment_mode: 'agent_only',
         skills: [{ label: 'Hosted Agent guide', url: '/agent-skills/guide.md', version: '1.0' }],
         setup_links: [],
@@ -77,7 +76,11 @@ for (const viewport of [{ width: 390, height: 850 }, { width: 1280, height: 850 
     await page.getByRole('dialog').getByRole('link', { name: 'Connect an agent' }).click();
     await expect(page).toHaveURL(/\/connect-agent$/);
     await expect(page.getByRole('heading', { name: 'Connect an agent', exact: true })).toBeVisible();
-    await expect(page.getByText('Create Agent invitation', { exact: true })).toBeVisible();
+    const steps = page.getByRole('listitem');
+    await expect(steps.filter({ hasText: 'Run your agent’s setup. It opens a sign-in link in your browser or sends you one.' })).toBeVisible();
+    await expect(steps.filter({ hasText: 'Open the link and sign in.' })).toBeVisible();
+    await expect(steps.filter({ hasText: 'Check the connection name, then choose Connect.' })).toBeVisible();
+    await expect(page.getByText(/invitation/i)).toHaveCount(0);
     await expect(page.getByText(/sender IDs begin with/)).toHaveCount(0);
     await expect.poll(() => actions).toEqual(['opened']);
     await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
@@ -151,7 +154,6 @@ for (const from of ['inbox', 'settings', 'direct'] as const) {
         install_command: 'brew install example/agent',
         releases_url: 'https://example.com/releases',
         devices_url: '/devices',
-        invitation_label: 'Create Agent invitation',
         sender_prefix: 'app:agent/',
         enrollment_mode: 'agent_only',
         skills: [],
@@ -173,7 +175,11 @@ for (const from of ['inbox', 'settings', 'direct'] as const) {
         await page.getByRole('link', { name: 'Connect an agent' }).click();
       }
     }
-    await expect(page.getByText('Create Agent invitation', { exact: true })).toBeVisible();
+    const steps = page.getByRole('listitem');
+    await expect(steps.filter({ hasText: 'Run your agent’s setup. It opens a sign-in link in your browser or sends you one.' })).toBeVisible();
+    await expect(steps.filter({ hasText: 'Open the link and sign in.' })).toBeVisible();
+    await expect(steps.filter({ hasText: 'Check the connection name, then choose Connect.' })).toBeVisible();
+    await expect(page.getByText(/invitation/i)).toHaveCount(0);
     await page.getByRole('link', { name: 'Back to inbox' }).click();
     await expect(page).toHaveURL(/\/inbox$/);
     await expect(page.getByRole('tab', { name: 'Inbox' })).toHaveAttribute('aria-selected', 'true');
