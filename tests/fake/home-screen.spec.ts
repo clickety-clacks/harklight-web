@@ -38,7 +38,10 @@ test('the app links a web app manifest that opens the inbox standalone, with ico
   await expect(head.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
   await expect(head.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute('content', 'Harklight');
   await expect(head.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute('content', 'default');
-  const href = await head.locator('link[rel="manifest"]').getAttribute('href');
+  const link = head.locator('link[rel="manifest"]');
+  // A self-hosted Server serves /app/ only with the sign-in cookie.
+  await expect(link).toHaveAttribute('crossorigin', 'use-credentials');
+  const href = await link.getAttribute('href');
   expect(href).toMatch(/^\/app\/assets\/manifest-[0-9a-f]+\.webmanifest$/);
   const response = await request.get(href!);
   expect(response.status()).toBe(200);

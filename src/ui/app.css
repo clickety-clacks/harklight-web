@@ -965,6 +965,9 @@ a.grow:hover .grow-l {
   color: var(--muted);
 }
 .grow-l {
+  min-width: 0;
+}
+.grow-l--keep {
   flex: none;
 }
 .grow-v {
