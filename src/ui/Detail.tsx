@@ -380,10 +380,11 @@ export function Detail(p: DetailProps) {
               picks={form.kind === 'groups' && terminal.answer?.kind === 'groups' && terminal.answer.groups?.length ? <GroupLines lines={groupLines(form.groups, terminal.answer.groups)} /> : undefined}
             />
           ))}
-          {seenDone && !noAck && (
+          {/* Acknowledged keeps its confirmation; a seen item carries no mark. */}
+          {seenDone && !noAck && p.progressSeen && (
             <span class="tool tool--seen seen-under seen-done" data-testid="seen-done">
               <Icon name="check" />
-              {p.progressSeen ? 'Acknowledged' : 'Seen'}
+              Acknowledged
             </span>
           )}
 

@@ -482,7 +482,7 @@ test('an answer refused because the message changed shows the controls again wit
   await expect(page.getByTestId('refused-reason')).toHaveCount(0);
 });
 
-test('Seen spins while sending, comes back as Retry Seen on failure, and confirms with its check', async ({ page }) => {
+test('Seen spins while sending, comes back as Retry Seen on failure, and leaves no mark once seen', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openInbox(page);
   await control(page, 'fail-answers');
@@ -494,7 +494,9 @@ test('Seen spins while sending, comes back as Retry Seen on failure, and confirm
   await page.getByRole('button', { name: 'Retry Seen' }).first().click();
   await expect(page.locator('.seen-under[aria-busy="true"]')).toBeVisible();
   await control(page, 'release-answers');
-  await expect(page.getByTestId('seen-done')).toBeVisible();
+  // A seen item carries no mark: the Seen control goes away.
+  await expect(page.locator('.seen-under')).toHaveCount(0);
+  await expect(page.getByTestId('seen-done')).toHaveCount(0);
 });
 
 test('a failure a retry will not fix offers Try again, which reconnects without a reload and keeps the draft', async ({ page }) => {
