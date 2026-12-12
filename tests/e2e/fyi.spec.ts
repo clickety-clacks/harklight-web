@@ -204,7 +204,7 @@ test('Seen on the message itself leaves unfinished Progress open', { tag: ['@fyi
   await article(page, 'Progress one').getByRole('button', { name: /^Progress one(, Unseen)?$/ }).click();
   expect(writes).toEqual([]);
   await page.locator('button.seen-under').click();
-  await expect(page.getByTestId('seen-done')).toBeVisible();
+  await expect(page.getByTestId('seen-done')).toHaveCount(0);
   await expect(page.locator('button.seen-under')).toHaveCount(0);
   expect(writes).toEqual(['Progress one acknowledge']);
   await one.by.progress(one, 50, 'Build');
@@ -219,7 +219,7 @@ test('finished Progress that is already marked Seen offers nothing on its own pa
   await tabTo(page, 'Replied');
   await page.getByRole('button', { name: 'Open seen FYIs' }).click();
   await article(page, 'Progress done').getByRole('button', { name: /^Progress done(, Unseen)?$/ }).click();
-  await expect(page.getByTestId('seen-done')).toBeVisible();
+  await expect(page.getByTestId('seen-done')).toHaveCount(0);
   await expect(page.locator('button.seen-under')).toHaveCount(0);
   expect(writes).toEqual([]);
 });

@@ -120,7 +120,8 @@ test('marks an information message Seen with the Seen choice', { tag: ['@answer'
   const answer = nextAnswer(page);
   await page.locator('.seen-under').click();
   expect(await answer).toEqual({ request_revision: 1, choice: 'seen' });
-  await expect(page.getByTestId('seen-done')).toBeVisible();
+await expect(page.locator('.seen-under')).toHaveCount(0);
+  await expect(page.getByTestId('seen-done')).toHaveCount(0);
   await expect.poll(async () => (await record('quarterly')).terminal?.outcome?.kind).toBe('seen');
 });
 

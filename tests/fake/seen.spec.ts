@@ -66,6 +66,9 @@ test('row actions: the eye marks Seen and the checkmark Acknowledges', async ({ 
     const item = inbox.items.find((i: { message: { title: string } }) => i.message.title === 'Heads up on the rota');
     return item.terminal?.answer?.kind ?? (item.acknowledged ? 'acknowledged' : null);
   }).toBe('acknowledged');
+  // The detail keeps its Acknowledged confirmation.
+  await r.getByTestId('row').click();
+  await expect(page.getByTestId('seen-done')).toHaveText('Acknowledged');
 });
 
 test("the list's Mark all seen marks normal messages only", async ({ page }) => {
