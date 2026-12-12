@@ -1703,7 +1703,6 @@ span.fyi-seen {
   border-radius: var(--radius-card);
   background: var(--raised);
 }
-.pbar-card--unseen { border-color: color-mix(in srgb, var(--sky) 55%, var(--line)); }
 .pbar-open {
   display: flex;
   flex: 1;
@@ -1759,6 +1758,11 @@ span.fyi-seen {
   height: 7px;
   border-radius: 50%;
   background: var(--link);
+}
+/* After the title, on its first line, where the trailing status marks sit. */
+.row-title .unseen-dot {
+  align-self: flex-start;
+  margin-top: calc((var(--type-row-title-size) * var(--type-row-title-line) - 7px) / 2);
 }
 .row-with-actions--split { position: relative; }
 .row-actions {

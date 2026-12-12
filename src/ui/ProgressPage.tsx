@@ -174,7 +174,7 @@ export const ProgressPage = memo(function ProgressPage(p: {
       <ul class="pbar-grid">
         {bars.map((bar) => (
           <li key={bar.key}>
-            <article class={bar.seen || !p.viewable ? 'pbar-card' : 'pbar-card pbar-card--unseen'}>
+            <article class="pbar-card">
               <button type="button" class="pbar-open" aria-label={p.viewable && !bar.seen ? `${title(bar.message)}, Unseen` : title(bar.message)} aria-description={blockedText(bar)}
                 data-bar-key={bar.key} onClick={() => p.openBar(bar.key)}>
                 <span class="row-head">

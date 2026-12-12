@@ -450,8 +450,8 @@ const MessageRow = memo(function MessageRow(props: {
         <span class={tile ? `row-symbol row-tile row-tile--${tile}` : 'row-symbol'}>
           <Icon name={rowIcon} />
         </span>
-        {(props.unseen || props.unread) && <span class="unseen-dot" aria-hidden="true" />}
         <span class="t">{title(m)}</span>
+        {(props.unseen || props.unread) && <span class="unseen-dot" aria-hidden="true" />}
         {props.seen && props.ack && <Icon name="check" class="seen" />}
         {props.submission === 'sending' && <span class="spinner row-spinner" role="img" aria-label="Sending" />}
         {props.submission === 'failed' && (
@@ -490,10 +490,10 @@ const ReplyRowView = memo(function ReplyRowView(p: Omit<ReplyRow, 'key'> & {
     <button type="button" class={cls.join(' ')} onClick={() => p.onOpen(row)} data-testid="reply-row" data-row-key={`r:${row.key}`}>
       <span class="row-head">
         <Icon name="row-reply" class="reply-ic" />
-        {row.unseen > 0 && <span class="unseen-dot" aria-hidden="true" />}
         <span class="sender">
           Reply · {row.speakerName ?? `${sender}${m ? viaSuffix(sender, m.v2?.via) : ''}`} · {parent}
         </span>
+        {row.unseen > 0 && <span class="unseen-dot" aria-hidden="true" />}
         {row.postedAt !== null && <time class="time">{friendlyTime(row.postedAt)}</time>}
       </span>
       <span class="row-body reply-quote">{p.quote ?? ''}</span>

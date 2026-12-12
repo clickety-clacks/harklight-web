@@ -290,8 +290,8 @@ const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
             </span>
             <span class="row-title">
               <span class="row-symbol"><Icon name={TYPE_ICON[messageType(message.payload)]} /></span>
-              {unseen && <span class="unseen-dot" aria-hidden="true" />}
               <span class="t">{title(message)}</span>
+              {unseen && <span class="unseen-dot" aria-hidden="true" />}
             </span>
             {(message.v2?.level === 'now' || message.v2?.level === 'high') && (
               <span class="row-meta">{message.v2.level === 'now' ? 'Urgent' : 'High priority'}</span>

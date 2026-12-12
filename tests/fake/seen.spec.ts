@@ -120,7 +120,7 @@ test('Progress: opening the page marks nothing, opening a bar marks it, Mark all
   await setup(page);
   await expect(summary(page)).toHaveAccessibleName('Open Progress, 2 unseen');
   await summary(page).click();
-  await expect(page.locator('.pbar-card--unseen')).toHaveCount(2);
+  await expect(page.locator('.pbar-new')).toHaveCount(2);
   expect((await writes(page)).single).toBe(0);
   await page.screenshot({ path: 'test-results/screens/seen-progress-unseen.png' });
   await expect(page.locator('.pbar-new')).toHaveCount(2);
@@ -128,10 +128,10 @@ test('Progress: opening the page marks nothing, opening a bar marks it, Mark all
   // A bar can be seen and cleared, never acknowledged.
   await expect(page.getByRole('button', { name: /^(Seen|Acknowledge)$/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to Progress' }).click();
-  await expect(page.locator('.pbar-card--unseen')).toHaveCount(1);
+  await expect(page.locator('.pbar-new')).toHaveCount(1);
   expect((await writes(page)).single).toBe(1);
   await page.getByRole('navigation', { name: 'Progress controls' }).getByRole('button', { name: 'Mark all seen' }).click();
-  await expect(page.locator('.pbar-card--unseen')).toHaveCount(0);
+  await expect(page.locator('.pbar-new')).toHaveCount(0);
   await expect(summary(page)).toHaveAccessibleName('Open Progress, 0 unseen');
   await expect(page.locator('.pbar-new')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Index rebuild', exact: true })).toBeVisible();
