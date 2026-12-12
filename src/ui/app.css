@@ -613,6 +613,9 @@
   color: var(--fg);
   font: var(--type-message-body-weight) var(--type-message-body-size)/var(--type-message-body-line) var(--type-message-body-family);
 }
+.rc-pane::placeholder {
+  color: var(--label);
+}
 .rc-pane:focus {
   outline: none;
 }
