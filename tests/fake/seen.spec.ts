@@ -31,6 +31,8 @@ async function setup(page: Page, { width = 1400, server = { version: true, remin
 
 const row = (page: Page, title: string) => page.locator('.row-with-actions').filter({ has: page.getByRole('button', { name: new RegExp(title) }) });
 const summary = (page: Page) => page.getByRole('button', { name: /^Open Progress/ });
+// Dots for not-yet-viewed rows. The fixture's own unread chat replies carry the same dot, so they are left out.
+const viewDots = (page: Page) => page.locator('.row:not(.row--reply):not(:has-text("Unread chat reply")) .unseen-dot');
 const writes = async (page: Page) => (await fake(page, 'progress-seen-writes')).json() as Promise<{ bulk: { path: string; items: { item_id: string }[] }[]; single: number }>;
 
 test('opening a message marks it Seen; Acknowledged stays a separate checkmark action', async ({ page }) => {
@@ -69,7 +71,7 @@ test('row actions: the eye marks Seen and the checkmark Acknowledges', async ({ 
 test("the list's Mark all seen marks normal messages only", async ({ page }) => {
   await setup(page);
   await page.getByRole('button', { name: 'Mark all seen', exact: true }).click();
-  await expect(page.locator('.rows .unseen-dot')).toHaveCount(0);
+  await expect(viewDots(page)).toHaveCount(0);
   const { bulk } = await writes(page);
   expect(bulk).toHaveLength(1);
   const titles = await page.evaluate(async (ids) => {
@@ -90,9 +92,14 @@ test("opening an FYI's detail marks it Seen, and the digest has its own Mark all
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
   await expect(page.getByRole('button', { name: 'Mark seen: Weekly note' })).toBeVisible();
   await page.screenshot({ path: 'test-results/screens/seen-fyi-list.png' });
-  await page.getByRole('button', { name: 'Weekly note', exact: true }).click();
+  // An unseen FYI carries one dot and says Unseen.
+  const weekly = page.getByRole('article').filter({ hasText: 'Weekly note' });
+  await expect(weekly.locator('.unseen-dot')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Weekly note, Unseen', exact: true }).click();
   await page.getByRole('button', { name: 'Back to FYIs' }).click();
   await expect(page.getByRole('button', { name: 'Mark seen: Weekly note' })).toHaveCount(0);
+  await expect(weekly.locator('.unseen-dot')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Weekly note', exact: true })).toBeVisible();
   await expect(page.locator('.fyi-unseen')).toHaveText(`${before - 1} unseen`);
   await expect(page.getByRole('button', { name: /^Open FYIs/ })).toHaveAccessibleName(new RegExp(`${before - 1} unseen`));
   // Still waiting for its Acknowledge.
@@ -116,7 +123,8 @@ test('Progress: opening the page marks nothing, opening a bar marks it, Mark all
   await expect(page.locator('.pbar-card--unseen')).toHaveCount(2);
   expect((await writes(page)).single).toBe(0);
   await page.screenshot({ path: 'test-results/screens/seen-progress-unseen.png' });
-  await page.getByRole('button', { name: 'Index rebuild', exact: true }).click();
+  await expect(page.locator('.pbar-new')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Index rebuild, Unseen', exact: true }).click();
   // A bar can be seen and cleared, never acknowledged.
   await expect(page.getByRole('button', { name: /^(Seen|Acknowledge)$/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to Progress' }).click();
@@ -125,6 +133,8 @@ test('Progress: opening the page marks nothing, opening a bar marks it, Mark all
   await page.getByRole('navigation', { name: 'Progress controls' }).getByRole('button', { name: 'Mark all seen' }).click();
   await expect(page.locator('.pbar-card--unseen')).toHaveCount(0);
   await expect(summary(page)).toHaveAccessibleName('Open Progress, 0 unseen');
+  await expect(page.locator('.pbar-new')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Index rebuild', exact: true })).toBeVisible();
   await fake(page, 'revise', { title: 'Index rebuild', message: { progress: progress(55, [20, 60, 40, 55]) } });
   await expect(summary(page)).toHaveAccessibleName('Open Progress, 1 unseen');
 });
@@ -132,7 +142,7 @@ test('Progress: opening the page marks nothing, opening a bar marks it, Mark all
 test("segments are drawn from each update's reported percent: backwards compresses, never trims", async ({ page }) => {
   await setup(page);
   await summary(page).click();
-  const card = page.locator('.pbar-card').filter({ has: page.getByRole('button', { name: 'Index rebuild', exact: true }) });
+  const card = page.locator('.pbar-card').filter({ has: page.getByRole('button', { name: /^Index rebuild(, Unseen)?$/ }) });
   // 20, 60, then back to 40: the 20 and 40 segments shrink by 40/60, the third is zero-width.
   const widths = await card.locator('.pbar-seg').evaluateAll((els) => els.map((e) => parseFloat((e as HTMLElement).style.width)));
   expect(widths).toHaveLength(3);
@@ -147,7 +157,7 @@ test("the Server's due time drives the fade", async ({ page }) => {
   // Updated 9 hours ago, due in 1 hour: 90% of the span gone, so 40% colour left.
   await fake(page, 'progress-times', { title: 'Index rebuild', updated_at_ms: now - 9 * 3_600_000, due_at_ms: now + 3_600_000 });
   await summary(page).click();
-  const bar = page.locator('.pbar-card').filter({ has: page.getByRole('button', { name: 'Index rebuild', exact: true }) }).getByRole('progressbar');
+  const bar = page.locator('.pbar-card').filter({ has: page.getByRole('button', { name: /^Index rebuild(, Unseen)?$/ }) }).getByRole('progressbar');
   await expect.poll(async () => Number(await bar.getAttribute('data-saturation'))).toBeCloseTo(0.4, 1);
 });
 
@@ -183,9 +193,9 @@ test('blocked Progress shows a red outline and reason alongside the existing due
   await blockedOutline(digest);
   await digest.click();
   const pageRegion = page.getByRole('main', { name: 'Progress' });
-  const blocked = pageRegion.getByRole('button', { name: 'Index rebuild', exact: true });
+  const blocked = pageRegion.getByRole('button', { name: /^Index rebuild(, Unseen)?$/ });
   await blockedOutline(blocked);
-  const ordinary = pageRegion.getByRole('button', { name: 'Backfill', exact: true });
+  const ordinary = pageRegion.getByRole('button', { name: /^Backfill(, Unseen)?$/ });
   await expect(ordinary.getByRole('progressbar')).toBeVisible();
   await expect(ordinary.locator('.pbar-blocked, .pbar-blocked-reason')).toHaveCount(0);
   await blocked.click();
@@ -208,7 +218,7 @@ test('Progress detail refreshes plan and current step independently of the exist
   const detail = page.locator('.progress-detail');
   const plan = detail.getByRole('region', { name: 'Plan' });
   await summary(page).click();
-  await list.getByRole('button', { name: 'Backfill', exact: true }).click();
+  await list.getByRole('button', { name: /^Backfill(, Unseen)?$/ }).click();
   await expect(detail.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
   await expect(plan).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to Progress' }).click();
@@ -222,7 +232,7 @@ test('Progress detail refreshes plan and current step independently of the exist
   const revise = (next: { steps?: string[]; current_step?: string }) =>
     fake(page, 'revise', { title: 'Index rebuild', message: { progress: { ...payload, plan: next } } });
   await revise({ steps: ['Collect', 'Index'], current_step: 'Verifying access' });
-  await list.getByRole('button', { name: 'Index rebuild', exact: true }).click();
+  await list.getByRole('button', { name: /^Index rebuild(, Unseen)?$/ }).click();
   await expect(plan.getByRole('listitem')).toHaveText(['Collect', 'Index']);
   await expect(plan.getByText('Current step: Verifying access')).toBeVisible();
   await expect(detail.getByText('Blocked: Waiting for a response')).toBeVisible();
@@ -258,7 +268,7 @@ test('Progress detail keeps backwards segments and matches their stale colors to
   await fake(page, 'reply', { sender_id: 'agent:build', message_id: 'p-1', text: 'Ordinary chat reply' });
   await summary(page).click();
 
-  const openBar = page.getByRole('button', { name: 'Index rebuild', exact: true });
+  const openBar = page.getByRole('button', { name: /^Index rebuild(, Unseen)?$/ });
   const listBar = openBar.getByRole('progressbar');
   const segments = (bar: typeof listBar) => bar.locator('.pbar-seg').evaluateAll((elements) =>
     elements.map((e: HTMLElement) => ({ color: getComputedStyle(e).backgroundColor, width: parseFloat(e.style.width) })));
@@ -297,7 +307,7 @@ test('Clear completed clears every 100% bar in one request', async ({ page }) =>
 
 test('a Server without Seen shows no eye, no unseen marks and no Mark all seen', async ({ page }) => {
   await setup(page, { server: { version: false, reminders: false, bulkDismiss: false, viewed: false }, pin: null });
-  await expect(page.locator('.unseen-dot')).toHaveCount(0);
+  await expect(viewDots(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Mark all seen' })).toHaveCount(0);
   await expect(summary(page)).toHaveAccessibleName('Open Progress, 2 bars');
 });
@@ -357,7 +367,7 @@ test('without Seen on the Server, the FYI list keeps its bulk action, as Acknowl
 test('a versioned Server with Seen disabled still accepts Acknowledge at /acknowledge', async ({ page }) => {
   await setup(page, { server: { version: true, reminders: false, bulkDismiss: false, viewed: false } });
   await fake(page, 'send', { message: { sender_id: 'agent:news', message_id: 'fyi-no-answer', title: 'Office hours', message_type: 'fyi' } });
-  await expect(page.locator('.unseen-dot')).toHaveCount(0);
+  await expect(viewDots(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Mark all seen' })).toHaveCount(0);
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
   const response = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v2\/items\/[^/]+\/acknowledge$/.test(r.url()));
@@ -367,7 +377,7 @@ test('a versioned Server with Seen disabled still accepts Acknowledge at /acknow
 
 test('a build pinned before 2026-12-12 gets today\'s shapes from a versioned Server: no Seen, and Acknowledge is /seen', async ({ page }) => {
   await setup(page, { pin: '2026-12-09' });
-  await expect(page.locator('.unseen-dot')).toHaveCount(0);
+  await expect(viewDots(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Mark all seen' })).toHaveCount(0);
   const me = await (await page.request.get('/v2/me', { headers: { 'harklight-api-version': '2026-12-09' } })).json();
   expect(me.api).toEqual({ version: '2026-12-09', oldest: '2026-12-09', newest: '2026-12-12' });

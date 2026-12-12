@@ -175,14 +175,14 @@ export const ProgressPage = memo(function ProgressPage(p: {
         {bars.map((bar) => (
           <li key={bar.key}>
             <article class={bar.seen || !p.viewable ? 'pbar-card' : 'pbar-card pbar-card--unseen'}>
-              <button type="button" class="pbar-open" aria-label={title(bar.message)} aria-description={blockedText(bar)}
+              <button type="button" class="pbar-open" aria-label={p.viewable && !bar.seen ? `${title(bar.message)}, Unseen` : title(bar.message)} aria-description={blockedText(bar)}
                 data-bar-key={bar.key} onClick={() => p.openBar(bar.key)}>
                 <span class="row-head">
                   <span class="sender">{senderLabel(bar.message)}{viaSuffix(senderLabel(bar.message), bar.message.v2?.via)}</span>
                   <time class="time">{friendlyTime(bar.updatedAt)}</time>
                 </span>
                 <span class="pbar-title">
-                  {p.viewable && !bar.seen && <span class="pbar-new" title="Unseen"><span class="visually-hidden">Unseen</span></span>}
+                  {p.viewable && !bar.seen && <span class="pbar-new" title="Unseen" aria-hidden="true" />}
                   <span class="t">{title(bar.message)}</span>
                   <span class="progress-percent">{percentText(bar)}</span>
                 </span>

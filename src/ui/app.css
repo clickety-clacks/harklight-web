@@ -245,7 +245,6 @@
 .row {
   --r-text: var(--fg);
   --r-text2: var(--muted);
-  --r-flag: var(--amber);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -357,15 +356,10 @@
   color: var(--row-answered-ink);
   background: var(--row-answered-fill);
 }
-.row-title .chat-unread,
 .row-title .seen {
   width: 16px;
   height: 16px;
   margin-top: 3px;
-}
-/* An unread chat reply is a chat bubble; flags mean priority and blockers only. */
-.row-title .chat-unread {
-  color: var(--r-flag);
 }
 .row-title .seen {
   color: var(--teal);
@@ -1732,10 +1726,10 @@ span.fyi-seen {
 }
 .pbar-new {
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--sky);
+  background: var(--link);
 }
 .pbar-update {
   display: -webkit-box;
@@ -1755,15 +1749,16 @@ span.fyi-seen {
 .pbar-actions:empty { display: none; }
 .pbar-actions .progress-dismiss button { min-height: 32px; padding: 4px 12px; font-size: 13px; }
 
-/* ---------- Seen (eye) and Acknowledged (checkmark) ---------- */
+/* ---------- Unseen (one dot) and Acknowledged (checkmark) ---------- */
 
+/* An unseen item, or one with an unread chat reply, carries one dot; a seen item carries none. */
 .unseen-dot {
   flex: none;
   align-self: center;
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--sky);
+  background: var(--link);
 }
 .row-with-actions--split { position: relative; }
 .row-actions {
@@ -1797,16 +1792,6 @@ span.fyi-seen {
 .row-action:hover { background: var(--line); }
 .row-action:disabled { color: var(--muted); cursor: default; }
 .row-action .icon { width: 16px; height: 16px; }
-.fyi-item--unseen .fyi-open .row-title::before {
-  content: '';
-  flex: none;
-  align-self: center;
-  width: 8px;
-  height: 8px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: var(--sky);
-}
 span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
 .update-placeholder {
   display: flex;

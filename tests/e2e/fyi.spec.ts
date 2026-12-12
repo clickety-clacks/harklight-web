@@ -68,7 +68,7 @@ test('FYI preview, full list and Seen actions at phone width using the keyboard'
 
   const seenButton = page.getByRole('button', { name: 'Mark seen: Quarterly report is ready' });
   await expect(seenButton).toBeVisible();
-  const titleBox = await page.getByRole('button', { name: 'Quarterly report is ready', exact: true }).boundingBox();
+  const titleBox = await page.getByRole('button', { name: /^Quarterly report is ready(, Unseen)?$/ }).boundingBox();
   const seenBox = await seenButton.boundingBox();
   expect(seenBox!.x).toBeGreaterThanOrEqual(titleBox!.x + titleBox!.width);
   await seenButton.press('Enter');
@@ -177,7 +177,7 @@ test('Seen and Mark All Seen leave unfinished Progress open, so the agent can ke
   const writes = checkmarkWrites(page, one, two, done);
   await openFyis(page, world);
   await page.getByRole('button', { name: 'Mark seen: Progress one' }).click();
-  await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
+  await expect(article(page, 'Progress one').locator('.fyi-seen, .unseen-dot')).toHaveCount(0);
   await expect(page.locator('button.fyi-seen:focus, #fyi-title:focus')).toHaveCount(1);
   expect(writes).toEqual(['Progress one acknowledge']);
   await page.getByRole('button', { name: 'Mark All Seen' }).click();
@@ -187,13 +187,13 @@ test('Seen and Mark All Seen leave unfinished Progress open, so the agent can ke
   await expect.poll(() => [...writes].sort()).toEqual(['Progress done answer', 'Progress one acknowledge', 'Progress two acknowledge']);
   // The agent can still update the unfinished ones, and only those.
   await one.by.progress(one, 40, 'Build');
-  await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
+  await expect(article(page, 'Progress one').locator('.fyi-seen, .unseen-dot')).toHaveCount(0);
   await one.by.progress(one, 100, 'Build');
   await expect(article(page, 'Progress one')).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to Inbox' }).click();
   await tabTo(page, 'Replied');
   await page.getByRole('button', { name: 'Open seen FYIs' }).click();
-  await expect(article(page, 'Progress one').locator('.fyi-seen')).toHaveText('Seen');
+  await expect(article(page, 'Progress one').locator('.fyi-seen, .unseen-dot')).toHaveCount(0);
   await expect(done.by.progress(done, 100, 'Build')).rejects.toThrow(/the server refused this operation/);
 });
 
@@ -201,7 +201,7 @@ test('Seen on the message itself leaves unfinished Progress open', { tag: ['@fyi
   const one = await sendProgress(world, 'Progress one', 30);
   const writes = checkmarkWrites(page, one);
   await openFyis(page, world);
-  await article(page, 'Progress one').getByRole('button', { name: 'Progress one', exact: true }).click();
+  await article(page, 'Progress one').getByRole('button', { name: /^Progress one(, Unseen)?$/ }).click();
   expect(writes).toEqual([]);
   await page.locator('button.seen-under').click();
   await expect(page.getByTestId('seen-done')).toBeVisible();
@@ -218,7 +218,7 @@ test('finished Progress that is already marked Seen offers nothing on its own pa
   await world.signIn(page);
   await tabTo(page, 'Replied');
   await page.getByRole('button', { name: 'Open seen FYIs' }).click();
-  await article(page, 'Progress done').getByRole('button', { name: 'Progress done', exact: true }).click();
+  await article(page, 'Progress done').getByRole('button', { name: /^Progress done(, Unseen)?$/ }).click();
   await expect(page.getByTestId('seen-done')).toBeVisible();
   await expect(page.locator('button.seen-under')).toHaveCount(0);
   expect(writes).toEqual([]);
@@ -438,7 +438,7 @@ test('Back from a Forward-revisited collapsed FYI Chat restores row focus', { ta
   await page.setViewportSize({ width: 390, height: 650 });
   await world.signIn(page);
   await page.getByRole('button', { name: /Open FYIs/ }).click();
-  const row = page.getByRole('button', { name: 'Forward resize FYI', exact: true });
+  const row = page.getByRole('button', { name: /^Forward resize FYI(, Unseen)?$/ });
   const detail = page.locator('.detail');
   const chat = detail.getByRole('button', { name: /^Chat/ });
   await row.click();

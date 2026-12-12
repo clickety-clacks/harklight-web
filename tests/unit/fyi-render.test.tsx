@@ -45,7 +45,7 @@ describe('FYI and Progress render boundaries', () => {
 
       await update(s => { applyItem(s, model, item('fyi-3', false, 2)); s.view = viewOf(s); });
       expect(counts.FyiRow).toBe(1); expect(counts.DismissProgress).toBe(1); expect(counts.FyiSummary).toBe(1);
-      expect(el.querySelector('[aria-label="fyi-3-2"]')).not.toBeNull();
+      expect(el.querySelector('[aria-label="fyi-3-2, Unseen"]')).not.toBeNull();
 
       await update(s => { s.answers.set(model.keyFor('fyi-3')!, { state: 'sending', label: null, seen: true, noComment: false, control: 'seen' }); });
       expect(counts.FyiRow).toBe(1); expect(el.querySelector('[aria-label="Mark seen: fyi-3-2"]')?.textContent).toContain('Marking');

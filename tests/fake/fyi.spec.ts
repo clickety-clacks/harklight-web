@@ -42,17 +42,17 @@ test('FYI preview, full list and Seen actions at phone width using the keyboard'
   await expect(page.getByRole('heading', { name: 'FYIs', exact: true })).toBeFocused();
   await expect(page.getByRole('button', { name: 'Open conversation' })).toHaveCount(0);
   const rows = page.locator('.fyi-open');
-  await expect(rows.first()).toHaveAccessibleName('The hosting card expires next month');
+  await expect(rows.first()).toHaveAccessibleName('The hosting card expires next month, Unseen');
   await expect(page.getByText('Renewals after December 1 will fail unless the card is replaced.')).toBeVisible();
   await page.getByRole('navigation', { name: 'FYI list controls' }).getByRole('button', { name: 'Sort: Priority' }).press('Space');
-  await expect(rows.first()).toHaveAccessibleName('Quarterly report is ready');
+  await expect(rows.first()).toHaveAccessibleName('Quarterly report is ready, Unseen');
   await expect(rows).toHaveCount(2);
   expect(writes).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 
   const seenButton = page.getByRole('button', { name: 'Mark seen: Quarterly report is ready' });
   await expect(seenButton).toBeVisible();
-  const titleBox = await page.getByRole('button', { name: 'Quarterly report is ready', exact: true }).boundingBox();
+  const titleBox = await page.getByRole('button', { name: /^Quarterly report is ready(, Unseen)?$/ }).boundingBox();
   const seenBox = await seenButton.boundingBox();
   expect(seenBox!.x).toBeGreaterThanOrEqual(titleBox!.x + titleBox!.width);
   await seenButton.press('Enter');
@@ -156,7 +156,8 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
   await page.getByRole('button', { name: 'Mark All Seen' }).click();
   await page.getByRole('dialog', { name: 'Mark all FYIs seen?' }).getByRole('button', { name: 'Mark all seen', exact: true }).click();
   await expect(page.locator('.fyi-unseen')).toHaveText('0 unseen');
-  await expect(article(page, 'No Seen action').locator('.fyi-seen')).toHaveText('Seen');
+  // A seen FYI carries no mark: no dot and no Seen label.
+  await expect(article(page, 'No Seen action').locator('.fyi-seen, .unseen-dot')).toHaveCount(0);
   await fake(page, 'answer-elsewhere', { title: 'Answered elsewhere', text: 'From the phone' });
   await fake(page, 'retract', { title: 'Retracted later' });
   await page.goto('/inbox#preview');
@@ -173,7 +174,7 @@ test('Progress that is closed, or offers no Seen, reads as any other message', a
   await page.getByRole('button', { name: /Open FYIs/ }).click();
   await expect(article(page, 'Answered elsewhere')).toHaveCount(0);
   await expect(article(page, 'Retracted later')).toHaveCount(0);
-  await article(page, 'No Seen action').getByRole('button', { name: 'No Seen action', exact: true }).click();
+  await article(page, 'No Seen action').getByRole('button', { name: /^No Seen action(, Unseen)?$/ }).click();
   await expect(page.getByRole('radio', { name: 'Reply' }).or(page.getByRole('textbox', { name: 'Reply' })).first()).toBeVisible();
   await expect(page.getByTestId('seen-done')).toHaveCount(0);
 });
@@ -184,10 +185,10 @@ test('a substantive edit clears flag-only Progress Seen in the same tab', async 
   await openFyis(page);
   const item = article(page, 'No Seen action');
   await item.getByRole('button', { name: 'Mark seen: No Seen action' }).click();
-  await expect(item.locator('.fyi-seen')).toHaveText('Seen');
+  await expect(item.locator('.fyi-seen, .unseen-dot')).toHaveCount(0);
   expect((await fake(page, 'revise', { title: 'No Seen action', message: { body: 'New request details' } })).ok()).toBe(true);
   await expect(item.getByRole('button', { name: 'Mark seen: No Seen action' })).toBeVisible();
-  await item.getByRole('button', { name: 'No Seen action', exact: true }).click();
+  await item.getByRole('button', { name: /^No Seen action(, Unseen)?$/ }).click();
   await expect(page.getByTestId('seen-done')).toHaveCount(0);
   await expect(page.getByRole('radio', { name: 'Reply' }).or(page.getByRole('textbox', { name: 'Reply' })).first()).toBeVisible();
 });
@@ -325,7 +326,7 @@ test('a Seen FYI whose chat reply is still in Inbox comes back with the tab', as
   await expect(title).toBeVisible();
 });
 
-test('an unread chat reply marks its row with a chat bubble, never a flag', async ({ page }) => {
+test('an unread chat reply marks its row with the one unseen dot, never a chat bubble or flag', async ({ page }) => {
   await fake(page, 'reset');
   await sendFyi(page, 'f-bubble', 'Bubble notice', null);
   await page.route(/\/read-position$/, () => {}); // The reply stays unread.
@@ -333,7 +334,8 @@ test('an unread chat reply marks its row with a chat bubble, never a flag', asyn
   await fake(page, 'reply', { sender_id: 'agent:build', message_id: 'f-bubble', text: 'A reply to read' });
   const marked = page.getByTestId('row').filter({ hasText: 'Unread chat reply' });
   await expect(marked.first()).toBeVisible();
-  await expect(marked.first().locator('.chat-unread')).toBeVisible();
+  await expect(marked.first().locator('.unseen-dot')).toHaveCount(1);
+  await expect(marked.first().locator('.chat-unread')).toHaveCount(0);
   await expect(page.locator('.row-title .flag, .row-title .flag--unread')).toHaveCount(0);
 });
 
@@ -365,8 +367,8 @@ test('review: a flag-only FYI stays unseen through Settings, reload and Forward'
   await sendFyi(page, 'flag-only', 'Flag-only FYI', null);
   const writes = seenWrites(page);
   await openFyis(page);
-  const heading = page.locator('.detail').getByRole('heading', { name: 'Flag-only FYI', exact: true });
-  await page.getByRole('button', { name: 'Flag-only FYI', exact: true }).click();
+  const heading = page.locator('.detail').getByRole('heading', { name: /^Flag\-only FYI(, Unseen)?$/ });
+  await page.getByRole('button', { name: /^Flag\-only FYI(, Unseen)?$/ }).click();
   await expect(heading).toBeVisible();
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Back to inbox' }).click();

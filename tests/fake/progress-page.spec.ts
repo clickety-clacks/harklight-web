@@ -40,8 +40,8 @@ test('Progress leaves the FYI digest for one main-list entry showing the latest 
   await expect(summary(page).locator('.progress-summary-name')).toContainText('Deploy');
   await expect(summary(page).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
-  await expect(page.getByRole('button', { name: 'Weekly note', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Build release', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Weekly note(, Unseen)?$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Build release(, Unseen)?$/ })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/screens/progress-main-list.png' });
 });
 
@@ -132,7 +132,7 @@ test('with the flag off, Progress stays in the FYI lists as before', async ({ pa
   await page.goto('/inbox#preview');
   await expect(summary(page)).toHaveCount(0);
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
-  await expect(page.getByRole('button', { name: 'Build release', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Build release(, Unseen)?$/ })).toBeVisible();
 });
 
 test('on a phone the Progress page has its own Back', async ({ page }) => {
@@ -149,7 +149,7 @@ test('the checkmark reads Acknowledge in the FYI list, and acknowledging moves t
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
   await expect(page.getByRole('button', { name: /^Mark seen: / })).toHaveCount(0);
   await page.getByRole('button', { name: 'Acknowledge: Weekly note' }).click();
-  await expect(page.getByRole('button', { name: 'Weekly note', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Weekly note(, Unseen)?$/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to Inbox' }).click();
   await page.getByRole('tab', { name: 'Replied' }).click();
   await page.getByRole('button', { name: 'Open acknowledged FYIs' }).click();
