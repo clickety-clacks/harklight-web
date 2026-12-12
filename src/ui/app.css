@@ -92,7 +92,7 @@
   border-bottom: var(--line-width) solid var(--line);
 }
 .banner a {
-  color: inherit;
+  color: var(--link);
   text-decoration: underline;
 }
 .banner--bad {
@@ -880,7 +880,7 @@
   color: var(--muted);
 }
 .file .dl {
-  color: var(--fg);
+  color: var(--link);
   text-decoration: underline;
   white-space: nowrap;
 }

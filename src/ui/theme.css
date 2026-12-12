@@ -60,7 +60,7 @@ button {
 }
 
 a {
-  color: inherit;
+  color: var(--link);
 }
 
 :focus-visible {
