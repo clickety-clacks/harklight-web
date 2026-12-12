@@ -25,11 +25,11 @@
   --row-request-fill: #46382E;
   --row-answered-ink: #C3DFC9;
   --row-answered-fill: #2D4031;
-  --tint-request: #3C2747;
-  --tint-info: #382A47;
-  --tint-done: #372C42;
-  --tint-warn: #442C3A;
-  --tint-error: #44273A;
+  --tint-request: #35324F;
+  --tint-info: #20394F;
+  --tint-done: #133F37;
+  --tint-warn: #433416;
+  --tint-error: #4D2E22;
   --wash-urgent: #542F3D;
   --wash-high: #4C323B;
   --pane: rgba(0,0,0,0.24);
