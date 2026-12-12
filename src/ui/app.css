@@ -173,8 +173,8 @@
   cursor: pointer;
 }
 .seg button.on {
-  color: var(--amber);
-  border-bottom-color: var(--amber);
+  color: var(--link);
+  border-bottom-color: var(--link);
 }
 .seg svg.icon,
 .tabbar svg.icon {
@@ -205,7 +205,7 @@
   cursor: pointer;
 }
 .tabbar button.on {
-  color: var(--amber);
+  color: var(--link);
 }
 .tabbar svg.icon {
   width: 20px;
@@ -1430,7 +1430,7 @@ a.grow:hover .grow-l {
   justify-content: center;
   min-width: 32px;
   padding: 0;
-  color: var(--amber);
+  color: var(--link);
 }
 
 .fyi-toolbar h1 {
