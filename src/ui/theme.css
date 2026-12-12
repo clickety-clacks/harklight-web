@@ -3,11 +3,11 @@
 
 :root {
   color-scheme: dark;
-  --faint: #5f6b82;
+  --faint: #dee4d9;
   --focus: rgba(255, 255, 255, 0.35);
   --hover: rgba(255, 255, 255, 0.04);
   --panel-edge: #ffffff30;
-  --band: #07141c;
+  --band: #30253a;
   --chat-over-shadow: -18px 0 40px rgba(0, 0, 0, 0.35);
   --dialog-shadow: none;
   --serif: var(--heading-family), Georgia, 'Iowan Old Style', 'Times New Roman', serif;
@@ -17,13 +17,13 @@
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --faint: #4f5a6e;
-    --focus: rgba(7, 11, 20, 0.45);
-    --hover: rgba(7, 11, 20, 0.05);
-    --panel-edge: rgba(7, 11, 20, 0.19);
-    --band: #d6e9ed;
-    --chat-over-shadow: -14px 0 36px rgba(7, 11, 20, 0.14);
-    --dialog-shadow: 0 18px 48px rgba(7, 11, 20, 0.16);
+    --faint: #354b41;
+    --focus: rgba(53, 31, 55, 0.52);
+    --hover: rgba(53, 31, 55, 0.05);
+    --panel-edge: rgba(53, 31, 55, 0.19);
+    --band: #e4f1e3;
+    --chat-over-shadow: -14px 0 36px rgba(53, 31, 55, 0.14);
+    --dialog-shadow: 0 18px 48px rgba(53, 31, 55, 0.16);
   }
 }
 
@@ -60,7 +60,7 @@ button {
 }
 
 a {
-  color: inherit;
+  color: var(--link);
 }
 
 :focus-visible {

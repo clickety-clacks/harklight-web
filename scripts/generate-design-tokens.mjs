@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 
-const appCommit = '094f54166baa1b3335051cc6c6d62302bbe63b72';
+const appCommit = '8a6f2b4d4a899f07a0cc8ee40e9489f0a3dc65ce';
 const messageIdCommit = '534228023d97e23f4f60acc34ffec9c4bb9d27ad';
 const appCheckout = process.argv[2];
 if (!appCheckout) throw new Error('Pass the path to a Harklight App git checkout.');
@@ -16,7 +16,7 @@ const colors = {
   bg: 'background', fg: 'text', muted: 'secondary', label: 'label', line: 'line',
   raised: 'raised', field: 'field', 'on-fg': 'onInverse', 'on-beam': 'onBeam',
   panel: 'panel', amber: 'amber', sky: 'sky', teal: 'teal', violet: 'violet', coral: 'coral',
-  'accent-fill': 'accentFill', 'on-accent': 'onAccent',
+  'accent-fill': 'accentFill', 'on-accent': 'onAccent', link: 'link',
 };
 const tints = { 'tint-request': 'request', 'tint-info': 'info', 'tint-done': 'done', 'tint-warn': 'warning', 'tint-error': 'error' };
 const rowColors = {
@@ -73,7 +73,7 @@ const metrics = {
 
 function typeVariables(prefix, style) {
   return Object.entries(metrics)
-    .filter(([key]) => style[key] !== undefined)
+    .filter(([key]) => style[key] !== undefined && style[key] !== null)
     .map(([key, [suffix, format]]) => [`type-${prefix}-${suffix}`, format(style[key])]);
 }
 
