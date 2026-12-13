@@ -3,11 +3,15 @@ import type { Ui1Limits } from '../ui1/validate';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
+  AGENT_EXIT_REASON,
+  AGENT_EXIT_REFUSAL,
+  AGENT_EXIT_RETRACTED,
   answerForm,
   answeredText,
   createdAt,
   isProgress,
   messageType,
+  retractedOnAgentExit,
   title,
   type Choice,
   type ChoiceGroup,
@@ -68,6 +72,7 @@ export interface DetailProps {
   choiceDraft?: ChoiceDraftMemory;
   position: { index: number; total: number } | null;
   local: LocalAnswer | undefined;
+  chatRefusedOnExit?: boolean;
   unread: boolean;
   dismissControl?: import('preact').ComponentChildren;
   /** Show the chat button in the bar (chat is not already on screen). */
@@ -106,13 +111,17 @@ export function Detail(p: DetailProps) {
   const root = useRef<HTMLElement>(null);
   const type = messageType(m.payload);
   const form = answerForm(m.payload, { enabled: p.answerForms, fileNames: m.firstFiles.map((f) => f.name), limits: p.ui1Limits }, p.choiceNotes);
+  const exitRefusal = p.local?.state === 'refused' && p.local.reason === AGENT_EXIT_REASON;
+  const exited = retractedOnAgentExit(m);
+  const exitRetraction = exited || exitRefusal || p.chatRefusedOnExit;
   // A failed or sending written answer reopens as it was sent, so its text
   // and its Retry survive leaving the message and coming back.
-  const held = p.local && (p.local.state === 'failed' || p.local.state === 'sending') ? p.local : null;
+  const held = p.local && (p.local.state === 'failed' || p.local.state === 'sending' || exitRefusal) ? p.local : null;
   const saved = !held ? p.questionEditor?.memory.current : undefined;
   const retained = saved ?? (form.kind === 'choices' && !held ? p.choiceDraft?.current : undefined);
   const [picked, setPicked] = useState<string | null>(() => held
-    ? (held.text !== undefined || held.note !== undefined || (p.questionEditor && form.kind === 'choices') ? held.control : null)
+    ? (held.text !== undefined || held.note !== undefined || held.noComment
+      || ((p.questionEditor || exitRefusal) && form.kind === 'choices') ? held.control : null)
     : retained?.picked ?? null);
   const [text, setText] = useState(() => held?.text ?? retained?.text ?? '');
   const [note, setNote] = useState(() => held?.note ?? retained?.note ?? '');
@@ -157,15 +166,16 @@ export function Detail(p: DetailProps) {
       : null;
   const shared = m.v2?.shared;
   const canRespond = !shared || shared.answer_policy === null || shared.can_answer;
-  const open = canRespond && m.terminal === null && !answered && !seenDone && !ended;
+  const open = canRespond && m.terminal === null && !answered && !seenDone && !ended && !exitRetraction;
   useLayoutEffect(() => {
     if (p.choiceDraft && form.kind === 'choices') {
-      p.choiceDraft.current = open && !held ? { picked, text, note } : undefined;
+      p.choiceDraft.current = (open || exitRetraction) && !held ? { picked, text, note } : undefined;
     }
-  }, [p.choiceDraft, form.kind, open, held, picked, text, note]);
+  }, [p.choiceDraft, form.kind, open, exitRetraction, held, picked, text, note]);
   // A line only when the reason is not already visible where they tapped:
   // once the message shows its own closed or retracted state, it says why.
-  const refusalLine = refused && m.terminal === null ? (REFUSAL_TEXT[refused] ?? REFUSAL_TEXT.closed) : null;
+  const refusalLine = exitRefusal ? AGENT_EXIT_REFUSAL
+    : refused && m.terminal === null ? (REFUSAL_TEXT[refused] ?? REFUSAL_TEXT.closed) : null;
   // Picking and typing stay open while the connection is down; only sending waits.
   const editable = open && !sending && !p.questionEditor?.locked && !p.questionEditor?.readOnly;
   const canAnswer = editable && p.canAct;
@@ -250,6 +260,11 @@ export function Detail(p: DetailProps) {
               : [],
         )
       : [];
+  const draftGroupLines = exitRetraction && form.kind === 'groups'
+    ? groupLines(form.groups, form.groups.filter((g) => groups.picks[g.id]).map((g) => ({
+        id: g.id, answer: answerOf(form.groups, groupAnswer(g, groups, !!form.choiceNotes)),
+      })))
+    : [];
 
   // With the Progress page, Progress is cleared rather than acknowledged.
   const noAck = !!p.progressSeen && isProgress(m.payload);
@@ -349,7 +364,7 @@ export function Detail(p: DetailProps) {
           )}
           <MessageContent message={m} attachments={p.attachments} fileHref={p.fileHref} />
 
-          {m.terminal?.retracted && <p class="msg-note">The sender retracted this message.</p>}
+          {m.terminal?.retracted && <p class="msg-note">{exited ? AGENT_EXIT_RETRACTED : 'The sender retracted this message.'}</p>}
           {!m.terminal?.retracted && m.terminal?.state === 'expired' && !answered && !seenDone && (
             <p class="msg-note">This message expired.</p>
           )}
@@ -389,9 +404,19 @@ export function Detail(p: DetailProps) {
           )}
 
           {refusalLine && (
-            <p class="msg-note" data-testid="refused-reason">
+            <p class="msg-note" data-testid="refused-reason" role={exitRefusal ? 'status' : undefined}>
               {refusalLine}
             </p>
+          )}
+          {exitRetraction && entered && (
+            <section aria-label="Unsent answer">
+              <h3>Unsent answer</h3>
+              {draftGroupLines.length > 0 ? <GroupLines lines={draftGroupLines} />
+                : form.kind === 'ui1' && picked !== 'no_comment' && picked !== form.reply?.id
+                  ? <SubmittedAnswer ctx={{ doc: form.doc, draft, onDraft: null, files: m.firstFiles, imageUrl: p.imageUrl }} />
+                  : <div class="turn-text">{pickedChoice?.kind === 'value' ? pickedChoice.label : text || held?.label || (picked === 'no_comment' ? 'No comment' : '')}</div>}
+              {!!note && <div class="an-note">{note}</div>}
+            </section>
           )}
 
           {open && isSeenForm && !noAck && (

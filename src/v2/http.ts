@@ -27,6 +27,7 @@ export class ApiError extends Error {
     /** From Retry-After, on a 503. */
     readonly retryAfterMs: number | null,
     readonly field: string | null,
+    readonly reason?: string,
   ) {
     super(`${status} ${token}`);
   }
@@ -145,7 +146,8 @@ export async function call(deps: ApiDeps, path: string, o: CallOptions): Promise
   // A 5xx with no contract body comes from something in front of the Server
   // (a proxy while it restarts): treated like no response, retried.
   const retryable = token !== 'internal_error' && (typeof e.retryable === 'boolean' ? e.retryable : res.status >= 500);
-  const error = new ApiError(res.status, token, id, retryable, token === 'internal_error' ? null : retryAfter(res), typeof e.field === 'string' ? e.field : null);
+  const error = new ApiError(res.status, token, id, retryable, token === 'internal_error' ? null : retryAfter(res),
+    typeof e.field === 'string' ? e.field : null, typeof e.reason === 'string' ? e.reason : undefined);
   if (token === 'internal_error') {
     if (o.automatic) deps.internalFaults?.set(faultKey, error);
     deps.onInternalError?.(faultKey, details);

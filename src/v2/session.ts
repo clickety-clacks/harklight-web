@@ -1,4 +1,4 @@
-import { answerForm, canReplyToChat, canStartChatSend, fyiSeen, isProgress, seenKeepsOpen } from '../state/message';
+import { AGENT_EXIT_REASON, answerForm, canReplyToChat, canStartChatSend, fyiSeen, isProgress, seenKeepsOpen } from '../state/message';
 // The tab's session with Harklight Server over client API v2, behind the
 // store and the actions the UI calls:
 //
@@ -1276,7 +1276,8 @@ export class V2Session {
         const refused: Record<string, string> = { stale_request: 'stale_revision', already_answered: 'closed', already_retracted: 'retracted' };
         if (refused[e.token]) {
           // Not something Retry fixes: show it on the item and read the item again.
-          this.setAnswer(key, { state: 'refused', reason: refused[e.token], resend: undefined }, w);
+          const reason = e.token === 'already_retracted' && e.reason === AGENT_EXIT_REASON ? AGENT_EXIT_REASON : refused[e.token];
+          this.setAnswer(key, { state: 'refused', reason, resend: undefined }, w);
           void this.refreshItem(key);
           return;
         }
@@ -1399,6 +1400,11 @@ export class V2Session {
           return;
         }
         if (!(e instanceof ApiError)) throw e;
+        if (e.token === 'already_retracted' && e.reason === AGENT_EXIT_REASON) {
+          this.updateSend(send.op_id, { state: 'closed', reason: AGENT_EXIT_REASON, lookalike: undefined });
+          void this.refreshItem(send.key);
+          return;
+        }
         if (e.token === 'unsupported') {
           // The item has no conversation: not possible, and never retried.
           this.updateSend(send.op_id, { state: 'closed', reason: 'unsupported', lookalike: undefined });

@@ -6,12 +6,13 @@
 
 import { test as base, expect, type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { API_VERSION } from '../../../src/v2/version';
 
 const exec = promisify(execFile);
 
@@ -101,6 +102,22 @@ export class Client {
 
   private async json(...args: string[]): Promise<any> {
     return (await this.lines(...args)).at(-1);
+  }
+
+  /** Drive an agent write directly through the fixture's enrolled connection. */
+  async postAgent(path: string, body: Record<string, unknown>): Promise<{ status: number; body: any }> {
+    const origin = new URL(webOrigin());
+    origin.port = this.env.HARKLIGHT_DEVICE_PORT;
+    const dir = this.env.HARKLIGHT_IDENTITY_DIR;
+    const { stdout } = await exec('curl', [
+      '--silent', '--show-error', '--write-out', '\n%{http_code}',
+      '--cacert', this.env.HARKLIGHT_CA_FILE, '--cert', join(dir, 'identity.pem'), '--key', join(dir, 'identity.key'),
+      '--header', 'Content-Type: application/json', '--header', `Harklight-Api-Version: ${API_VERSION}`,
+      '--header', `Idempotency-Key: ${randomUUID()}`,
+      '--data', JSON.stringify(body), new URL(`/v2/agent/${path}`, origin).href,
+    ]);
+    const split = stdout.lastIndexOf('\n');
+    return { status: Number(stdout.slice(split + 1)), body: JSON.parse(stdout.slice(0, split)) };
   }
 
   private file(name: string, bytes: Buffer | string): string {

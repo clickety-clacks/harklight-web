@@ -86,6 +86,7 @@ test('the chat composer stays usable when answered, when the agent is not listen
   // A retracted message stays listed, folded under the collapsed Retracted group.
   await expect(page.locator('summary', { hasText: 'Retracted' }).locator('.retracted-count')).toHaveText('1');
   await expect(row(page, 'Production deploy failed')).toHaveCount(1);
+  await expect(page.getByText('The sender retracted this message.')).toBeVisible();
   await write(page, 'After the retraction');
   await expect(page.getByText('This chat is closed')).toHaveCount(0);
   await expect.poll(async () => (await sample.deploy.by.entries(sample.deploy)).map((e) => e.text))

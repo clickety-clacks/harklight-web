@@ -8,7 +8,7 @@ import type { NotificationOpenResult } from '../v2/browserPush';
 import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession } from '../client';
 import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
-import { answerForm, canStartChatSend, chatClosesIn, personSeen, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
+import { AGENT_EXIT_REASON, answerForm, canStartChatSend, chatClosesIn, personSeen, progressDismissed, isProcessNotice, retractedOnAgentExit, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
 import { chatOpen, hasUnread, type State, type Store } from '../state/store';
 import type { WireFile } from '../state/types';
 import { imageUrlFor } from './images';
@@ -211,7 +211,10 @@ export function App(props: {
   // Detail changes parent at the phone boundary. Keep only its current choice
   // draft here; navigation or a new request revision starts a fresh one.
   const choiceDraft = useMemo<ChoiceDraftMemory>(() => ({}), [page, selected, message?.revision]);
-  const oneWay = !!message && isProcessNotice(message);
+  const localAnswer = selected ? s.answers.get(selected) : undefined;
+  const chatRefusedOnExit = s.chatSends.some((send) => send.key === selected && send.reason === AGENT_EXIT_REASON);
+  const exitRetraction = retractedOnAgentExit(message) || chatRefusedOnExit || localAnswer?.reason === AGENT_EXIT_REASON;
+  const readOnlyConversation = exitRetraction || (!!message && isProcessNotice(message));
   // Chat closes on the clock with no Server event: re-render when it does.
   const [closedTick, setClosedTick] = useState(0);
   const closesAt = message?.v2?.chatClosesAt;
@@ -322,8 +325,8 @@ export function App(props: {
   // Where there's room the panel is open by default, unless the person
   // closed it. This also opens it when a resize makes room.
   useEffect(() => {
-    if (panel && message && !oneWay && !panelClosed && !chatWanted) setChatWanted(true);
-  }, [panel, message, oneWay, panelClosed, chatWanted]);
+    if (panel && message && !readOnlyConversation && !panelClosed && !chatWanted) setChatWanted(true);
+  }, [panel, message, readOnlyConversation, panelClosed, chatWanted]);
 
   // Narrowing below the room for the panel closes the chat; it opens over
   // the message only when the person asks for it there. A draft is kept.
@@ -451,7 +454,7 @@ export function App(props: {
     setChatWanted(false);
     setViaReply(false);
   };
-  const chatVisible = !!message && !oneWay && chatWanted && !dropOnNarrow;
+  const chatVisible = !!message && !readOnlyConversation && chatWanted && !dropOnNarrow;
   const focusItem = message?.v2?.item_id;
   useEffect(() => {
     if (!config.flags.webClient || !s.loaded || page === 'connect-agent') return;
@@ -464,12 +467,12 @@ export function App(props: {
   useEffect(() => {
     if (!message || page !== 'inbox') return;
     if (viaReply) {
-      if (chatVisible || oneWay) session.readConversation(message);
+      if (chatVisible || readOnlyConversation) session.readConversation(message);
       return;
     }
     // Opening only loads history: Seen is written by an explicit action alone.
     session.readConversation(message);
-  }, [message?.sender_id, message?.message_id, message?.revision, page, s.connection, viaReply, viaReply && chatVisible, oneWay]);
+  }, [message?.sender_id, message?.message_id, message?.revision, page, s.connection, viaReply, viaReply && chatVisible, readOnlyConversation]);
 
   // Opening a message is viewing it: it is marked Seen on every client of
   // this person. Agents are never told; Acknowledge stays an explicit action.
@@ -730,12 +733,15 @@ export function App(props: {
       message={message}
       choiceDraft={choiceDraft}
       position={index >= 0 ? { index: index + 1, total: rows.length } : null}
-      local={s.answers.get(selected!)}
+      local={localAnswer}
+      chatRefusedOnExit={chatRefusedOnExit}
       dismissControl={<DismissProgress clear={progressPage} message={message} enabled={s.progressDismissal} canWrite={canWrite} submission={s.dismissals.get(selected!)} session={session}
         onRemoved={() => document.querySelector<HTMLElement>('.detail .msg-title')?.focus()} />}
       unread={unread(selected!)}
-      chatButton={!oneWay && (!panel || !chatVisible)}
-      savedHistory={oneWay && <SavedConversation thread={thread} sender={sender} replyTarget={replyTarget}
+      chatButton={!readOnlyConversation && (!panel || !chatVisible)}
+      savedHistory={readOnlyConversation && <SavedConversation thread={thread} sender={sender} replyTarget={replyTarget}
+        draft={exitRetraction ? drafts.current.get(selected!) : undefined}
+        unsent={exitRetraction ? s.chatSends.filter((send) => send.key === selected) : undefined}
         attachments={config.flags.attachments} fileHref={fileHref} onReplyVisible={onReplyVisible} />}
       phone={phone}
       attachments={config.flags.attachments}
