@@ -43,7 +43,9 @@ test('uses /v2 for messaging with one EventSource and no WebSocket', { tag: ['@f
   await expect(page.getByTestId('row').first()).toContainText('Production deploy failed');
   await openRow(page, LISBON);
   await expect(page.locator('.chat-col').getByText('I can hold either room until 6 PM today.')).toBeVisible();
-  expect(paths).not.toContain('POST /v2/items/{id}/seen');
+  // Opening a message is viewing it: one Seen write, never an Acknowledge.
+  await expect.poll(() => paths.filter((p) => p === 'POST /v2/items/{id}/seen')).toHaveLength(1);
+  expect(paths).not.toContain('POST /v2/items/{id}/acknowledge');
   expect(sockets).toEqual([]);
   expect(paths.filter((p) => p === 'GET /v2/changes')).toHaveLength(1);
   // The feed starts where the inbox read ended.

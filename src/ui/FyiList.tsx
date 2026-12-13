@@ -160,24 +160,26 @@ export const FyiList = memo(function FyiList(p: {
     // A pending Seen intent must never turn into Acknowledge after discovery.
     if (askingSeen && !canConfirmSeen) setAskingSeen(null);
   }, [askingSeen, canConfirmSeen]);
-  // When a Seen button disappears, move focus to the next Seen button or the heading.
-  const focused = useRef<{ key: string; index: number; dismiss?: boolean } | null>(null);
+  // When a Seen, Acknowledge or Dismiss button disappears, move focus to the
+  // next button of the same kind or the heading.
+  const focused = useRef<{ key: string; index: number; kind: 'seen' | 'view' | 'dismiss' } | null>(null);
   const open = useEvent((key: string) => {
     focused.current = null;
     p.memory.opener = { tab: p.tab, key, scrollTop: list.current?.scrollTop ?? 0 };
     p.openMessage(key);
   });
-  const onSeenFocus = useEvent((key: string) => { focused.current = { key, index: unseen.findIndex(item => item.key === key) }; });
-  const onDismissFocus = useEvent((key: string) => { focused.current = { key, index: items.findIndex(item => item.key === key), dismiss: true }; });
+  const onSeenFocus = useEvent((key: string) => { focused.current = { key, index: unseen.findIndex(item => item.key === key), kind: 'seen' }; });
+  const onViewFocus = useEvent((key: string) => { focused.current = { key, index: unviewed.findIndex(item => item.key === key), kind: 'view' }; });
+  const onDismissFocus = useEvent((key: string) => { focused.current = { key, index: items.findIndex(item => item.key === key), kind: 'dismiss' }; });
   useLayoutEffect(() => {
     const was = focused.current;
-    if (!p.active || !was || (was.dismiss ? items : unseen).some((item) => item.key === was.key)) return;
+    if (!p.active || !was || { seen: unseen, view: unviewed, dismiss: items }[was.kind].some((item) => item.key === was.key)) return;
     focused.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
     const row = list.current?.querySelectorAll<HTMLElement>('.fyi-open')[was.index];
-    const next = was.dismiss
+    const next = was.kind === 'dismiss'
       ? row?.closest('article')?.querySelector<HTMLElement>('.progress-dismiss button:not(:disabled)') ?? row
-      : list.current?.querySelectorAll<HTMLElement>('button.fyi-seen:not(:disabled)')[was.index];
+      : list.current?.querySelectorAll<HTMLElement>(was.kind === 'view' ? 'button.fyi-view:not(:disabled)' : 'button.fyi-seen:not(.fyi-view):not(:disabled)')[was.index];
     (next ?? heading.current)?.focus();
   });
   const markAll = async (action: 'viewed' | 'acknowledge') => {
@@ -229,7 +231,7 @@ export const FyiList = memo(function FyiList(p: {
         {items.map(item => <FyiRow {...item} key={item.key} messageKey={item.key} dateKey={dateKey}
           canWrite={p.canWrite} marking={marking} session={p.session} split={!!p.split} viewable={!!p.viewable}
           progressDismissal={p.progressDismissal} dismissal={p.dismissals.get(item.key)}
-          onOpen={open} onSeenFocus={onSeenFocus} onDismissFocus={onDismissFocus} />)}
+          onOpen={open} onSeenFocus={onSeenFocus} onViewFocus={onViewFocus} onDismissFocus={onDismissFocus} />)}
       </ul>
       {askingSeen && canConfirmSeen && <ConfirmAllSeen
         onCancel={() => setAskingSeen(null)}
@@ -272,7 +274,7 @@ function ConfirmAllSeen(p: { onCancel: () => void; onConfirm: () => void; restor
 const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
   messageKey: string; dateKey: string; canWrite: boolean; marking: boolean; session: ClientSession; split: boolean; viewable: boolean;
   progressDismissal: boolean; dismissal: Dismissal | undefined;
-  onOpen: (key: string) => void; onSeenFocus: (key: string) => void; onDismissFocus: (key: string) => void;
+  onOpen: (key: string) => void; onSeenFocus: (key: string) => void; onViewFocus: (key: string) => void; onDismissFocus: (key: string) => void;
 }) {
   const { messageKey: key, message, seen, viewed, sending, failed } = p;
   const ack = p.split ? 'Acknowledge' : 'Seen';
@@ -303,7 +305,7 @@ const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
               onFocus={() => p.onDismissFocus(key)} />
             {p.split && p.viewable && !viewed && (
               <button class="btn btn--bordered fyi-seen fyi-view" type="button" aria-label={`Mark seen: ${title(message)}`} disabled={!p.canWrite || !p.session.markSeen}
-                onClick={() => void p.session.markSeen?.([message])}>
+                onFocus={() => p.onViewFocus(key)} onClick={() => void p.session.markSeen?.([message])}>
                 <Icon name="eye" />
                 Seen
               </button>

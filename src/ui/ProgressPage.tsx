@@ -132,6 +132,21 @@ export const ProgressPage = memo(function ProgressPage(p: {
   const [clearing, setClearing] = useState(false);
   const [clearFailed, setClearFailed] = useState(false);
   const bars = useMemo(() => pageOrder(p.bars), [p.bars]);
+  // A cleared bar's card goes away with its Clear button: move focus to the
+  // Clear of the card that took its place, or the heading when none is left.
+  // Bars reorder as they update, so the place is read from the last order drawn.
+  const focused = useRef<string | null>(null);
+  const drawn = useRef<string[]>([]);
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    const was = focused.current;
+    const index = drawn.current.indexOf(was ?? '');
+    drawn.current = bars.map((b) => b.key);
+    if (!p.active || was === null || bars.some((b) => b.key === was)) return;
+    focused.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    (list.current?.querySelectorAll<HTMLElement>('.progress-dismiss button:not(:disabled)')[index] ?? heading.current)?.focus();
+  });
   useLayoutEffect(() => {
     if (p.active) heading.current?.focus({ preventScroll: true });
   }, [p.active]);
@@ -171,7 +186,7 @@ export const ProgressPage = memo(function ProgressPage(p: {
       </nav>
       {clearFailed && completed.length > 0 && <p role="status" class="fyi-unseen">Could not clear every completed bar.</p>}
       {!bars.length && <p class="fyi-empty">No Progress</p>}
-      <ul class="pbar-grid">
+      <ul class="pbar-grid" ref={list}>
         {bars.map((bar) => (
           <li key={bar.key}>
             <article class="pbar-card">
@@ -193,6 +208,7 @@ export const ProgressPage = memo(function ProgressPage(p: {
               <div class="pbar-actions">
                 <DismissProgress clear message={bar.message} enabled={p.progressDismissal} canWrite={p.canWrite}
                   submission={p.dismissals.get(bar.key)} session={p.session}
+                  onFocus={() => { focused.current = bar.key; }}
                   onRemoved={() => heading.current?.focus()} />
               </div>
             </article>
