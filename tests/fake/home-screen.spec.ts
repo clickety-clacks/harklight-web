@@ -49,7 +49,7 @@ test('the app links a web app manifest that opens the inbox standalone, with ico
   const manifest = await response.json();
   expect(manifest).toMatchObject({
     name: 'Harklight', short_name: 'Harklight', start_url: '/inbox', scope: '/', display: 'standalone',
-    background_color: '#341E37', theme_color: '#341E37',
+    background_color: '#1C191E', theme_color: '#1C191E',
   });
   expect(manifest.icons.map((icon: { sizes: string }) => icon.sizes)).toEqual(['192x192', '512x512']);
   const touchIcon = await head.locator('link[rel="apple-touch-icon"]').getAttribute('href');
