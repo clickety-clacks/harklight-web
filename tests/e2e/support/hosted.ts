@@ -37,8 +37,17 @@ async function emailedCode(page: Page, email: string): Promise<string> {
 export async function signUp(page: Page): Promise<string> {
   const email = `web-${randomBytes(5).toString('hex')}@e2e.example`;
   await page.goto(`/account/signup/?invite=${encodeURIComponent(await hostedStack('invite'))}`);
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
   await page.getByLabel('Email address').fill(email);
   await page.getByLabel('Your name').fill('Web Tester');
+  // Newer Hosted signup forms also ask who the account is for, the country and
+  // acceptance of the Terms; older ones do not.
+  const justMe = page.getByLabel('Just me');
+  if (await justMe.count()) await justMe.check();
+  const country = page.getByLabel('Country');
+  if (await country.count()) await country.selectOption('US');
+  const terms = page.getByLabel('I accept the Terms');
+  if (await terms.count()) await terms.check();
   await page.getByRole('button', { name: 'Email me a code' }).click();
   await page.getByLabel('Sign-in code').fill(await emailedCode(page, email));
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
