@@ -3,6 +3,7 @@
 // need injected failures are in tests/fake/client.spec.ts.
 
 import type { Page } from '@playwright/test';
+import { API_VERSION } from '../../src/v2/version';
 import { sampleInbox, type Sample } from './support/sample';
 import { expect, test, type World } from './support/stack';
 
@@ -15,6 +16,11 @@ test.beforeEach(async ({ page, world }) => {
 
 /** The Server's record of a sample message, as its sender reads it. */
 const record = (key: keyof Sample) => sample[key].by.message(sample[key]);
+
+/** The person's own Server item for a sample message, as their inbox reads it. */
+const personItem = async (page: Page, key: keyof Sample) =>
+  (await (await page.request.get('/v2/inbox', { headers: { 'Harklight-Api-Version': API_VERSION } })).json())
+    .items.find((i: any) => i.item_id === sample[key].itemId);
 
 const chatTexts = async (key: keyof Sample) => (await sample[key].by.entries(sample[key])).map((e) => e.text);
 
@@ -45,7 +51,7 @@ async function openInbox(page: Page) {
   await expect(page.getByTestId('row').first()).toBeVisible();
 }
 
-test('lists the inbox and opens a message without marking it Seen', { tag: ['@inbox', '@answer'] }, async ({ page }) => {
+test('lists the inbox, and opening a message marks it Seen without acknowledging it', { tag: ['@inbox', '@answer'] }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openInbox(page);
   // The five open requests have rows; the two FYIs are grouped in their digest.
@@ -56,7 +62,10 @@ test('lists the inbox and opens a message without marking it Seen', { tag: ['@in
   // Three columns at wide width: the chat is beside the message, not a modal.
   await expect(page.locator('.chat-col').getByText('I can hold either room until 6 PM today.')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect((await record('lisbon')).seen).toBe(false);
+  // Opening is viewing: Seen for the person, never an Acknowledge the agent hears.
+  await expect.poll(async () => (await personItem(page, 'lisbon')).seen).toBe(true);
+  expect((await personItem(page, 'lisbon')).acknowledged).toBe(false);
+  expect((await record('lisbon')).acknowledged).toBe(false);
 });
 
 test('copies the Server item ID from the message byline using the keyboard', { tag: ['@inbox'] }, async ({ page }) => {
@@ -112,7 +121,7 @@ test('writes a reply in the one-card reply field', { tag: ['@answer'] }, async (
   await expect.poll(async () => (await record('deploy')).terminal?.answer).toBe('Hold it, I will look after lunch');
 });
 
-test('marks an information message Seen with the Seen choice', { tag: ['@answer', '@inbox'] }, async ({ page }) => {
+test('acknowledges an information message with its Acknowledge choice', { tag: ['@answer', '@inbox'] }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openInbox(page);
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
@@ -120,9 +129,10 @@ test('marks an information message Seen with the Seen choice', { tag: ['@answer'
   const answer = nextAnswer(page);
   await page.locator('.seen-under').click();
   expect(await answer).toEqual({ request_revision: 1, choice: 'seen' });
-await expect(page.locator('.seen-under')).toHaveCount(0);
-  await expect(page.getByTestId('seen-done')).toHaveCount(0);
-  await expect.poll(async () => (await record('quarterly')).terminal?.outcome?.kind).toBe('seen');
+  await expect(page.locator('.detail').getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
+  await expect(page.getByTestId('seen-done')).toHaveText('Acknowledged');
+  // The agent hears it as an answer whose outcome is Acknowledged.
+  await expect.poll(async () => (await record('quarterly')).terminal?.outcome?.kind).toBe('acknowledged');
 });
 
 test('chats with the agent and sees the reply live', { tag: ['@chat', '@feed'] }, async ({ page }) => {
@@ -644,7 +654,8 @@ test('draws the Server view: a chat reply row opens the chat without reporting a
   expect(await top(page.getByTestId('row').filter({ hasText: 'Approve the survey questions?' }))).toBeGreaterThan(history);
   const seenWrites: string[] = [];
   page.on('request', (r) => {
-    if (r.method() === 'POST' && /\/(seen|acknowledge)$/.test(new URL(r.url()).pathname)) seenWrites.push(r.url());
+    const m = r.method() === 'POST' && new URL(r.url()).pathname.match(/\/items\/([^/]+)\/(seen|acknowledge)$/);
+    if (m) seenWrites.push(`${m[1]} ${m[2]}`);
   });
   // The row needs only the newest page, read once even as other changes arrive.
   expect(conversationReads).toHaveLength(1);
@@ -652,14 +663,15 @@ test('draws the Server view: a chat reply row opens the chat without reporting a
   await expect(page.getByRole('region', { name: 'Chat' })).toBeVisible();
   // Opening the message reads the conversation whole.
   await expect.poll(() => conversationReads.length).toBe(2);
-  // Reading the chat moves its read position, so nothing is unread; it does not mark the message Seen.
+  // Reading the chat moves its read position, so nothing is unread; opening the message is viewing it.
   await expect.poll(async () => (await (await page.request.get('/v2/inbox')).json()).items
     .find((i: any) => i.item_id === sample.lisbon.itemId).chat.unread_replies).toBe(0);
   await page.getByRole('button', { name: 'Close chat' }).click();
   await page.getByRole('button', { name: 'Back to inbox' }).click();
   await expect(reply).toHaveCount(0);
-  expect(seenWrites).toEqual([]);
-  expect((await record('lisbon')).seen).toBe(false);
+  // One Seen for the message, and no Acknowledge the agent hears.
+  expect(seenWrites).toEqual([`${sample.lisbon.itemId} seen`]);
+  expect((await record('lisbon')).acknowledged).toBe(false);
 });
 
 test('Replied loads older pages even when its first page is on a later read and it cannot scroll', { tag: ['@inbox'] }, async ({ page, world }) => {
