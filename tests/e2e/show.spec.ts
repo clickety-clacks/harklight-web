@@ -1,6 +1,5 @@
 // Real Agent -> Server -> targeted browser Show. Controlled duplicate delivery
 // and item-read handoff cases live in tests/fake/show.spec.ts.
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { expect, test, webOrigin } from './support/stack';
@@ -13,14 +12,12 @@ async function foreground(page: Page) {
 
 const tags = { tag: ['@focus-priority', '@feed', '@chat'] };
 
-test('Agent URL Shows open a new tab or offer a link when blocked', tags, async ({ page, context, world }) => {
-  const agentHelp = execFileSync(process.env.HARKLIGHT_E2E_AGENT!, ['show', '--help'], { encoding: 'utf8' });
-  test.skip(!agentHelp.includes('--url'), 'The selected Agent does not send URL Shows');
+test('Focus URL Show: open a new tab or offer a link when blocked', tags, async ({ page, context, world }) => {
   const agent = await world.agent();
   const me = page.waitForResponse(r => new URL(r.url()).pathname === '/v2/me' && r.ok());
   await world.signIn(page);
-  const version = (await me).headers()['harklight-api-version'];
-  test.skip(!version || version < '2026-12-13', 'The selected Web and Server do not negotiate URL Shows');
+  const version = (await me).headers()['harklight-api-version'] ?? '';
+  expect(version >= '2026-12-13', `Expected the URL Show API version, got ${version || 'none'}`).toBe(true);
 
   const clients = async () => (await agent.lines('focus')).at(-1).clients as { device_id: string; screen: string }[];
   const browserDevice = async () => (await clients()).find(c => c.device_id.startsWith('browser-'));
