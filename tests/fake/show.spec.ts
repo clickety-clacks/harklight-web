@@ -5,6 +5,10 @@ const foreground = (page: Page) => page.evaluate(() => {
   Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true });
   window.dispatchEvent(new Event('focus'));
 });
+const waitForFocusFeed = (page: Page, screen: 'inbox' | 'settings') => expect.poll(async () => {
+  const state = await (await control(page, 'state')).json();
+  return state.feeds > 0 && state.focusReports.at(-1)?.screen === screen;
+}).toBe(true);
 const row = (page: Page, title: string) => page.getByTestId('row').filter({ has: page.getByText(title, { exact: true }) });
 async function setup(page: Page) {
   await control(page, 'reset');
@@ -20,7 +24,60 @@ async function setup(page: Page) {
 }
 const show = (page: Page, item_id: string, show_id: string, target = 'message', delivery = 'both', held_ms = 0) =>
   control(page, 'show', { delivery, show: { show_id, item_id, device_id: 'browser-example', target, held_ms } });
+const showUrl = (page: Page, url: string, show_id: string, delivery = 'both') =>
+  control(page, 'show', { delivery, show: { show_id, device_id: 'browser-example', target: 'url', url, held_ms: 0 } });
 const title = (page: Page) => page.locator('.detail .msg-title');
+
+test('a URL Show opens a new tab once across SSE and held Focus delivery', async ({ page, context }) => {
+  await setup(page);
+  const url = 'https://example.test/pushed?from=focus#section';
+  await context.route('https://example.test/**', route => route.fulfill({ body: 'Pushed page' }));
+  await page.goto('/inbox#preview'); await foreground(page);
+  await waitForFocusFeed(page, 'inbox');
+  const originalUrl = page.url();
+
+  const popup = page.waitForEvent('popup');
+  await showUrl(page, url, 'url-show');
+  const opened = await popup;
+  await expect(opened).toHaveURL(url);
+  await expect(page).toHaveURL(originalUrl);
+  await opened.close();
+
+  const held = page.waitForResponse(async response => response.url().endsWith('/devices/me/focus') &&
+    (await response.json()).show?.show_id === 'url-show');
+  await page.bringToFront(); await foreground(page);
+  await held;
+  // The next live Show travels through the same ownership and deduplication path.
+  const next = page.waitForEvent('popup');
+  await showUrl(page, 'https://example.test/next', 'next-url-show', 'sse');
+  await expect(await next).toHaveURL('https://example.test/next');
+  expect(context.pages()).toHaveLength(2);
+});
+
+test('a blocked URL Show offers a one-click link while Chat stays open', async ({ page, context }) => {
+  const id = await setup(page);
+  const url = 'https://example.test/blocked';
+  await context.route(url, route => route.fulfill({ body: 'Pushed page' }));
+  await page.addInitScript(() => { window.open = () => null; });
+  await page.goto('/inbox#preview'); await foreground(page);
+  await waitForFocusFeed(page, 'inbox');
+  await show(page, id('Show first'), 'chat-before-url', 'chat', 'sse');
+  const chat = page.getByRole('dialog');
+  await expect(chat).toBeVisible();
+  const draft = chat.getByRole('textbox', { name: 'Write a message' });
+  await draft.fill('Keep this draft');
+
+  await showUrl(page, url, 'blocked-url-show', 'focus');
+  await foreground(page);
+  const link = chat.getByRole('link', { name: 'Open link in a new tab' });
+  await expect(chat.getByRole('status')).toContainText('Your browser blocked a link from opening.');
+  await expect(link).toHaveAttribute('href', url);
+  const popup = page.waitForEvent('popup');
+  await link.click();
+  await expect(await popup).toHaveURL(url);
+  await expect(link).toHaveCount(0);
+  await expect(draft).toHaveValue('Keep this draft');
+});
 
 test('Show opens message and Chat, keeps drafts, and never marks Seen or acknowledges', async ({ page }) => {
   const id = await setup(page);
@@ -173,6 +230,7 @@ for (const start of ['settings', 'different item']) {
     if (start === 'settings') await expect(page.getByTestId('connection-status')).toHaveText('Connected');
     else await expect(row(page, 'Show first')).toBeVisible();
     await foreground(page);
+    await waitForFocusFeed(page, start === 'settings' ? 'settings' : 'inbox');
     if (start === 'different item') {
       const seen = page.waitForResponse(r => new URL(r.url()).pathname === `/v2/items/${id('Show first')}/seen`);
       await row(page, 'Show first').click();
@@ -204,6 +262,7 @@ for (const action of ['Close', 'Back']) {
     await page.goto('/settings#preview');
     await expect(page.getByTestId('connection-status')).toHaveText('Connected');
     await foreground(page);
+    await waitForFocusFeed(page, 'settings');
     const writes: string[] = [];
     page.on('request', r => { if (r.method() === 'POST' && /\/(seen|acknowledge|answer)$/.test(new URL(r.url()).pathname)) writes.push(r.url()); });
     const firstId = `visible-chat-first-${action}`;

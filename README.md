@@ -11,6 +11,10 @@ client API v2 (protocol 0.2) on the same origin (`fetch` reads and writes, and o
 `EventSource` change feed), using the browser sign-in cookie.
 It holds no credentials of its own.
 
+When an agent shows a URL through Harklight Focus, the focused browser tab opens
+it in a new tab. If the browser blocks the pop-up, Harklight displays a link you
+can click to open it.
+
 ## Develop
 
 ```sh

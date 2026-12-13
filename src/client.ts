@@ -6,6 +6,8 @@ import type { ChatSend, HeldMessage, Json } from './state/types';
 import type { FocusScreen } from './v2/focus';
 import type { NotificationOpenResult } from './v2/browserPush';
 
+export type ShowDestination = { target: 'message' | 'chat'; key: string } | { target: 'url'; url: string };
+
 export interface ClientSession {
   start(): void;
   stop(): void | Promise<void>;
@@ -13,7 +15,7 @@ export interface ClientSession {
   /** The person intentionally opened a screen; older held Shows must yield. */
   opened?(): void;
   /** Navigate an accessible Show target in the owning Focus tab. */
-  onShow?(navigate: (key: string, target: 'message' | 'chat') => void): () => void;
+  onShow?(navigate: (destination: ShowDestination) => void): () => void;
   openNotification?(intent: string, owns: () => boolean): Promise<NotificationOpenResult>;
   /** Try now instead of waiting, for example when the network comes back. */
   nudge(): void;

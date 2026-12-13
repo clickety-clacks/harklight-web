@@ -1,5 +1,6 @@
 // Real Agent -> Server -> targeted browser Show. Controlled duplicate delivery
 // and item-read handoff cases live in tests/fake/show.spec.ts.
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { expect, test, webOrigin } from './support/stack';
@@ -11,6 +12,41 @@ async function foreground(page: Page) {
 }
 
 const tags = { tag: ['@focus-priority', '@feed', '@chat'] };
+
+test('Agent URL Shows open a new tab or offer a link when blocked', tags, async ({ page, context, world }) => {
+  const agentHelp = execFileSync(process.env.HARKLIGHT_E2E_AGENT!, ['show', '--help'], { encoding: 'utf8' });
+  test.skip(!agentHelp.includes('--url'), 'The selected Agent does not send URL Shows');
+  const agent = await world.agent();
+  const me = page.waitForResponse(r => new URL(r.url()).pathname === '/v2/me' && r.ok());
+  await world.signIn(page);
+  const version = (await me).headers()['harklight-api-version'];
+  test.skip(!version || version < '2026-12-13', 'The selected Web and Server do not negotiate URL Shows');
+
+  const clients = async () => (await agent.lines('focus')).at(-1).clients as { device_id: string; screen: string }[];
+  const browserDevice = async () => (await clients()).find(c => c.device_id.startsWith('browser-'));
+  await foreground(page);
+  await expect.poll(async () => (await browserDevice())?.screen).toBe('inbox');
+  const deviceId = (await browserDevice())!.device_id;
+  await context.route('https://example.test/**', route => route.fulfill({ body: 'Pushed page' }));
+
+  const url = 'https://example.test/opened';
+  const popup = page.waitForEvent('popup');
+  await agent.lines('show', '--url', url, '--device-id', deviceId);
+  const opened = await popup;
+  await expect(opened).toHaveURL(url);
+  await opened.close();
+  await foreground(page);
+
+  await page.evaluate(() => { window.open = () => null; });
+  const blocked = 'https://example.test/blocked';
+  await agent.lines('show', '--url', blocked, '--device-id', deviceId);
+  const link = page.getByRole('link', { name: 'Open link in a new tab' });
+  await expect(link).toHaveAttribute('href', blocked);
+  const clicked = page.waitForEvent('popup');
+  await link.click();
+  await expect(await clicked).toHaveURL(blocked);
+});
+
 test('Show opens only the targeted browser session foreground tab', tags, async ({ page, context, browser, world }) => {
   const agent = await world.agent();
   const message = await agent.send({ title: 'Open this synthetic message', reply: true });
