@@ -27,8 +27,8 @@ function webAppManifest(): Plugin {
     scope: '/',
     display: 'standalone',
     // Dark page background from the design tokens (--bg).
-    background_color: '#341E37',
-    theme_color: '#341E37',
+    background_color: '#1C191E',
+    theme_color: '#1C191E',
     icons: icons.map(icon => ({ src: base + icon.fileName, sizes: `${icon.size}x${icon.size}`, type: 'image/png' })),
   }, null, 2);
   const manifestFile = hashed('manifest', 'webmanifest', manifest);
