@@ -230,6 +230,7 @@ test("a Progress bar's own page marks it Seen and offers no Acknowledge", { tag:
   await expect.poll(() => writes).toEqual(['Progress one seen']);
   await expect(page.locator('.detail').getByRole('button', { name: /^(Seen|Acknowledge)$/ })).toHaveCount(0);
   await expect(page.locator('button.seen-under')).toHaveCount(0);
+  await expect(page.getByTestId('seen-done')).toHaveCount(0);
   await one.by.progress(one, 50, 'Build');
 });
 
@@ -242,6 +243,7 @@ test('finished Progress that another device acknowledged offers nothing on its o
   await expect(page.locator('.detail .msg-title')).toHaveText('Progress done');
   await expect(page.locator('.detail').getByRole('button', { name: /^(Seen|Acknowledge)$/ })).toHaveCount(0);
   await expect(page.locator('button.seen-under')).toHaveCount(0);
+  await expect(page.getByTestId('seen-done')).toHaveCount(0);
   expect(writes).toEqual([]);
 });
 

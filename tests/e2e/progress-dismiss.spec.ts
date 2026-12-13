@@ -3,6 +3,7 @@
 // in tests/fake/progress-dismiss.spec.ts and tests/fake/progress-page.spec.ts.
 
 import type { Page } from '@playwright/test';
+import { API_VERSION } from '../../src/v2/version';
 import { expect, test, type Sent, type World } from './support/stack';
 
 const title = 'Build progress';
@@ -24,8 +25,10 @@ async function openList(page: Page) {
 const dismiss = (page: Page) => page.getByRole('button', { name: `Clear: ${title}`, exact: true });
 /** The bar on the Progress page, named with ", Unseen" until it is seen. */
 const entry = (page: Page) => page.getByRole('main', { name: 'Progress' }).getByRole('button', { name: new RegExp(`^${title}(, Unseen)?$`) });
+// Read at the Web's own API version, where Seen and Acknowledged are separate.
+const versioned = { headers: { 'Harklight-Api-Version': API_VERSION } };
 const inboxItem = async (page: Page, sent: Sent) =>
-  (await (await page.request.get('/v2/inbox')).json()).items.find((i: any) => i.item_id === sent.itemId);
+  (await (await page.request.get('/v2/inbox', versioned)).json()).items.find((i: any) => i.item_id === sent.itemId);
 
 for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as const) {
   test(`clear, reload, same-item reappearance and Chat at ${width} ${colorScheme}`, { tag: ['@fyi-progress'] }, async ({ page, world }, info) => {
@@ -44,8 +47,9 @@ for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as 
     await expect(entry(page)).toHaveCount(0);
     // Clearing writes only the dismissal: no Seen, no read position.
     expect(writes).toEqual([`/v2/items/${item.item_id}/dismiss`]);
-    const after = await (await page.request.get(`/v2/items/${item.item_id}`)).json();
+    const after = await (await page.request.get(`/v2/items/${item.item_id}`, versioned)).json();
     expect(after.item.seen).toBe(item.seen);
+    expect(after.item.acknowledged).toBe(item.acknowledged);
     expect(after.item.chat.read_position).toBe(item.chat.read_position);
     await openList(page);
     await expect(entry(page)).toHaveCount(0);
@@ -149,3 +153,22 @@ for (const width of [390, 1280]) {
     await expect(page.locator('.detail .msg-title')).toBeFocused();
   });
 }
+
+test('keyboard Clear on a bar that moved keeps focus in the list', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  const { build, tests } = await setup(world);
+  await world.signIn(page);
+  await openList(page);
+  await page.getByRole('navigation', { name: 'Progress controls' }).getByRole('button', { name: 'Mark all seen' }).click();
+  await expect(page.locator('.pbar-new')).toHaveCount(0);
+  const controls = page.locator('.progress-page .progress-dismiss button');
+  await controls.last().focus();
+  const last = (await controls.last().getAttribute('aria-label')) === `Clear: ${title}` ? build : tests;
+  // A new update makes that bar unseen, which moves it to the top with its focus.
+  await last.by.progress(last, 70, last === build ? 'Build' : 'Test');
+  await expect(controls.first()).toHaveAttribute('aria-label', `Clear: ${last.title}`);
+  await expect(controls.first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(controls).toHaveCount(1);
+  await expect(controls.first()).toBeFocused();
+});
