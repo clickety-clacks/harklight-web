@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { accountAgentSetup, integratedAgentSetup, type Config } from '../config';
 import type { NotificationOpenResult } from '../v2/browserPush';
 import { ConnectAgentPage } from './ConnectAgentPage';
-import type { ClientSession } from '../client';
+import type { ClientSession, ShowDestination } from '../client';
 import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
 import { answerForm, canStartChatSend, chatClosesIn, personSeen, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
 import { chatOpen, hasUnread, type State, type Store } from '../state/store';
@@ -294,7 +294,15 @@ export function App(props: {
     setReplyTarget(replyTarget);
   };
 
-  const showMessage = useEvent((key: string, target: 'message' | 'chat') => {
+  const [blockedShowUrl, setBlockedShowUrl] = useState<string>();
+  const showDestination = useEvent((destination: ShowDestination) => {
+    if (destination.target === 'url') {
+      const tab = window.open(destination.url, '_blank');
+      if (tab) tab.opener = null;
+      setBlockedShowUrl(tab ? undefined : destination.url);
+      return;
+    }
+    const { key, target } = destination;
     if (target === 'chat' && page === 'inbox' && selected === key && chatVisible) return;
     if (target === 'chat') {
       setPanelClosed(false);
@@ -303,7 +311,11 @@ export function App(props: {
     }
     go('inbox', key, target === 'chat', false, false, undefined, false, true);
   });
-  useEffect(() => session.onShow?.(showMessage), [session, showMessage]);
+  useEffect(() => session.onShow?.(showDestination), [session, showDestination]);
+  const showUrlNotice = blockedShowUrl && <div class="banner banner--show-url" role="status">
+    Your browser blocked a link from opening.{' '}
+    <a href={blockedShowUrl} target="_blank" rel="noopener" onClick={() => setBlockedShowUrl(undefined)}>Open link in a new tab</a>
+  </div>;
   const openNotification = useEvent(async (intent: string, owns: () => boolean) => {
     const result = s.connection === 'ended' ? 'sign-in-required'
       : await session.openNotification?.(intent, owns) ?? 'unavailable';
@@ -657,11 +669,14 @@ export function App(props: {
   // nothing was ever loaded is there nothing to show but the notice.
   if (s.connection === 'inactive' && !s.loaded) return <AccountNotice config={config} />;
   if (page === 'connect-agent' && integratedConnect) {
-    return <ConnectAgentPage contentPath={config.connectAgentContentPath} sessionEndedPath={config.sessionEndedPath}
-      onReady={recordAgentSetupOpened} onBack={backFromAgentSetup} />;
+    return <>
+      <ConnectAgentPage contentPath={config.connectAgentContentPath} sessionEndedPath={config.sessionEndedPath}
+        onReady={recordAgentSetupOpened} onBack={backFromAgentSetup} />
+      {showUrlNotice}
+    </>;
   }
   if (page === 'settings') {
-    return (
+    return <>
       <Settings
         config={config}
         displayName={s.displayName}
@@ -670,7 +685,8 @@ export function App(props: {
         onSignOut={() => session.stop()}
         onConnectAgent={openAgentSetup}
       />
-    );
+      {showUrlNotice}
+    </>;
   }
 
   const notificationNotice = notificationResult && notificationResult !== 'opened' && (
@@ -684,9 +700,12 @@ export function App(props: {
   );
 
   if (config.flags.waitingQuestions && showQuestions && questionDrafts.current) {
-    return <QuestionsPage state={s} store={store} session={session} memory={questionDrafts.current}
-      notice={notificationNotice} close={() => history.back()} phone={phone} attachments={config.flags.attachments}
-      answerForms={config.flags.answerForms} imageUrl={imageUrl} ui1Limits={s.fileLimits?.ui1} />;
+    return <>
+      <QuestionsPage state={s} store={store} session={session} memory={questionDrafts.current}
+        notice={notificationNotice} close={() => history.back()} phone={phone} attachments={config.flags.attachments}
+        answerForms={config.flags.answerForms} imageUrl={imageUrl} ui1Limits={s.fileLimits?.ui1} />
+      {showUrlNotice}
+    </>;
   }
 
   const sender = message ? senderLabel(message) : '';
@@ -812,6 +831,7 @@ export function App(props: {
 
   const modal = chatVisible && !panel && (
     <ChatModal label={`Chat with ${sender}`} phone={phone} onClose={closeChat}>
+      {showUrlNotice}
       {chat}
     </ChatModal>
   );
@@ -831,6 +851,7 @@ export function App(props: {
           {progressList}
           {message ? detail : !fyiList && !progressList && list}
           {modal}
+          {!modal && showUrlNotice}
           {firstAgentPrompt}
         </div>
       </DownloadBytes.Provider>
@@ -858,6 +879,7 @@ export function App(props: {
         </div>
         {chatVisible && panel && <div class="chat-col">{chat}</div>}
         {modal}
+        {!modal && showUrlNotice}
         {firstAgentPrompt}
       </div>
     </DownloadBytes.Provider>

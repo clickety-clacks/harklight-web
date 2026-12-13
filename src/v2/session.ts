@@ -14,6 +14,7 @@ import { answerForm, canReplyToChat, canStartChatSend, fyiSeen, isProgress, seen
 // Writes never wait for the feed: the person can answer and chat while the
 // feed reconnects.
 
+import type { ShowDestination } from '../client';
 import type { Config } from '../config';
 import { parse } from '../state/json';
 import type { LocalAnswer, Store } from '../state/store';
@@ -122,7 +123,7 @@ export class V2Session {
   private model = new Model();
   private api: ApiDeps;
   private focus?: FocusReporter;
-  private showNavigation?: (key: string, target: 'message' | 'chat') => void;
+  private showNavigation?: (destination: ShowDestination) => void;
   /** The rev of the last change applied from the feed. */
   private cursor = 0;
   private sharedMessages = false;
@@ -246,13 +247,17 @@ export class V2Session {
     // Focus failures use the same private log without affecting the UI or feed.
     const { base, fetch, log } = this.api;
     this.focus ??= new FocusReporter({ base, fetch, log }, browserDeviceName(navigator.userAgent),
-      (show, owns) => this.prepareShow(show.item_id, show.target, owns));
+      async (show, owns) => {
+        if (show.target !== 'url') return this.prepareShow(show.item_id, show.target, owns);
+        const navigate = this.showNavigation;
+        if (navigate && owns() && !this.stopped) return () => navigate({ target: 'url', url: show.url });
+      });
     this.focus.update(screen);
   }
 
   opened(): void { this.focus?.opened(); }
 
-  onShow(navigate: (key: string, target: 'message' | 'chat') => void): () => void {
+  onShow(navigate: (destination: ShowDestination) => void): () => void {
     this.showNavigation = navigate;
     return () => { if (this.showNavigation === navigate) this.showNavigation = undefined; };
   }
@@ -301,7 +306,7 @@ export class V2Session {
     const navigate = this.showNavigation;
     if (key && navigate && owns() && !this.stopped) {
       const selected = key;
-      return () => navigate(selected, target);
+      return () => navigate({ target, key: selected });
     }
   }
 

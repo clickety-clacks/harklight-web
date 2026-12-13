@@ -52,6 +52,7 @@
 }
 .chat-modal[open] {
   display: flex;
+  flex-direction: column;
 }
 .chat-modal::backdrop {
   background: var(--scrim);
@@ -97,6 +98,15 @@
 }
 .banner--bad {
   color: var(--coral);
+}
+.banner--show-url {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 3;
+  border-block: var(--line-width) solid var(--line);
+}
+.chat-modal .banner--show-url {
+  position: static;
 }
 
 .icon-btn {
