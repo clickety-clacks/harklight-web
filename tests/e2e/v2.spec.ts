@@ -116,7 +116,8 @@ test('a sender with a process-like display name still has normal Chat', { tag: [
   await expect.poll(async () => (await sent.by.entries(sent)).map((e) => e.text)).toContain('Reply on the existing route');
 });
 
-test('signing out in another tab signs this tab out too', { tag: ['@feed'] }, async ({ page, context, world }) => {
+test('signing out in another tab signs this tab out too', { tag: ['@feed'] }, async ({ browser, page, context, world }) => {
+  await world.signInServerOwner(browser);
   await world.signIn(page);
   await expect(row(page, SURVEY)).toBeVisible();
   const other = await context.newPage();
