@@ -4,7 +4,8 @@
 import { LISBON, sampleInbox } from './support/sample';
 import { expect, test } from './support/stack';
 
-test('reports the screen on navigation and reports signed out before the browser session ends', { tag: ['@focus-priority'] }, async ({ page, world }) => {
+test('reports the screen on navigation and reports signed out before the browser session ends', { tag: ['@focus-priority'] }, async ({ browser, page, world }) => {
+  await world.signInServerOwner(browser);
   await sampleInbox(world);
   const agent = await world.agent();
   const lastReport = async () => (await agent.lines('focus')).at(-1).clients[0];

@@ -457,7 +457,8 @@ test('phone width shows one column at a time', { tag: ['@inbox'] }, async ({ pag
   await expect(page.getByTestId('row').first()).toBeVisible();
 });
 
-test('settings show the connection and sign out asks first, then ends the session', { tag: ['@enroll'] }, async ({ page }) => {
+test('settings show the connection and sign out asks first, then ends the session', { tag: ['@enroll'] }, async ({ browser, page, world }) => {
+  await world.signInServerOwner(browser);
   await openInbox(page);
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page).toHaveURL(/\/settings$/);
@@ -471,7 +472,8 @@ test('settings show the connection and sign out asks first, then ends the sessio
   await expect(page.getByText('You are signed out.')).toBeVisible();
 });
 
-test('a sign-in that ends sends the tab to sign-in', { tag: ['@enroll'] }, async ({ page }) => {
+test('a sign-in that ends sends the tab to sign-in', { tag: ['@enroll'] }, async ({ browser, page, world }) => {
+  await world.signInServerOwner(browser);
   await openInbox(page);
   // The same browser signs out in another tab.
   const other = await page.context().newPage();
