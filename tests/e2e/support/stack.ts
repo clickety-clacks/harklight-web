@@ -267,7 +267,7 @@ export class World {
   async signIn(page: Page): Promise<void> {
     const code = await this.signInCode();
     if (code) {
-      await page.goto('/sign-in');
+      await page.goto('/sign-in?method=code');
       await page.getByLabel('One-time code').fill(code);
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     } else {
