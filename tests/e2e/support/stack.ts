@@ -4,7 +4,7 @@
 // fixture's verbs. Each test gets its own person, so it starts with an empty
 // inbox, and acts on it with the real harklight-agent.
 
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Browser, type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -274,6 +274,16 @@ export class World {
       await page.goto(await this.signInLink());
     }
     await expect(page).toHaveURL(/\/inbox$/);
+  }
+
+  /** Establish a claimed Server without replacing this test person's session. */
+  async signInServerOwner(browser: Browser): Promise<void> {
+    const context = await browser.newContext({ baseURL: webOrigin(), ignoreHTTPSErrors: true });
+    try {
+      await new World('owner', this.scratch).signIn(await context.newPage());
+    } finally {
+      await context.close();
+    }
   }
 }
 
