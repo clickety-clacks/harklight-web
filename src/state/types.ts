@@ -49,6 +49,7 @@ export interface Terminal {
   state: LifecycleState;
   seq: number;
   retracted: boolean;
+  retractionCause?: string;
   outcome: AnswerOutcome | null;
   /** What a custom form's answer picked, when the Server serves it. */
   selections?: import('../v2/wire').Selection[];

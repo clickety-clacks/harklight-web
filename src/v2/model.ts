@@ -52,7 +52,9 @@ function outcomeOf(a: Answer): AnswerOutcome {
 /** Today's terminal state from the item's. The answer is Terminal.answer, as the person sees it. */
 function terminalOf(t: Terminal | null | undefined, rev: number): HeldTerminal | null {
   if (!t) return null;
-  if (t.state === 'retracted') return { state: 'cleared', seq: rev, retracted: true, outcome: null };
+  if (t.state === 'retracted') {
+    return { state: 'cleared', seq: rev, retracted: true, retractionCause: t.retraction_cause, outcome: null };
+  }
   const outcome: AnswerOutcome | null = t.answer ? outcomeOf(t.answer) : null;
   if (t.state !== 'answered') return { state: t.state, seq: rev, retracted: false, outcome };
   return {
