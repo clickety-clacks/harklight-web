@@ -15,6 +15,10 @@ When an agent shows a URL through Harklight Focus, the focused browser tab opens
 it in a new tab. If the browser blocks the pop-up, Harklight displays a link you
 can click to open it.
 
+When there are no progress bars, the Inbox shows a quiet "No progress bars"
+entry. Opening it explains what a progress bar is and how to ask an agent for
+one. The first real bar takes its place.
+
 ## Develop
 
 ```sh

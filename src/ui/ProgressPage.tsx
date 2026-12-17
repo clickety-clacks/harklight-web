@@ -87,17 +87,18 @@ function ProgressPlan({ steps, currentStep }: { steps: string[]; currentStep: st
   );
 }
 
-/** The main list's Progress entry: the latest bar, small, and how many bars are unseen. */
+/** The main list's Progress entry: the latest bar, small, and how many bars are
+ * unseen. With no bars it is a quiet line that opens what a Progress bar is. */
 export const ProgressSummary = memo(function ProgressSummary({ bars, open, viewable }: { bars: Bar[]; open: () => void; viewable: boolean }) {
   const latest = latestBar(bars);
   const unseen = bars.filter((b) => !b.seen).length;
   // Without Seen on the Server there is no unseen count to show.
-  const count = viewable ? `${unseen} unseen` : `${bars.length} ${bars.length === 1 ? 'bar' : 'bars'}`;
+  const count = !latest ? 'no progress bars' : viewable ? `${unseen} unseen` : `${bars.length} ${bars.length === 1 ? 'bar' : 'bars'}`;
   return (
-    <button class="progress-summary row" type="button" aria-label={`Open Progress, ${count}`}
+    <button class={latest ? 'progress-summary row' : 'progress-summary progress-summary--empty row'} type="button" aria-label={`Open Progress, ${count}`}
       aria-description={latest && blockedText(latest)} onClick={open}>
       <span class="progress-summary-title">
-        Progress · <span class="fyi-count">{count}</span>
+        {latest ? <>Progress · <span class="fyi-count">{count}</span></> : 'No progress bars'}
       </span>
       {latest && (
         <span class="progress-summary-latest">
@@ -112,6 +113,17 @@ export const ProgressSummary = memo(function ProgressSummary({ bars, open, viewa
     </button>
   );
 });
+
+/** What a Progress bar is and how to get one, shown while there are none. */
+function ProgressAbout() {
+  return (
+    <div class="progress-about">
+      <p>A progress bar lets you follow an agent’s multi-step work in one place. It updates live as the work moves along, and can nudge you if the agent gets blocked.</p>
+      <p>To get one, tell your agent:</p>
+      <blockquote>give me a Harklight progress bar for [subject]</blockquote>
+    </div>
+  );
+}
 
 /** The Progress page, in the detail pane: every bar, side by side where there is room. */
 export const ProgressPage = memo(function ProgressPage(p: {
@@ -185,7 +197,7 @@ export const ProgressPage = memo(function ProgressPage(p: {
         )}
       </nav>
       {clearFailed && completed.length > 0 && <p role="status" class="fyi-unseen">Could not clear every completed bar.</p>}
-      {!bars.length && <p class="fyi-empty">No Progress</p>}
+      {!bars.length && <ProgressAbout />}
       <ul class="pbar-grid" ref={list}>
         {bars.map((bar) => (
           <li key={bar.key}>

@@ -569,8 +569,10 @@ export function App(props: {
   const fyiDigest = useMemo(() => groupFyi && (fyis.length > 0 || (tab === 'inbox' && s.morePages)) &&
     <FyiSummary tab={tab} items={fyis} incomplete={s.morePages} open={openFyiList} split={progressPage && (s.personSeen ? 'viewable' : true)} />,
     [groupFyi, fyis, tab, s.morePages, openFyiList, progressPage, s.personSeen]);
-  const progressSummary = useMemo(() => tab === 'inbox' && bars.length > 0 &&
-    <ProgressSummary viewable={s.personSeen} bars={bars} open={openProgressPage} />, [tab, bars, openProgressPage, s.personSeen]);
+  // No bars is only known once every page has loaded: until then an older page may hold one.
+  const progressKnown = progressPage && (bars.length > 0 || (s.loaded && !s.morePages));
+  const progressSummary = useMemo(() => tab === 'inbox' && progressKnown &&
+    <ProgressSummary viewable={s.personSeen} bars={bars} open={openProgressPage} />, [tab, progressKnown, bars, openProgressPage, s.personSeen]);
   const fyiSummary = progressSummary ? <>{progressSummary}{fyiDigest}</> : fyiDigest;
   const setListOrder = useEvent((next: ListOrder) => setOrders((previous) => ({ ...previous, [tab]: next })));
   const toggleThread = useEvent((id: string) => {
@@ -719,6 +721,7 @@ export function App(props: {
       order={order}
       onOrder={setListOrder}
       fyiSummary={fyiSummary}
+      summaryEmpty={!bars.length && !fyiDigest}
       entries={listEntries}
       selected={selected}
       expanded={expanded}

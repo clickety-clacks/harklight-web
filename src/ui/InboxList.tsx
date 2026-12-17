@@ -21,6 +21,8 @@ export const InboxList = memo(function InboxList(props: {
   order: ListOrder;
   onOrder: (order: ListOrder) => void;
   fyiSummary?: import('preact').ComponentChildren;
+  /** The summary stands for no messages: at most the Progress entry with no bars. */
+  summaryEmpty?: boolean;
   entries: Entry[];
   selected: string | null;
   /** Thread groups the person opened. */
@@ -253,7 +255,7 @@ export const InboxList = memo(function InboxList(props: {
             </div>
           );
         })}
-        {props.loaded && props.entries.length === 0 && !props.morePages && !props.fyiSummary && (
+        {props.loaded && props.entries.length === 0 && !props.morePages && (!props.fyiSummary || props.summaryEmpty) && (
           <p class="rows-empty">{props.tab === 'inbox' ? 'No messages' : 'Nothing replied yet'}</p>
         )}
       </div>
