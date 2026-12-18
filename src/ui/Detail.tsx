@@ -2,6 +2,7 @@ import { AnswerRadioGroup } from './AnswerRadioGroup';
 import type { Ui1Limits } from '../ui1/validate';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { morph, snap, type Snap } from './motion';
 import {
   answerForm,
   answeredText,
@@ -104,6 +105,7 @@ export interface DetailProps {
 export function Detail(p: DetailProps) {
   const m = p.message;
   const root = useRef<HTMLElement>(null);
+  const from = useRef<Snap | null>(null);
   const type = messageType(m.payload);
   const form = answerForm(m.payload, { enabled: p.answerForms, fileNames: m.firstFiles.map((f) => f.name), limits: p.ui1Limits }, p.choiceNotes);
   // A failed or sending written answer reopens as it was sent, so its text
@@ -241,7 +243,12 @@ export function Detail(p: DetailProps) {
     if (p.questionEditor) return; // Only the page's Send creates a write.
     if (groupsIncomplete && canAnswer && !barRetry) return goToUnanswered();
     const answer = prepare();
-    if (answer) p.onAnswer(answer);
+    if (answer) {
+      // What was picked, as it looks now: the answered card grows out of it.
+      const el = root.current?.querySelector<HTMLElement>('.choice--on, [role="radio"][aria-checked="true"]') ?? root.current?.querySelector<HTMLElement>('.choices, .choice-groups');
+      from.current = snap(el, el?.querySelector<HTMLElement>('.choice-text')?.textContent ?? el?.textContent?.trim() ?? '');
+      p.onAnswer(answer);
+    }
   };
   const entered = picked !== null || Object.values(groups.picks).some(Boolean) ||
     [draft.selected, draft.actionText, draft.text, draft.points, draft.notes ?? {}]
@@ -275,7 +282,7 @@ export function Detail(p: DetailProps) {
   const writing = pickedChoice?.kind === 'text';
 
   return (
-    <section ref={root} class={`detail type-${type}`} aria-label={title(m)}>
+    <section ref={root} class={`detail type-${type}`} aria-label={title(m)} data-screen>
       {!p.questionEditor && <div class="detail-bar">
         <div class="bar-group">
           {p.onBack && (
@@ -377,6 +384,7 @@ export function Detail(p: DetailProps) {
 
           {answered && (
             <AnsweredCard
+              from={from}
               by={m.terminal?.speaker?.display_name}
               note={m.terminal?.outcome?.note ?? kept?.note}
               text={noComment ? 'No comment' : (answeredText(m, kept?.label ?? null) ?? 'Answered')}
@@ -830,10 +838,20 @@ const REFUSAL_TEXT: Record<string, string> = {
 };
 
 /** A confirmed answer: the check and what was answered, with no heading. */
-function AnsweredCard(p: { text: string; by?: string; note?: string; picks?: ComponentChildren }) {
+function AnsweredCard(p: { text: string; by?: string; note?: string; picks?: ComponentChildren; from?: { current: Snap | null } }) {
+  const card = useRef<HTMLDivElement>(null);
+  // Only an answer given here grows out of what was picked; one already there
+  // when the message opened is simply shown.
+  useLayoutEffect(() => {
+    const el = card.current;
+    if (el && p.from?.current) {
+      morph(el, p.from.current, 'answer');
+      p.from.current = null;
+    }
+  }, []);
   const text = p.by ? `Answered by ${p.by}${p.text === 'Answered' ? '' : ` · ${p.text}`}` : p.text;
   return (
-    <div class="answered" data-testid="answered">
+    <div ref={card} class="answered" data-testid="answered">
       <span class="an-check" role="img" aria-label="Answered">
         <Icon name="check" />
       </span>

@@ -61,7 +61,7 @@ export function Settings(props: {
   }, [config.accountUrl, config.webSettingsPath]);
   const ok = connection === 'connected';
   return (
-    <div class="page">
+    <div class="page" data-screen>
       <header class="page-head">
         <button type="button" class="icon-btn" onClick={props.onBack} aria-label="Back to inbox">
           <Icon name="back" />

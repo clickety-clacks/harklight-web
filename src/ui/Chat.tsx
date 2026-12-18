@@ -9,6 +9,7 @@ import { formatSize } from './format';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
+import { morph, snap, type Snap } from './motion';
 
 export interface ChatProps {
   message: HeldMessage;
@@ -204,6 +205,7 @@ export function Chat(p: ChatProps) {
   const list = useRef<HTMLDivElement>(null);
   const reply = useRef<HTMLDivElement>(null);
   const jumpedTo = useRef<string | undefined>(undefined);
+  const sentFrom = useRef<{ snap: Snap | null; seen: Set<string> } | null>(null);
   const turns = p.thread?.turns ?? [];
   const targetAvailable = turns.some((turn) => turn.id === p.replyTarget);
   // A send whose turn already shows (lookalike) is hidden until it settles.
@@ -225,6 +227,18 @@ export function Chat(p: ChatProps) {
     el.scrollTop = el.scrollHeight;
   }, [turns.length, pending.length, p.replyTarget, targetAvailable]);
 
+  // After the list has scrolled to it, the newly sent bubble grows out of the
+  // field it was written in.
+  useEffect(() => {
+    const sent = sentFrom.current;
+    if (!sent) return;
+    const fresh = pending.find((s) => !sent.seen.has(s.op_id));
+    if (!fresh) return;
+    sentFrom.current = null;
+    const bubble = list.current?.querySelector<HTMLElement>(`[data-op="${CSS.escape(fresh.op_id)}"]`);
+    if (bubble) morph(bubble, sent.snap, 'chat');
+  }, [pending.length]);
+
   useReplyReadPosition(list, p.thread, p.onReplyVisible, list);
 
   const availability = p.message.v2?.availability ?? p.thread?.availability ?? null;
@@ -237,6 +251,8 @@ export function Chat(p: ChatProps) {
     // Read the field itself: a fast Enter can arrive before the re-render.
     const body = field.current?.value ?? text;
     if (!p.canSend || (body.trim() === '' && files.length === 0)) return;
+    // The field as it is now: the sent bubble grows out of it.
+    sentFrom.current = { snap: snap(field.current, body), seen: new Set(pending.map((s) => s.op_id)) };
     p.onSend(body, files);
     setText('');
     setFiles([]);
@@ -284,7 +300,7 @@ export function Chat(p: ChatProps) {
             attachments={p.attachments} fileHref={p.fileHref} turnRef={turn.id === p.replyTarget ? reply : undefined} />
         ))}
         {pending.map((s) => (
-          <div key={s.op_id} class="turn turn--me">
+          <div key={s.op_id} class="turn turn--me" data-op={s.op_id}>
             <span class="who">You</span>
             <span class="turn-text">{s.text}</span>
             {s.files.map((f) => (

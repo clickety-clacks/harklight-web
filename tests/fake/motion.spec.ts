@@ -1,0 +1,199 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Motion: the chat field becoming its sent bubble, a chosen answer becoming
+// its card, a screen arriving, a dialog opening and closing. These check what
+// the page does and where it ends up (finished, visible, interactive, nothing
+// left behind), not how the frames look.
+
+const control = (page: Page, what: string, body: unknown = {}) =>
+  page.request.post(`/__fake/${what}`, { data: body }).then((r) => r.json());
+
+/** Record every Web Animations call and every morph ghost that ever appears. */
+async function watch(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __anims: { tag: string; cls: string; props: string[]; duration: number }[]; __ghosts: number };
+    w.__anims = [];
+    w.__ghosts = 0;
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (this: Element, frames: Keyframe[], opts?: KeyframeAnimationOptions | number) {
+      const props = new Set<string>();
+      for (const f of (frames as Keyframe[]) ?? []) for (const k of Object.keys(f)) props.add(k);
+      w.__anims.push({ tag: this.tagName, cls: String(this.className), props: [...props], duration: typeof opts === 'number' ? opts : (opts?.duration as number) ?? 0 });
+      return animate.call(this, frames, opts as KeyframeAnimationOptions);
+    };
+    new MutationObserver((rs) => {
+      for (const r of rs) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.classList.contains('hk-morph-ghost')) w.__ghosts++;
+    }).observe(document, { childList: true, subtree: true });
+  });
+}
+type Log = { __anims: { tag: string; cls: string; props: string[]; duration: number }[]; __ghosts: number };
+const log = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as Log;
+    return { __anims: w.__anims, __ghosts: w.__ghosts };
+  });
+const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))).then(() => document.getAnimations().length));
+
+test.beforeEach(async ({ page }) => {
+  await control(page, 'reset');
+  await watch(page);
+});
+
+const openRow = (page: Page, title: string) => page.getByTestId('row').filter({ hasText: title }).first().click();
+async function openInbox(page: Page) {
+  await page.goto('/inbox');
+  await expect(page.getByTestId('row').first()).toBeVisible();
+}
+
+test('a sent chat message grows out of the input field and ends as a plain bubble', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openInbox(page);
+  await openRow(page, 'Which hotel should I book for Lisbon?');
+  await expect(page.locator('.chat-col')).toBeVisible();
+  const field = page.getByRole('textbox', { name: 'Write a message' });
+  await field.fill('Hello from the morph test');
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveValue('');
+  await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+  await settled(page);
+  const l = await log(page);
+  expect(l.__ghosts).toBe(1);
+  const bubble = page.locator('.turn--me').filter({ hasText: 'Hello from the morph test' }).last();
+  await expect(bubble).toBeVisible();
+  await expect(bubble).toHaveCSS('opacity', '1');
+  await expect(bubble).toHaveCSS('transform', 'none');
+  expect(await bubble.evaluate((el) => el.getAnimations().length)).toBe(0);
+  // The input is still usable straight away.
+  await field.fill('and another');
+  await expect(field).toHaveValue('and another');
+});
+
+test('with reduced motion a sent bubble only fades: no ghost, no transform', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openInbox(page);
+  await openRow(page, 'Which hotel should I book for Lisbon?');
+  await page.getByRole('textbox', { name: 'Write a message' }).fill('quiet');
+  await page.keyboard.press('Enter');
+  const bubble = page.locator('.turn--me').filter({ hasText: 'quiet' }).last();
+  await expect(bubble).toBeVisible();
+  await settled(page);
+  const l = await log(page);
+  expect(l.__ghosts).toBe(0);
+  expect(l.__anims.filter((a) => a.props.includes('transform'))).toEqual([]);
+  await expect(bubble).toHaveCSS('opacity', '1');
+});
+
+test('a chosen answer grows into the answered card and settles', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openInbox(page);
+  await openRow(page, 'Approve the survey questions?');
+  await page.getByRole('radio', { name: 'Approve' }).click();
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  const card = page.getByTestId('answered');
+  await expect(card).toBeVisible();
+  await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+  await settled(page);
+  expect((await log(page)).__ghosts).toBe(1);
+  await expect(card).toHaveCSS('opacity', '1');
+  await expect(card).toHaveCSS('transform', 'none');
+  expect(await card.evaluate((el) => el.getAnimations().length)).toBe(0);
+});
+
+test('with reduced motion an answered card only fades', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openInbox(page);
+  await openRow(page, 'Approve the survey questions?');
+  await page.getByRole('radio', { name: 'Approve' }).click();
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.getByTestId('answered')).toBeVisible();
+  await settled(page);
+  const l = await log(page);
+  expect(l.__ghosts).toBe(0);
+  expect(l.__anims.filter((a) => a.props.includes('transform'))).toEqual([]);
+});
+
+test('opening a message and going back slides the screen in, then leaves it interactive', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openInbox(page);
+  await openRow(page, 'Approve the survey questions?');
+  const detail = page.locator('.detail');
+  await expect(detail).toBeVisible();
+  await settled(page);
+  let l = await log(page);
+  const push = l.__anims.filter((a) => a.props.includes('transform'));
+  expect(push.length).toBeGreaterThan(0);
+  // A small slide: the page never grows sideways while it arrives.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await expect(detail).toHaveCSS('opacity', '1');
+  await expect(detail).toHaveCSS('transform', 'none');
+  await page.goBack();
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  await settled(page);
+  await expect(page.locator('.side')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.side')).toHaveCSS('transform', 'none');
+  l = await log(page);
+  expect(l.__anims.filter((a) => a.props.includes('transform')).length).toBeGreaterThan(push.length);
+  await openRow(page, 'Approve the survey questions?');
+  await expect(page.getByRole('radio', { name: 'Approve' })).toBeEnabled();
+});
+
+test('a live update to the open message does not move the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openInbox(page);
+  await openRow(page, 'Approve the survey questions?');
+  await settled(page);
+  const before = (await log(page)).__anims.length;
+  await control(page, 'send', { chat: true, message: { sender_id: 'agent:ops', message_id: 'live-1', title: 'Something new', message_type: 'fyi', body: 'x' } });
+  await expect(page.getByTestId('row').filter({ hasText: 'Something new' }).first()).toBeVisible();
+  await settled(page);
+  expect((await log(page)).__anims.slice(before).filter((a) => a.props.includes('transform'))).toEqual([]);
+  await expect(page.getByRole('radio', { name: 'Approve' })).toBeEnabled();
+});
+
+test('with reduced motion screens arrive without a slide', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openInbox(page);
+  await openRow(page, 'Approve the survey questions?');
+  await expect(page.locator('.detail')).toBeVisible();
+  await settled(page);
+  expect((await log(page)).__anims.filter((a) => a.props.includes('transform'))).toEqual([]);
+});
+
+test('a dialog pops in and pops out, and nothing is left over', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openInbox(page);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  const names = await dialog.evaluate((el) => el.getAnimations().map((a) => (a as CSSAnimation).animationName));
+  expect(names.length === 0 || names.includes('hk-pop-in')).toBe(true);
+  await settled(page);
+  await expect(dialog).toHaveCSS('opacity', '1');
+  await expect(dialog).toHaveCSS('transform', 'none');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await settled(page);
+  await expect.poll(async () => (await log(page)).__anims.some((a) => a.cls.includes('hk-exit'))).toBe(true);
+  await expect(page.locator('.hk-exit-scrim')).toHaveCount(0);
+  // The page is interactive again.
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+test('with reduced motion a dialog has no animation', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openInbox(page);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((el) => el.getAnimations().length)).toBe(0);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect((await log(page)).__anims.some((a) => a.cls.includes('hk-exit'))).toBe(false);
+});

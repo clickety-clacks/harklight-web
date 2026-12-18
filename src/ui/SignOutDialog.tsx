@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
+import { popOut } from './motion';
 
 // Sign out asks first. The form posts to the Server's sign-out seam (F-2),
 // which ends both this browser's sign-in and its hosted account session and
@@ -18,9 +19,10 @@ export function SignOutDialog({
   const cancel = () => {
     if (!submitting.current) onCancel();
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
+    return () => popOut(d);
   }, []);
   return (
     <dialog
