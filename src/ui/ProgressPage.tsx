@@ -241,7 +241,7 @@ export const ProgressPage = memo(function ProgressPage(p: {
     }
   };
   return (
-    <main class="fyi-list progress-page" aria-labelledby="progress-title" hidden={!p.active}>
+    <main class="fyi-list progress-page" data-screen aria-labelledby="progress-title" hidden={!p.active}>
       <nav class="fyi-toolbar" aria-label="Progress controls">
         {p.phone && (
           <button type="button" class="fyi-back" aria-label="Back to Inbox" onClick={p.close}>

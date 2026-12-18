@@ -24,6 +24,7 @@ import { useEvent } from './listHooks';
 import { InboxList } from './InboxList';
 import { fetchWebSettings, Settings } from './Settings';
 import { FirstAgentDialog } from './FirstAgentDialog';
+import { popOut, pushIn } from './motion';
 
 export type Layout = 'wide' | 'medium' | 'phone';
 
@@ -667,6 +668,19 @@ export function App(props: {
     setReplyTarget(undefined);
   };
 
+  // A screen arriving slides in a little, from the side that matches the way
+  // the person is going: deeper (list, then a message) from the right, back
+  // out to the left. Live updates keep the same screen, so they never move it.
+  const screenId = `${page}|${showQuestions}|${showFyi}|${showProgress}|${selected ?? ''}`;
+  const screenDepth = page === 'settings' || page === 'connect-agent' || showQuestions ? 1 : selected ? 2 : showFyi || showProgress ? 1 : 0;
+  const lastScreen = useRef<{ id: string; depth: number } | null>(null);
+  useLayoutEffect(() => {
+    const was = lastScreen.current;
+    lastScreen.current = { id: screenId, depth: screenDepth };
+    if (!was || was.id === screenId) return;
+    pushIn(document.querySelector<HTMLElement>('[data-screen]:not([hidden])'), screenDepth >= was.depth ? 1 : -1);
+  }, [screenId, screenDepth]);
+
   // A paused account keeps whatever the tab already holds readable; only when
   // nothing was ever loaded is there nothing to show but the notice.
   if (s.connection === 'inactive' && !s.loaded) return <AccountNotice config={config} />;
@@ -917,6 +931,7 @@ function ChatModal(p: { label: string; phone: boolean; onClose: () => void; chil
     }
     return () => {
       closing.current = true;
+      popOut(d ?? null);
       if (d?.open) d.close();
       // Back to whatever opened it. Focus it now, so focus never rests on the
       // page body, then check once the update has finished: if the opener has

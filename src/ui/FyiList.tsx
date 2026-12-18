@@ -8,6 +8,7 @@ import { compareCodePoints } from '../v2/model';
 import { DigestMarkdown, withoutDigestLabel } from './DigestMarkdown';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
+import { popOut } from './motion';
 import { SortButton } from './SortButton';
 import { useDateKey, useEvent } from './listHooks';
 
@@ -200,7 +201,7 @@ export const FyiList = memo(function FyiList(p: {
     }
   };
   return (
-    <main class="fyi-list" aria-labelledby="fyi-title" ref={list} hidden={!p.active}>
+    <main class="fyi-list" data-screen aria-labelledby="fyi-title" ref={list} hidden={!p.active}>
       <nav class="fyi-toolbar" aria-label="FYI list controls">
         <button type="button" class="fyi-back" aria-label={`Back to ${p.tab === 'inbox' ? 'Inbox' : 'Replied'}`} onClick={p.close}>
           <Icon name="fyi-back" />
@@ -252,6 +253,7 @@ function ConfirmAllSeen(p: { onCancel: () => void; onConfirm: () => void; restor
     const d = dialog.current;
     d?.showModal();
     return () => {
+      popOut(d ?? null);
       if (d?.open) d.close();
       // The confirmed bulk action can disable its opener or remove every row.
       // Restore focus after the list update, falling back to its heading.

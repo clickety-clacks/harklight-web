@@ -1,5 +1,81 @@
 /* Browser layout and components using the shared Harklight appearance. */
 
+/* ---------- motion: one family, tuned here ---------- */
+:root {
+  --hk-motion-chat: 550ms; /* the chat field becoming its sent bubble (laziest) */
+  --hk-motion-answer: 440ms; /* a chosen answer becoming the answered card */
+  --hk-motion-push: 220ms; /* a screen arriving */
+  --hk-motion-push-distance: 14px;
+  --hk-motion-dialog: 180ms; /* a dialog opening or closing */
+  --hk-motion-reduced: 200ms; /* the plain fade used with reduced motion */
+  --hk-ease-morph: cubic-bezier(0.22, 1, 0.36, 1); /* gentle ease-out, no overshoot */
+  --hk-ease-push: cubic-bezier(0.22, 1, 0.36, 1);
+  --hk-ease-pop: cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hk-morph-ghost {
+  position: fixed;
+  box-sizing: border-box;
+  margin: 0;
+  border-style: solid;
+  overflow: hidden;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  z-index: 2147483000;
+}
+/* A screen sliding in must never make the page scroll sideways. */
+html,
+body {
+  overflow-x: clip;
+}
+@keyframes hk-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes hk-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+dialog[open]:not(.hk-exit) {
+  animation: hk-pop-in var(--hk-motion-dialog) var(--hk-ease-pop);
+}
+dialog[open]:not(.hk-exit)::backdrop {
+  animation: hk-fade-in var(--hk-motion-dialog) var(--hk-ease-pop);
+}
+.hk-exit-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  background: var(--scrim);
+  pointer-events: none;
+}
+.hk-exit-scrim dialog.hk-exit {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+}
+.hk-exit-scrim dialog.dialog.hk-exit {
+  height: fit-content;
+  gap: 12px;
+}
+.hk-exit-scrim dialog.chat-modal.hk-exit {
+  margin: 0 0 0 auto;
+}
+.hk-exit-scrim dialog.chat-modal--phone.hk-exit {
+  margin: auto 0 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog[open],
+  dialog[open]::backdrop {
+    animation: none !important;
+  }
+}
+
 /* ---------- shell ---------- */
 
 .app {
