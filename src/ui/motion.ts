@@ -350,8 +350,40 @@ function contentBottom(list: HTMLElement): number {
   return last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(list).paddingBottom || '0');
 }
 
-/** The reader is at the bottom of the list, measured now. */
+/** The reader is at the bottom of the list, measured from the layout now. */
 export const atBottom = (list: HTMLElement) => contentBottom(list) - list.scrollTop - list.clientHeight < 48;
+
+const watched = new WeakMap<HTMLElement, { at: boolean; h: number }>();
+
+/**
+ * Keep a reader who is at the bottom at the bottom when the list itself changes
+ * height (the field growing, the window or keyboard resizing), as the page always
+ * did; only the reader's own scroll away takes them off the bottom.
+ */
+export function followBottom(list: HTMLElement): () => void {
+  const s = { at: atBottom(list), h: list.clientHeight };
+  watched.set(list, s);
+  const onScroll = () => { s.at = atBottom(list); };
+  list.addEventListener('scroll', onScroll, { passive: true });
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    if (list.clientHeight === s.h) return;
+    s.h = list.clientHeight;
+    if (s.at) toBottom(list);
+  }) : null;
+  ro?.observe(list);
+  return () => { list.removeEventListener('scroll', onScroll); ro?.disconnect(); watched.delete(list); };
+}
+
+/**
+ * Whether the reader was at the bottom before whatever just happened. The list
+ * shrinking under them (a resize not yet seen) does not take them off the bottom;
+ * otherwise the layout is measured now, so a scroll whose event has not fired yet counts.
+ */
+export function following(list: HTMLElement): boolean {
+  const s = watched.get(list);
+  if (s && list.clientHeight !== s.h) return s.at;
+  return atBottom(list);
+}
 
 /** Show the end of the list, as the layout has it. */
 export const toBottom = (list: HTMLElement) => {
@@ -376,7 +408,7 @@ export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
   const go = (held: boolean) => {
     if (!el.isConnected) return;
     el.style.visibility = '';
-    if (place === 'fade' || !list || (held && !atBottom(list)) || reducedMotion()) return fade(el, token('--hk-motion-reduced', 200));
+    if (place === 'fade' || !list || (held && !following(list)) || reducedMotion()) return fade(el, token('--hk-motion-reduced', 200));
     toBottom(list); // the same place the list's own scroll takes it to, so it makes no second move
     if (arriveDy === null) {
       arriveDy = list.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
@@ -397,14 +429,18 @@ export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
   };
   if (!morphing()) return go(false);
   el.style.visibility = 'hidden';
+  heldGo.push(() => go(true));
+  if (heldGo.length > 1) return; // one wait for all that are held; they are let go together
   const until = Date.now() + 2500;
   const wait = () => {
-    if (!el.isConnected) return;
-    if (!morphing() || Date.now() > until) return go(true);
-    requestAnimationFrame(wait);
+    if (morphing() && Date.now() <= until) return void requestAnimationFrame(wait);
+    const run = heldGo.splice(0);
+    for (const f of run) f(); // together, so they share the first one's distance and keep their spacing
   };
   requestAnimationFrame(wait);
 }
+
+const heldGo: (() => void)[] = [];
 
 let arriveDy: number | null = null;
 

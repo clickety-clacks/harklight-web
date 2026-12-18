@@ -9,7 +9,7 @@ import { formatSize } from './format';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
-import { fadeIn, morph, morphing, riseIn, snap, type Snap, atBottom, toBottom } from './motion';
+import { fadeIn, morph, morphing, riseIn, snap, type Snap, following, followBottom, toBottom } from './motion';
 
 /** A pending send's status fades when it changes (Sending to Sent); its first showing rides on the bubble's own morph. */
 const shownState = new WeakMap<HTMLElement, string>();
@@ -250,7 +250,8 @@ export function Chat(p: ChatProps) {
   const seen = useRef({ key: '', ids: new Set<string>() }); // every turn this open chat has shown, kept through a refresh
   // Whether the reader was at the bottom before this update, measured from the layout as it was (the render comes before the DOM changes).
   const wasAtBottom = useRef(true);
-  wasAtBottom.current = list.current ? atBottom(list.current) : true;
+  wasAtBottom.current = list.current ? following(list.current) : true;
+  useLayoutEffect(() => (list.current ? followBottom(list.current) : undefined), []);
   const sendScroll = useRef(false); // a send always shows its own message
   const fresh = useRef(new Set<string>());
   const replaced = useRef(new Map<string, string>()); // a send's op_id to the turn that replaced it

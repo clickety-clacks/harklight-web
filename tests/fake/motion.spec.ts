@@ -811,3 +811,52 @@ test('a long and a short message arriving in one update scroll once', async ({ p
   await page.waitForTimeout(1200);
   expect(await moves(page)).toBeLessThanOrEqual(2);
 });
+
+/** The reader is at the bottom; the list then gets shorter; a reply arrives: it is fully in view and rises, not the quiet fade. */
+async function shrinkThenReply(page: Page, shrink: () => Promise<void>) {
+  await watchArrivals(page);
+  await longChat(page);
+  const known = (await rises(page)).length;
+  await shrink();
+  await page.waitForTimeout(200);
+  await agentSays(page, 'reply after the list shrank');
+  await expect(page.locator('.turn').filter({ hasText: 'reply after the list shrank' })).toHaveCount(1);
+  await page.waitForTimeout(1000);
+  expect(await gapBelow(page, 'reply after the list shrank')).toBeLessThanOrEqual(1);
+  expect((await rises(page)).length).toBe(known + 1);
+}
+
+test('writing a longer message while the agent replies: the reply is in view and rises', async ({ page }) => {
+  await shrinkThenReply(page, () => page.getByRole('textbox', { name: 'Write a message' }).fill('one\ntwo\nthree\nfour\nfive\nsix'));
+});
+
+test('a file attached to the draft shrinks the list: the reply is in view and rises', async ({ page }) => {
+  await shrinkThenReply(page, async () => {
+    await page.locator('input[type="file"]').first().setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+    await expect(page.getByText('note.txt')).toBeVisible();
+  });
+});
+
+test('the window getting shorter keeps a reader at the bottom: the reply is in view and rises', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await shrinkThenReply(page, () => page.setViewportSize({ width: 1280, height: 440 }));
+});
+
+test('arrivals held for your own send are let go together: same distance, spacing kept', async ({ page }) => {
+  await watchArrivals(page);
+  await page.route(/\/v2\/items\/[^/]+\/replies$/, async (route) => {
+    await new Promise((r) => setTimeout(r, 300));
+    await route.continue();
+  });
+  await longChat(page);
+  const known = (await rises(page)).length;
+  await page.getByRole('textbox', { name: 'Write a message' }).fill('mine first');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(100);
+  await agentSays(page, 'held one');
+  await agentSays(page, 'held two');
+  await page.waitForTimeout(2000);
+  const r = (await rises(page)).slice(known);
+  expect(r.length).toBe(2);
+  expect(r[1].dy).toBe(r[0].dy);
+});
