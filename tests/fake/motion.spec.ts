@@ -216,3 +216,87 @@ for (const width of [1280, 900]) {
     await expect(page.getByRole('radio', { name: 'Approve' })).toBeEnabled();
   });
 }
+
+test('the time and delivery status beside a just-sent message fade in and end fully visible', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openInbox(page);
+  await openRow(page, 'Which hotel should I book for Lisbon?');
+  await page.getByRole('textbox', { name: 'Write a message' }).fill('info fade check');
+  await page.keyboard.press('Enter');
+  const bubble = page.locator('.turn--me').filter({ hasText: 'info fade check' }).last();
+  await expect(bubble).toBeVisible();
+  await settled(page);
+  const l = await log(page);
+  const fades = l.__anims.filter((a) => (a.cls.includes('turn-st') || a.cls.includes('when')) && a.props.join() === 'opacity');
+  expect(fades.length).toBeGreaterThan(0);
+  for (const sel of ['.who', '.turn-st', '.when']) {
+    for (const el of await bubble.locator(sel).all()) {
+      await expect(el).toHaveCSS('opacity', '1');
+      expect(await el.evaluate((n) => n.getAnimations().length)).toBe(0);
+    }
+  }
+});
+
+const infoFades = async (page: Page) =>
+  (await log(page)).__anims.filter((a) => (a.cls.includes('turn-st') || a.cls.includes('when')) && a.props.join() === 'opacity').length;
+
+test('closing and reopening the chat right after a send does not fade old turns', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 800 });
+  await openInbox(page);
+  await openRow(page, 'Which hotel should I book for Lisbon?');
+  await page.locator('.detail').getByRole('button', { name: /^Chat/ }).first().click();
+  await page.getByRole('textbox', { name: 'Write a message' }).fill('zzfirst');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.turn--me').filter({ hasText: 'zzfirst' })).toBeVisible();
+  await settled(page);
+  const before = await infoFades(page);
+  await page.getByRole('button', { name: 'Close chat' }).click();
+  await page.locator('.detail').getByRole('button', { name: /^Chat/ }).first().click();
+  await expect(page.locator('dialog[open]:not(.hk-exit) .turn--me').filter({ hasText: 'zzfirst' })).toBeVisible();
+  await settled(page);
+  expect(await infoFades(page)).toBe(before);
+});
+
+test('a send confirmed more than six seconds later still fades its info in', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.route(/\/v2\/items\/[^/]+\/replies$/, async (route) => {
+    await new Promise((r) => setTimeout(r, 6500));
+    await route.continue();
+  });
+  await openInbox(page);
+  await openRow(page, 'Which hotel should I book for Lisbon?');
+  await page.getByRole('textbox', { name: 'Write a message' }).fill('slow one');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.turn--me').filter({ hasText: 'slow one' })).toBeVisible();
+  const before = await infoFades(page);
+  await expect.poll(() => infoFades(page), { timeout: 15000 }).toBeGreaterThan(before);
+  await settled(page);
+  for (const el of await page.locator('.turn--me').last().locator('.when, .turn-st').all()) await expect(el).toHaveCSS('opacity', '1');
+});
+
+test('a delivery status that changes while the chat is open fades', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openInbox(page);
+  await openRow(page, 'Which hotel should I book for Lisbon?');
+  await page.getByRole('textbox', { name: 'Write a message' }).fill('will be answered');
+  await page.keyboard.press('Enter');
+  const mine = page.locator('.turn--me').filter({ hasText: 'will be answered' }).last();
+  await expect(mine.locator('.turn-st-text')).toBeVisible();
+  await settled(page);
+  const before = await infoFades(page);
+  await control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: 'On it', to: 'will be answered' });
+  await expect(mine.locator('.turn-st-text')).toHaveText('Delivered');
+  await expect.poll(() => infoFades(page)).toBeGreaterThan(before);
+  await settled(page);
+  await expect(mine.locator('.turn-st')).toHaveCSS('opacity', '1');
+});
+
+test('old messages do not fade their info in when the chat opens', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openInbox(page);
+  await openRow(page, 'Which hotel should I book for Lisbon?');
+  await expect(page.locator('.chat-col .turn').first()).toBeVisible();
+  await settled(page);
+  const l = await log(page);
+  expect(l.__anims.filter((a) => a.cls.includes('turn-st') || a.cls.includes('when'))).toEqual([]);
+});

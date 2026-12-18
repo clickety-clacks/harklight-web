@@ -41,6 +41,11 @@ export function snap(el: HTMLElement | null | undefined, text?: string): Snap | 
   return { rect: { left: r.left, top: r.top, width: r.width, height: r.height }, css, text: value, at: Date.now() };
 }
 
+/** Extra info beside a freshly sent message (time, delivery status) fades in: the same short fade, never left hidden. */
+export function fadeIn(el: HTMLElement | null): void {
+  if (el && typeof el.animate === 'function') fade(el, token('--hk-motion-info', 220));
+}
+
 function fade(target: HTMLElement, ms: number) {
   target.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' });
 }

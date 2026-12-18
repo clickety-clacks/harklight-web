@@ -9,7 +9,25 @@ import { formatSize } from './format';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
-import { morph, snap, type Snap } from './motion';
+import { fadeIn, morph, snap, type Snap } from './motion';
+
+/** A pending send's status fades when it changes (Sending to Sent); its first showing rides on the bubble's own morph. */
+const shownState = new WeakMap<HTMLElement, string>();
+const statusFade = (state: string) => (el: HTMLElement | null) => {
+  if (!el) return;
+  const was = shownState.get(el);
+  shownState.set(el, state);
+  if (was !== undefined && was !== state) fadeIn(el);
+};
+
+/** Fades the info beside a just-sent message in once, when it first appears. */
+function useInfoFade(fresh: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (fresh) ref.current?.querySelectorAll<HTMLElement>('.when, .turn-st').forEach(fadeIn);
+  }, []);
+  return ref;
+}
 
 export interface ChatProps {
   message: HeldMessage;
@@ -58,9 +76,16 @@ function uniqueName(name: string, taken: PickedFile[]): string {
 }
 
 function TurnCaption({ caption }: { caption: Caption | null }) {
+  const el = useRef<HTMLSpanElement>(null);
+  const was = useRef(caption?.text);
+  // A status that changes while the chat is open (Sent, then Delivered) fades; nothing on first showing.
+  useEffect(() => {
+    if (was.current !== undefined && caption && was.current !== caption.text) fadeIn(el.current);
+    was.current = caption?.text;
+  }, [caption?.text]);
   if (!caption) return null;
   return (
-    <span class={caption.bad ? 'turn-st turn-st--bad' : 'turn-st'}>
+    <span ref={el} class={caption.bad ? 'turn-st turn-st--bad' : 'turn-st'}>
       {(caption.ok || caption.bad) && <Icon name={caption.ok ? 'check' : 'warn'} />}
       <span class="turn-st-text">{caption.text}</span>
     </span>
@@ -97,9 +122,12 @@ function ConversationTurn(p: {
   attachments: boolean;
   fileHref: ChatProps['fileHref'];
   turnRef?: Ref<HTMLDivElement>;
+  /** This turn just replaced a send that was pending in this open chat. */
+  fresh?: boolean;
 }) {
   const { turn } = p;
   const mine = isOwnTurn(turn);
+  const info = useInfoFade(mine && !!p.fresh);
   if (isUnknownTurn(turn)) {
     return (
       <div ref={p.turnRef} class="turn">
@@ -109,9 +137,9 @@ function ConversationTurn(p: {
     );
   }
   return (
-    <div ref={p.turnRef} class={mine ? 'turn turn--me' : 'turn'}
+    <div ref={(el) => { (info as { current: HTMLDivElement | null }).current = el; if (p.turnRef) (p.turnRef as { current: HTMLDivElement | null }).current = el; }} class={mine ? 'turn turn--me' : 'turn'}
       data-seq={isIncomingReply(turn) && turn.seq !== null ? turn.seq : undefined}>
-      <span class="who">{mine ? 'You' : whoLabel(turn, p.sender)}{turn.postedAt != null && ` · ${chatTime(turn.postedAt)}`}</span>
+      <span class="who">{mine ? 'You' : whoLabel(turn, p.sender)}{turn.postedAt != null && <span class="when">{` · ${chatTime(turn.postedAt)}`}</span>}</span>
       <span class="turn-text">{turn.text}</span>
       {turn.files.map((f, i) => (
         <FileRow key={`${i}\u0000${f.name}`} file={f} download={p.attachments} fileHref={p.fileHref} />
@@ -208,6 +236,10 @@ export function Chat(p: ChatProps) {
   const sentFrom = useRef<{ snap: Snap | null; seen: Set<string> } | null>(null);
   const turns = p.thread?.turns ?? [];
   const targetAvailable = turns.some((turn) => turn.id === p.replyTarget);
+  // A turn is fresh when it replaces a pending send while this chat stays open:
+  // the pending row went away and an own turn showed up in the same update.
+  const prior = useRef<{ ops: Set<string>; turns: Set<string> } | null>(null);
+  const fresh = useRef(new Set<string>());
   // A send whose turn already shows (lookalike) is hidden until it settles.
   const pending = p.sends.filter((s) => s.key === `${p.message.sender_id}\u0000${p.message.message_id}` && !(s.lookalike && s.state === 'sending'));
 
@@ -246,6 +278,12 @@ export function Chat(p: ChatProps) {
   const away = availability === 'not_listening' || availability === 'gone';
   const shown = turns.filter(isShownTurn);
   const empty = shown.length === 0 && pending.length === 0;
+  if (prior.current && [...prior.current.ops].some((o) => !pending.some((s) => s.op_id === o))) {
+    for (const t of shown) if (isOwnTurn(t) && !prior.current.turns.has(t.id)) fresh.current.add(t.id);
+  }
+  useEffect(() => {
+    prior.current = { ops: new Set(pending.map((s) => s.op_id)), turns: new Set(shown.map((t) => t.id)) };
+  });
 
   const submit = () => {
     // Read the field itself: a fast Enter can arrive before the re-render.
@@ -296,7 +334,7 @@ export function Chat(p: ChatProps) {
           </p>
         )}
         {shown.map((turn) => (
-          <ConversationTurn key={turn.id} turn={turn} turns={turns} sender={p.sender} availability={availability}
+          <ConversationTurn key={turn.id} turn={turn} turns={turns} sender={p.sender} availability={availability} fresh={fresh.current.has(turn.id)}
             attachments={p.attachments} fileHref={p.fileHref} turnRef={turn.id === p.replyTarget ? reply : undefined} />
         ))}
         {pending.map((s) => (
@@ -307,7 +345,7 @@ export function Chat(p: ChatProps) {
               <FileRow key={f.id} file={{ name: f.name, size: f.size }} download={false} fileHref={p.fileHref}
                 onRemove={s.state === 'failed' && p.onRemovePendingFile ? () => p.onRemovePendingFile?.(s.op_id, f.id) : undefined} />
             ))}
-            <span class={s.state === 'failed' ? 'turn-st turn-st--bad' : 'turn-st'}>
+            <span ref={statusFade(s.state)} class={s.state === 'failed' ? 'turn-st turn-st--bad' : 'turn-st'}>
               {s.state === 'sending' && 'Sending'}
               {s.state === 'sent' && 'Sent'}
               {s.state === 'closed' && (s.reason === 'unsupported' ? 'Not sent. This message has no chat.' : 'Not sent. This chat is closed.')}
