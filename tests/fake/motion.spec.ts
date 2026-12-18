@@ -197,3 +197,22 @@ test('with reduced motion a dialog has no animation', async ({ page }) => {
   await expect(dialog).toHaveCount(0);
   expect((await log(page)).__anims.some((a) => a.cls.includes('hk-exit'))).toBe(false);
 });
+
+for (const width of [1280, 900]) {
+  test(`at ${width}px opening a message never moves the inbox list`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openInbox(page);
+    await settled(page);
+    const before = (await log(page)).__anims.length;
+    await openRow(page, 'Approve the survey questions?');
+    const detail = page.locator('.detail');
+    await expect(detail).toBeVisible();
+    await settled(page);
+    const moved = (await log(page)).__anims.slice(before).filter((a) => a.props.includes('transform'));
+    expect(moved.every((a) => !a.cls.includes('side'))).toBe(true);
+    expect(await page.locator('.side').evaluate((el) => el.getAnimations().length)).toBe(0);
+    await expect(detail).toHaveCSS('opacity', '1');
+    await expect(detail).toHaveCSS('transform', 'none');
+    await expect(page.getByRole('radio', { name: 'Approve' })).toBeEnabled();
+  });
+}

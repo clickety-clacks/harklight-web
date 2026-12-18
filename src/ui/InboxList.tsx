@@ -197,7 +197,7 @@ export const InboxList = memo(function InboxList(props: {
     </div>
   );
   return (
-    <aside class="side" aria-label="Inbox" data-screen={props.split ? undefined : true}>
+    <aside class="side" aria-label="Inbox" data-screen={props.phone ? true : undefined}>
       <div class="side-head">
         <picture>
           <source media="(prefers-color-scheme: light)" srcSet={harklightNavy} />
