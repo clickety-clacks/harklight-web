@@ -94,7 +94,9 @@ function ProgressPlan({ steps, currentStep }: { steps: string[]; currentStep: st
         <ol>
           {steps.map((step, index) => (
             <li key={index} class={step === currentStep ? 'progress-plan-current' : undefined}>
-              <span class="progress-plan-mark" aria-hidden="true">{index < done ? '✓' : ''}</span>
+              <svg class={index < done ? 'progress-plan-mark progress-plan-mark--done' : 'progress-plan-mark'} viewBox="0 0 12 12" aria-hidden="true">
+                {index < done ? <path d="M2.2 6.4l2.4 2.4 5.2-5.6" /> : <circle cx="6" cy="6.2" r="3.6" />}
+              </svg>
               {index < done && <span class="progress-plan-done">Done: </span>}
               {step}
             </li>

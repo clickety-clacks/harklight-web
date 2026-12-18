@@ -1713,9 +1713,19 @@ span.fyi-seen {
 }
 .progress-plan-mark {
   flex: none;
-  width: 1em;
-  color: var(--muted);
-  font-size: 12px;
+  width: 11px;
+  height: 11px;
+  margin-top: 0.25em;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.55;
+}
+.progress-plan-mark--done {
+  stroke-width: 1.6;
+  opacity: 1;
 }
 .progress-plan-current {
   font-weight: 600;
