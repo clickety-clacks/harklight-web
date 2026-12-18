@@ -8,8 +8,7 @@
   --hk-motion-push-distance: 14px;
   --hk-motion-dialog: 180ms; /* a dialog opening or closing */
   --hk-motion-info: 220ms; /* time and delivery status appearing beside a sent message */
-  --hk-motion-rise-max: 320px; /* farthest an arriving message rises from */
-  --hk-motion-stagger: 70ms; /* between messages arriving together */
+  --hk-motion-arrive-offset: 28px; /* how far below its place an arriving message starts */
   --hk-motion-reduced: 200ms; /* the plain fade used with reduced motion */
   --hk-ease-morph: cubic-bezier(0.22, 1, 0.36, 1); /* gentle ease-out, no overshoot */
   --hk-ease-push: cubic-bezier(0.22, 1, 0.36, 1);

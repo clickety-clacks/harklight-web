@@ -126,7 +126,7 @@ function ConversationTurn(p: {
   /** This turn just replaced a send that was pending in this open chat. */
   fresh?: boolean;
   /** An agent message that arrived while the chat is open, and its place among those arriving together. */
-  arrival?: number;
+  arrival?: 'rise' | 'fade';
 }) {
   const { turn } = p;
   const mine = isOwnTurn(turn);
@@ -246,7 +246,7 @@ export function Chat(p: ChatProps) {
   // A turn is fresh when it replaces a pending send while this chat stays open:
   // the pending row went away and an own turn showed up in the same update.
   const prior = useRef<{ ops: Set<string>; turns: Set<string>; loaded: boolean } | null>(null);
-  const arrivals = useRef(new Map<string, number>()); // agent turns that arrived while open, with their place in the batch
+  const arrivals = useRef(new Map<string, 'rise' | 'fade'>()); // agent turns that arrived while open, with their place in the batch
   const pinned = useRef(true); // the reader is at the bottom: new messages may move the view and animate
   const fresh = useRef(new Set<string>());
   const replaced = useRef(new Map<string, string>()); // a send's op_id to the turn that replaced it
@@ -311,12 +311,11 @@ export function Chat(p: ChatProps) {
     });
   }
   // Agent messages that arrive at the end of an open chat whose history was already there and whose reader is at the bottom.
-  if (prior.current?.loaded && pinned.current) {
+  if (prior.current?.loaded) {
     const known = prior.current.turns;
     const lastKnown = shown.reduce((at, t, i) => (known.has(t.id) ? i : at), -1);
-    let n = 0;
     shown.forEach((t, i) => {
-      if (i > lastKnown && !known.has(t.id) && !isOwnTurn(t) && !arrivals.current.has(t.id)) arrivals.current.set(t.id, n++);
+      if (i > lastKnown && !known.has(t.id) && !isOwnTurn(t) && !arrivals.current.has(t.id)) arrivals.current.set(t.id, pinned.current ? 'rise' : 'fade');
     });
   }
   useEffect(() => {

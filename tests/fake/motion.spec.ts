@@ -567,8 +567,7 @@ for (const width of [1280, 390]) {
     await settled(page);
     const r = await rises(page);
     expect(r.length).toBe(1);
-    expect(r[0].dy).toBeGreaterThan(20);
-    expect(r[0].dy).toBeLessThanOrEqual(320);
+    expect(r[0].dy).toBe(28);
     expect(r[0].opacity0).toBe(true);
     await expect(turn).toHaveCSS('opacity', '1');
     await expect(turn).toHaveCSS('transform', 'none');
@@ -576,7 +575,7 @@ for (const width of [1280, 390]) {
   });
 }
 
-test('three agent messages arriving together rise calmly, each ending plain', async ({ page }) => {
+test('three agent messages arriving together rise together, each ending plain', async ({ page }) => {
   await watchArrivals(page);
   await openLisbon(page);
   await page.route(/\/v2\/items\/[^/]+\/entries/, (route) => route.continue());
@@ -591,7 +590,7 @@ test('three agent messages arriving together rise calmly, each ending plain', as
   }
 });
 
-test('an agent message arriving while your own send is flying disturbs neither', async ({ page }) => {
+test('an agent message arriving while your own send is flying waits, unseen, until it lands', async ({ page }) => {
   await watchArrivals(page);
   await page.route(/\/v2\/items\/[^/]+\/replies$/, async (route) => {
     await new Promise((r) => setTimeout(r, 300));
@@ -604,7 +603,10 @@ test('an agent message arriving while your own send is flying disturbs neither',
   await page.keyboard.press('Enter');
   await page.waitForTimeout(120);
   await agentSays(page, 'theirs, arriving');
-  await expect(page.locator('.turn:not(.turn--me)').filter({ hasText: 'theirs, arriving' })).toBeVisible();
+  const held = page.locator('.turn:not(.turn--me)').filter({ hasText: 'theirs, arriving' });
+  await expect(held).toHaveCount(1);
+  if ((await page.locator('.hk-morph-ghost').count()) > 0) await expect(held).toHaveCSS('visibility', 'hidden');
+  await expect(held).toHaveCSS('visibility', 'visible');
   await page.waitForTimeout(1200);
   const f = await frames(page);
   for (const x of f.filter((y) => y.ghost)) expect(x.real.slice(known).every((v) => !v)).toBe(true);
@@ -615,7 +617,7 @@ test('an agent message arriving while your own send is flying disturbs neither',
   await expect(theirs).toHaveCSS('transform', 'none');
 });
 
-test('a long agent message rises from no farther than the cap', async ({ page }) => {
+test('a long agent message rises the same short offset', async ({ page }) => {
   await watchArrivals(page);
   await openLisbon(page);
   await agentSays(page, 'Long one. ' + 'This sentence goes on. '.repeat(60));
@@ -623,10 +625,10 @@ test('a long agent message rises from no farther than the cap', async ({ page })
   await settled(page);
   const r = await rises(page);
   expect(r.length).toBe(1);
-  expect(r[0].dy).toBeLessThanOrEqual(320);
+  expect(r[0].dy).toBe(28);
 });
 
-test('a reader scrolled up to older messages is not moved and nothing animates for the one below', async ({ page }) => {
+test('a reader scrolled up to older messages is not moved and the one below only fades in place', async ({ page }) => {
   await watchArrivals(page);
   await openLisbon(page, 1280, 520);
   for (let i = 0; i < 12; i++) await agentSays(page, `older line ${i} ` + 'filler '.repeat(12));
@@ -641,7 +643,7 @@ test('a reader scrolled up to older messages is not moved and nothing animates f
   await expect(page.locator('.turn').filter({ hasText: 'arrives below the fold' })).toHaveCount(1);
   await page.waitForTimeout(800);
   expect(await list.evaluate((el) => el.scrollTop)).toBe(before);
-  expect((await rises(page)).length).toBe(known);
+  expect((await rises(page)).length).toBe(known); // no travel
   await expect(page.locator('.turn').filter({ hasText: 'arrives below the fold' })).toHaveCSS('opacity', '1');
 });
 
