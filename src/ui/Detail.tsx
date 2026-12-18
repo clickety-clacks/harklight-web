@@ -254,7 +254,7 @@ export function Detail(p: DetailProps) {
       // What was picked, as it looks now: the answered card grows out of it.
       const el = root.current?.querySelector<HTMLElement>('.choice--on, [role="radio"][aria-checked="true"]') ?? root.current?.querySelector<HTMLElement>('.choices, .choice-groups');
       fromAnswer.current = snapAnswer(pickedEl());
-      from.current = snap(el, el?.querySelector<HTMLElement>('.choice-text')?.textContent ?? el?.textContent?.trim() ?? '');
+      from.current = snap(el, el?.querySelector<HTMLElement>('.choice-text, .ti')?.textContent ?? el?.textContent?.trim() ?? '');
       p.onAnswer(answer);
     }
   };

@@ -197,6 +197,8 @@ export function snapAnswer(chosen: HTMLElement | null | undefined): AnswerSnap |
   const group = chosen.closest('[role="radiogroup"]');
   const rect = chosen.getBoundingClientRect();
   if (!group || !rect.width) return null;
+  // Only the plain options (label and mark) morph this way; others (custom forms) use the simple morph.
+  if (!chosen.querySelector('.choice-text') || !chosen.querySelector('.spinner, .mark')) return null;
   // The group's items; the picked one may sit inside a wrapper.
   const mine = [...group.children].find((n) => n === chosen || n.contains(chosen));
   const others = [...group.children]
@@ -268,16 +270,19 @@ export function morphAnswer(card: HTMLElement, a: AnswerSnap): (() => void) | un
     const c = check.getBoundingClientRect();
     return {
       box: { ...px(r), borderColor: cs.borderTopColor, borderRadius: cs.borderTopLeftRadius, backgroundColor: cs.backgroundColor },
-      label: { transform: `translate(${t.left - (r.left + (a.label!.left - a.rect.left))}px, ${t.top - (r.top + (a.label!.top - a.rect.top))}px)`, fontWeight: tc.fontWeight, fontSize: tc.fontSize, lineHeight: tc.lineHeight, color: tc.color },
+      label: { transform: `translate(${t.left - (r.left + (a.label!.left - a.rect.left))}px, ${t.top - (r.top + (a.label!.top - a.rect.top))}px)` },
+      face: { fontWeight: tc.fontWeight, fontSize: tc.fontSize, lineHeight: tc.lineHeight, color: tc.color },
       mark: { transform: `translate(${c.left + c.width / 2 - (mark.left + mark.width / 2) - (r.left - a.rect.left)}px, ${c.top + c.height / 2 - (mark.top + mark.height / 2) - (r.top - a.rect.top)}px)` },
       tick: { transform: `translate(${c.left + c.width / 2 - (mark.left + mark.width / 2) - (r.left - a.rect.left)}px, ${c.top + c.height / 2 - (mark.top + mark.height / 2) - (r.top - a.rect.top)}px)` },
     };
   };
   // Explicit starting values: read from the copies as they stand, so nothing depends on an implicit start.
   const bcs = getComputedStyle(box);
-  const lcs = getComputedStyle(label);
+  const face = label.querySelector<HTMLElement>('.ti') ?? label; // the element that carries the weight
+  const lcs = getComputedStyle(face);
   const boxFrom = { ...px(a.rect), borderColor: bcs.borderTopColor, borderRadius: bcs.borderTopLeftRadius, backgroundColor: bcs.backgroundColor };
-  const labelFrom = { transform: 'none', fontWeight: lcs.fontWeight, fontSize: lcs.fontSize, lineHeight: lcs.lineHeight, color: lcs.color };
+  const labelFrom = { transform: 'none' };
+  const faceFrom = { fontWeight: lcs.fontWeight, fontSize: lcs.fontSize, lineHeight: lcs.lineHeight, color: lcs.color };
   const e0 = end()!;
   const opts = { duration, easing, fill: 'forwards' as const };
   type Ends = NonNullable<ReturnType<typeof end>>;
@@ -285,6 +290,7 @@ export function morphAnswer(card: HTMLElement, a: AnswerSnap): (() => void) | un
   const parts: { anim: Animation; pick: (e: Ends) => Keyframe; from?: Keyframe }[] = [
     { anim: box.animate([boxFrom, e0.box], opts), pick: (e) => e.box, from: boxFrom },
     { anim: label.animate([labelFrom, e0.label], opts), pick: (e) => e.label, from: labelFrom },
+    { anim: face.animate([faceFrom, e0.face], opts), pick: (e) => e.face, from: faceFrom },
     { anim: slide(oldMark, e0.mark), pick: (e) => e.mark, from: { transform: 'none' } },
     { anim: slide(tick, e0.tick), pick: (e) => e.tick, from: { transform: 'none' } },
   ];

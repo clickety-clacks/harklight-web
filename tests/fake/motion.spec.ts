@@ -465,3 +465,55 @@ for (const [index, name] of [[0, 'Hotel Avenida'], [2, 'Casa do Largo']] as cons
     await expect(page.locator('.hk-morph-layer')).toHaveCount(0);
   });
 }
+
+test('a custom form (ui1) choice answer still ghost-morphs, not just a fade', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openInbox(page);
+  await openRow(page, 'Which cover for the November issue?');
+  await page.getByRole('radio', { name: /Use cover B/ }).click();
+  await sampleFrames(page, '[data-testid="answered"]');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByTestId('answered')).toContainText('Use cover B');
+  await page.waitForTimeout(900);
+  const f = await frames(page);
+  const during = f.filter((x) => x.ghost);
+  expect(during.length).toBeGreaterThan(3);
+  for (const x of during) expect(x.real.every((v) => !v)).toBe(true);
+  expect(f.at(-1)!.real).toEqual([true]);
+});
+
+test('the label reaches the card with the same weight and width: no change at landing', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await control(page, 'send', VENUE);
+  await openInbox(page);
+  await openRow(page, 'Pick the venue');
+  await page.getByRole('radio', { name: 'Lisboa Plaza' }).click();
+  await page.evaluate(() => {
+    const w = window as unknown as { __last: { weight: string; width: number } | null; __stop: boolean };
+    w.__last = null;
+    w.__stop = false;
+    const tick = () => {
+      const face = document.querySelector<HTMLElement>('.hk-ans-box .ti') ?? document.querySelector<HTMLElement>('.hk-ans-box .choice-text');
+      if (face) {
+        const text = face.firstChild ?? face;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        w.__last = { weight: getComputedStyle(face).fontWeight, width: range.getBoundingClientRect().width };
+      }
+      if (!w.__stop) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.getByTestId('answered')).toBeVisible();
+  await page.waitForTimeout(900);
+  const last = await page.evaluate(() => (window as unknown as { __last: { weight: string; width: number } }).__last);
+  const real = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="answered"] .an-text')!;
+    const range = document.createRange();
+    range.selectNodeContents(el.firstChild ?? el);
+    return { weight: getComputedStyle(el).fontWeight, width: range.getBoundingClientRect().width };
+  });
+  expect(Math.abs(Number(last.weight) - Number(real.weight))).toBeLessThan(5);
+  expect(Math.abs(last.width - real.width)).toBeLessThan(2);
+});
