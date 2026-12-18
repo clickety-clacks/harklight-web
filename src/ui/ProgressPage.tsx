@@ -76,13 +76,32 @@ export function ProgressDetail({ bar }: { bar: Bar }) {
   );
 }
 
+/** How many leading steps are done: those listed before the current step. A
+ * future per-step flag can replace this one function. */
+function doneCount(steps: string[], currentStep: string | null): number {
+  const at = currentStep === null ? -1 : steps.indexOf(currentStep);
+  return at < 0 ? 0 : at;
+}
+
 function ProgressPlan({ steps, currentStep }: { steps: string[]; currentStep: string | null }) {
   if (!steps.length && currentStep === null) return null;
+  const done = doneCount(steps, currentStep);
+  const inList = currentStep !== null && steps.includes(currentStep);
   return (
     <section class="progress-plan" aria-label="Plan">
       <h3>Plan</h3>
-      {steps.length > 0 && <ol>{steps.map((step, index) => <li key={index}>{step}</li>)}</ol>}
-      {currentStep !== null && <p class="progress-current-step"><strong>Current step:</strong> {currentStep}</p>}
+      {steps.length > 0 && (
+        <ol>
+          {steps.map((step, index) => (
+            <li key={index} class={step === currentStep ? 'progress-plan-current' : undefined}>
+              <span class="progress-plan-mark" aria-hidden="true">{index < done ? '✓' : ''}</span>
+              {index < done && <span class="progress-plan-done">Done: </span>}
+              {step}
+            </li>
+          ))}
+        </ol>
+      )}
+      {currentStep !== null && !inList && <p class="progress-current-step"><strong>Current step:</strong> {currentStep}</p>}
     </section>
   );
 }

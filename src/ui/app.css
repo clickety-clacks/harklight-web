@@ -1701,12 +1701,32 @@ span.fyi-seen {
 }
 .progress-plan ol {
   margin: 6px 0 0;
-  padding-inline-start: 22px;
+  padding: 0;
+  list-style: none;
 }
 .progress-plan li {
+  display: flex;
+  gap: 8px;
   margin-block: 4px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+.progress-plan-mark {
+  flex: none;
+  width: 1em;
+  color: var(--muted);
+  font-size: 12px;
+}
+.progress-plan-current {
+  font-weight: 600;
+}
+.progress-plan-done {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .progress-current-step {
   margin: 6px 0 0;
