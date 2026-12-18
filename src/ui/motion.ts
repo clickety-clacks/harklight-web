@@ -50,23 +50,32 @@ function fade(target: HTMLElement, ms: number) {
   target.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' });
 }
 
-/**
- * The element `from` described grows into `target`'s own size and place: an
- * outline ghost travels there while the real element fades in underneath, so
- * the real one is never moved or hidden by anything that can stay behind.
- */
-export function morph(target: HTMLElement, from: Snap | null, kind: 'chat' | 'answer'): void {
-  if (typeof target.animate !== 'function') return;
-  const fresh = from && Date.now() - from.at < 20000;
-  if (reducedMotion()) return fade(target, token('--hk-motion-reduced', 200));
-  const to = target.getBoundingClientRect();
-  if (!fresh || !to.width || !to.height) return fade(target, token('--hk-motion-answer', 420));
-  const duration = token(kind === 'chat' ? '--hk-motion-chat' : '--hk-motion-answer', kind === 'chat' ? 600 : 420);
-  const easing = ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)');
-  const cs = getComputedStyle(target);
+let active = 0;
+/** A morph is running: the real element is held hidden until the ghost lands on it. */
+export const morphing = () => active > 0;
 
-  // The real element: invisible for the first half, then in.
-  target.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }], { duration, easing: 'linear', fill: 'backwards' });
+type Target = HTMLElement | null | (() => HTMLElement | null);
+
+/**
+ * The element `from` described turns into its final form: one outlined ghost
+ * travels from the old control's size, place and look to the target's, while
+ * the real target stays hidden. When the ghost lands, the real one is shown and
+ * the ghost removed in the same step, so exactly one of them is ever visible.
+ * The target is followed every frame (it may scroll, resize, or be replaced by
+ * the settled version of itself), and is always revealed at the end, on cancel
+ * and on timeout.
+ */
+export function morph(target: Target, from: Snap | null, kind: 'chat' | 'answer'): void {
+  const find = typeof target === 'function' ? target : () => target;
+  const first = find();
+  if (!first || typeof first.animate !== 'function') return;
+  const fresh = from && Date.now() - from.at < 20000;
+  if (reducedMotion()) return fade(first, token('--hk-motion-reduced', 200));
+  const start = first.getBoundingClientRect();
+  if (!fresh || !start.width || !start.height) return fade(first, token('--hk-motion-answer', 420));
+  const duration = token(kind === 'chat' ? '--hk-motion-chat' : '--hk-motion-answer', kind === 'chat' ? 550 : 440);
+  const easing = ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)');
+  const textOf = (el: HTMLElement) => el.querySelector<HTMLElement>(kind === 'chat' ? '.turn-text' : '.an-text') ?? el;
 
   const ghost = document.createElement('div');
   ghost.className = 'hk-morph-ghost';
@@ -81,23 +90,84 @@ export function morph(target: HTMLElement, from: Snap | null, kind: 'chat' | 'an
     padding: `${s.paddingTop} ${s.paddingRight} ${s.paddingBottom} ${s.paddingLeft}`,
     color: s.color, fontFamily: s.fontFamily, fontSize: s.fontSize, fontWeight: s.fontWeight, lineHeight: s.lineHeight,
   });
-  (target.closest('dialog') ?? document.body).append(ghost);
-  const remove = () => ghost.remove();
-  const run = ghost.animate(
-    [
-      {},
-      {
-        left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px`, height: `${to.height}px`,
-        borderColor: cs.borderTopColor, borderWidth: cs.borderTopWidth, borderRadius: cs.borderTopLeftRadius, backgroundColor: cs.backgroundColor,
-        padding: `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft}`,
-      },
-    ],
-    { duration, easing, fill: 'forwards' },
-  );
-  label.animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration * 0.4, easing: 'ease-out', fill: 'forwards' });
-  run.onfinish = remove;
-  run.oncancel = remove;
-  setTimeout(remove, duration + 400); // never left on screen
+
+  let cur: HTMLElement | null = null;
+  const hold = (el: HTMLElement | null) => {
+    if (el === cur) return;
+    if (cur) cur.style.visibility = '';
+    cur = el;
+    if (cur) cur.style.visibility = 'hidden';
+  };
+  hold(first); // before the first paint: the caller runs in a layout effect
+  active++;
+  (first.closest('dialog') ?? document.body).append(ghost);
+
+  // Where the ghost must end up: the target's rect and look, with its text
+  // landing exactly where the real text is.
+  let last = '';
+  let run: Animation;
+  const frames = () => {
+    const el = cur;
+    if (!el || !el.isConnected) return null;
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const t = textOf(el).getBoundingClientRect();
+    const bw = parseFloat(cs.borderTopWidth) || 0;
+    const tc = getComputedStyle(textOf(el));
+    return {
+      fontWeight: tc.fontWeight, color: tc.color,
+      left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`,
+      borderColor: cs.borderTopColor, borderWidth: cs.borderTopWidth, borderRadius: cs.borderTopLeftRadius, backgroundColor: cs.backgroundColor,
+      padding: `${Math.max(0, t.top - r.top - bw)}px ${Math.max(0, r.right - t.right - bw)}px ${Math.max(0, r.bottom - t.bottom - bw)}px ${Math.max(0, t.left - r.left - bw)}px`,
+    };
+  };
+  const first_ = frames()!;
+  run = ghost.animate([{}, first_], { duration, easing, fill: 'forwards' });
+  last = JSON.stringify(first_);
+
+  let raf = 0;
+  let done = false;
+  const retarget = () => {
+    if (done) return;
+    let el = find();
+    if (el && el !== cur) hold(el);
+    el = cur;
+    const f = frames();
+    if (f) {
+      const key = JSON.stringify(f);
+      if (key !== last) {
+        last = key;
+        (run.effect as KeyframeEffect).setKeyframes([{}, f]);
+      }
+    }
+  };
+  const loop = () => {
+    retarget();
+    if (!done) raf = requestAnimationFrame(loop);
+  };
+  raf = requestAnimationFrame(loop);
+  // A replacement row (the settled turn) is held the moment it is inserted, before any paint.
+  const watcher = typeof MutationObserver === 'function' && first.parentElement ? new MutationObserver(retarget) : null;
+  watcher?.observe(first.parentElement!, { childList: true });
+
+  const finish = () => {
+    if (done) return;
+    done = true;
+    cancelAnimationFrame(raf);
+    watcher?.disconnect();
+    clearTimeout(guard);
+    const el = find() ?? cur;
+    hold(null); // show the real one ...
+    ghost.remove(); // ... and drop the ghost in the same step
+    active--;
+    if (el && el.isConnected) {
+      el.style.visibility = '';
+      el.querySelectorAll<HTMLElement>('.who, .turn-st, .an-check').forEach(fadeIn);
+    }
+  };
+  run.onfinish = finish;
+  run.oncancel = finish;
+  const guard = setTimeout(finish, duration + 800); // never left hidden
 }
 
 /** The screen that has just arrived slides in a little from the side it came from. */

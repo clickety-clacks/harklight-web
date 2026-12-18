@@ -300,3 +300,66 @@ test('old messages do not fade their info in when the chat opens', async ({ page
   const l = await log(page);
   expect(l.__anims.filter((a) => a.cls.includes('turn-st') || a.cls.includes('when'))).toEqual([]);
 });
+
+/** Every frame from now on: is a ghost on screen, and is each real sent bubble / answered card visible? */
+const sampleFrames = (page: Page, real: string) =>
+  page.evaluate((sel) => {
+    const w = window as unknown as { __frames: { ghost: boolean; real: boolean[] }[]; __stop: boolean };
+    w.__frames = [];
+    w.__stop = false;
+    const tick = () => {
+      w.__frames.push({
+        ghost: !!document.querySelector('.hk-morph-ghost'),
+        real: [...document.querySelectorAll<HTMLElement>(sel)].map((el) => getComputedStyle(el).visibility !== 'hidden'),
+      });
+      if (!w.__stop) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, real);
+const frames = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __frames: { ghost: boolean; real: boolean[] }[]; __stop: boolean };
+    w.__stop = true;
+    return w.__frames;
+  });
+
+for (const delay of [0, 300, 900]) {
+  test(`chat send, confirmation after ${delay} ms: one thing on screen at a time, nothing left hidden`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.route(/\/v2\/items\/[^/]+\/replies$/, async (route) => {
+      await new Promise((r) => setTimeout(r, delay));
+      await route.continue();
+    });
+    await openInbox(page);
+    await openRow(page, 'Which hotel should I book for Lisbon?');
+    await page.getByRole('textbox', { name: 'Write a message' }).fill('one object please');
+    await sampleFrames(page, '.turn--me');
+    const known = await page.locator('.turn--me').count();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.turn--me')).toHaveCount(known + 1);
+    await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+    await page.waitForTimeout(delay + 400);
+    const f = await frames(page);
+    const during = f.filter((x) => x.ghost);
+    expect(during.length).toBeGreaterThan(3);
+    for (const x of during) expect(x.real.slice(known).every((v) => !v)).toBe(true); // the new bubble is hidden while the ghost shows
+    expect(f.at(-1)!.real.every(Boolean)).toBe(true); // and shown afterwards
+    expect(await page.locator('.turn--me').evaluateAll((els) => els.map((e) => (e as HTMLElement).style.visibility))).toEqual(Array(known + 1).fill(''));
+  });
+}
+
+test('answer morph: the answered card stays hidden until the ghost lands, then shows', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openInbox(page);
+  await openRow(page, 'Approve the survey questions?');
+  await page.getByRole('radio', { name: 'Approve' }).click();
+  await sampleFrames(page, '[data-testid="answered"]');
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.getByTestId('answered')).toBeVisible();
+  await page.waitForTimeout(900);
+  const f = await frames(page);
+  const during = f.filter((x) => x.ghost);
+  expect(during.length).toBeGreaterThan(3);
+  for (const x of during) expect(x.real.every((v) => !v)).toBe(true);
+  expect(f.at(-1)!.real).toEqual([true]);
+});
