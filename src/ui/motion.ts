@@ -332,6 +332,30 @@ export function morphAnswer(card: HTMLElement, a: AnswerSnap): (() => void) | un
   return finish;
 }
 
+/**
+ * A message that arrives while the chat is open rises into its place from the
+ * composer and fades in as it goes: the real element itself, no copy, nothing
+ * hidden by state that can be left behind (the animation ends on its own, even
+ * in a background tab). The list is already at the bottom, so the final place
+ * is where it ends up.
+ */
+export function riseIn(el: HTMLElement, index = 0): void {
+  if (typeof el.animate !== 'function') return;
+  if (reducedMotion()) return fade(el, token('--hk-motion-reduced', 200));
+  const list = el.closest<HTMLElement>('.turns');
+  const composer = el.closest('.chat')?.querySelector<HTMLElement>('.composer-wrap');
+  if (list) list.scrollTop = list.scrollHeight; // before it moves, so the move adds no scroll of its own
+  const r = el.getBoundingClientRect();
+  const from = composer?.getBoundingClientRect().top ?? r.bottom + 40;
+  const cap = Math.min((list?.clientHeight ?? 400) * 0.6, token('--hk-motion-rise-max', 320));
+  const dy = Math.max(24, Math.min(from - r.top, cap));
+  const duration = token('--hk-motion-chat', 550);
+  const delay = Math.min(index, 3) * token('--hk-motion-stagger', 70);
+  const common = { duration, delay, fill: 'backwards' as const };
+  el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { ...common, easing: ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)') });
+  el.animate([{ opacity: 0 }, { opacity: 1 }], { ...common, duration: duration * 0.6, easing: 'ease-out' });
+}
+
 /** The screen that has just arrived slides in a little from the side it came from. */
 export function pushIn(el: HTMLElement | null, dir: 1 | -1): void {
   if (!el || typeof el.animate !== 'function' || reducedMotion()) return;

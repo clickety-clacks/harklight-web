@@ -9,7 +9,7 @@ import { formatSize } from './format';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
-import { fadeIn, morph, morphing, snap, type Snap } from './motion';
+import { fadeIn, morph, morphing, riseIn, snap, type Snap } from './motion';
 
 /** A pending send's status fades when it changes (Sending to Sent); its first showing rides on the bubble's own morph. */
 const shownState = new WeakMap<HTMLElement, string>();
@@ -125,20 +125,26 @@ function ConversationTurn(p: {
   turnRef?: Ref<HTMLDivElement>;
   /** This turn just replaced a send that was pending in this open chat. */
   fresh?: boolean;
+  /** An agent message that arrived while the chat is open, and its place among those arriving together. */
+  arrival?: number;
 }) {
   const { turn } = p;
   const mine = isOwnTurn(turn);
   const info = useInfoFade(mine && !!p.fresh);
+  const arrived = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (p.arrival !== undefined && arrived.current) riseIn(arrived.current, p.arrival);
+  }, []);
   if (isUnknownTurn(turn)) {
     return (
-      <div ref={p.turnRef} class="turn">
+      <div ref={(el) => { (arrived as { current: HTMLDivElement | null }).current = el; if (p.turnRef) (p.turnRef as { current: HTMLDivElement | null }).current = el; }} class="turn">
         <span class="who">{mine ? 'You' : whoLabel(turn, p.sender)}{turn.postedAt != null && ` · ${chatTime(turn.postedAt)}`}</span>
         <UpdatePlaceholder />
       </div>
     );
   }
   return (
-    <div ref={(el) => { (info as { current: HTMLDivElement | null }).current = el; if (p.turnRef) (p.turnRef as { current: HTMLDivElement | null }).current = el; }} class={mine ? 'turn turn--me' : 'turn'}
+    <div ref={(el) => { (info as { current: HTMLDivElement | null }).current = el; (arrived as { current: HTMLDivElement | null }).current = el; if (p.turnRef) (p.turnRef as { current: HTMLDivElement | null }).current = el; }} class={mine ? 'turn turn--me' : 'turn'}
       data-turn={turn.id} data-seq={isIncomingReply(turn) && turn.seq !== null ? turn.seq : undefined}>
       <span class="who">{mine ? 'You' : whoLabel(turn, p.sender)}{turn.postedAt != null && <span class="when">{` · ${chatTime(turn.postedAt)}`}</span>}</span>
       <span class="turn-text">{turn.text}</span>
@@ -239,7 +245,9 @@ export function Chat(p: ChatProps) {
   const targetAvailable = turns.some((turn) => turn.id === p.replyTarget);
   // A turn is fresh when it replaces a pending send while this chat stays open:
   // the pending row went away and an own turn showed up in the same update.
-  const prior = useRef<{ ops: Set<string>; turns: Set<string> } | null>(null);
+  const prior = useRef<{ ops: Set<string>; turns: Set<string>; loaded: boolean } | null>(null);
+  const arrivals = useRef(new Map<string, number>()); // agent turns that arrived while open, with their place in the batch
+  const pinned = useRef(true); // the reader is at the bottom: new messages may move the view and animate
   const fresh = useRef(new Set<string>());
   const replaced = useRef(new Map<string, string>()); // a send's op_id to the turn that replaced it
   const flying = useRef(new Set<() => void>());
@@ -259,7 +267,8 @@ export function Chat(p: ChatProps) {
       return;
     }
     if (!p.replyTarget) jumpedTo.current = undefined;
-    el.scrollTop = el.scrollHeight;
+    // A reader who has scrolled up to older messages is not pulled down.
+    if (pinned.current) el.scrollTop = el.scrollHeight;
   }, [turns.length, pending.length, p.replyTarget, targetAvailable]);
 
   // The sent message is what the field turns into: before the first paint of
@@ -301,14 +310,24 @@ export function Chat(p: ChatProps) {
       if (gone[i]) replaced.current.set(gone[i], t.id);
     });
   }
+  // Agent messages that arrive at the end of an open chat whose history was already there and whose reader is at the bottom.
+  if (prior.current?.loaded && pinned.current) {
+    const known = prior.current.turns;
+    const lastKnown = shown.reduce((at, t, i) => (known.has(t.id) ? i : at), -1);
+    let n = 0;
+    shown.forEach((t, i) => {
+      if (i > lastKnown && !known.has(t.id) && !isOwnTurn(t) && !arrivals.current.has(t.id)) arrivals.current.set(t.id, n++);
+    });
+  }
   useEffect(() => {
-    prior.current = { ops: new Set(pending.map((s) => s.op_id)), turns: new Set(shown.map((t) => t.id)) };
+    prior.current = { ops: new Set(pending.map((s) => s.op_id)), turns: new Set(shown.map((t) => t.id)), loaded: !!p.thread };
   });
 
   const submit = () => {
     // Read the field itself: a fast Enter can arrive before the re-render.
     const body = field.current?.value ?? text;
     if (!p.canSend || (body.trim() === '' && files.length === 0)) return;
+    pinned.current = true; // sending takes the view to the bottom
     // The field as it is now: the sent bubble grows out of it.
     sentFrom.current = { snap: snap(field.current, body), seen: new Set(pending.map((s) => s.op_id)) };
     p.onSend(body, files);
@@ -338,7 +357,10 @@ export function Chat(p: ChatProps) {
           <Icon name={p.column ? 'chev' : 'xmark'} />
         </button>
       </header>
-      <div class="turns" ref={list}>
+      <div class="turns" ref={list} onScroll={(e) => {
+        const el = e.currentTarget as HTMLElement;
+        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+      }}>
         {!p.available && <p class="chat-empty">Chat is not available yet.</p>}
         {p.available && closed && <p class="chat-empty">This chat is closed.</p>}
         {p.available && !p.open && !closed && (
@@ -354,7 +376,7 @@ export function Chat(p: ChatProps) {
           </p>
         )}
         {shown.map((turn) => (
-          <ConversationTurn key={turn.id} turn={turn} turns={turns} sender={p.sender} availability={availability} fresh={fresh.current.has(turn.id)}
+          <ConversationTurn key={turn.id} turn={turn} turns={turns} sender={p.sender} availability={availability} fresh={fresh.current.has(turn.id)} arrival={arrivals.current.get(turn.id)}
             attachments={p.attachments} fileHref={p.fileHref} turnRef={turn.id === p.replyTarget ? reply : undefined} />
         ))}
         {pending.map((s) => (
