@@ -71,7 +71,7 @@ export function ProgressDetail({ bar }: { bar: Bar }) {
           {note}
         </p>
       ))}
-      {bar.plan && <ProgressPlan steps={bar.plan.steps} currentStep={bar.plan.currentStep} />}
+      {bar.plan && <ProgressPlan steps={bar.plan.steps} currentStep={bar.plan.currentStep} blocked={bar.blocked !== null} />}
     </div>
   );
 }
@@ -83,27 +83,28 @@ function doneCount(steps: string[], currentStep: string | null): number {
   return at < 0 ? 0 : at;
 }
 
-function ProgressPlan({ steps, currentStep }: { steps: string[]; currentStep: string | null }) {
-  if (!steps.length && currentStep === null) return null;
+function ProgressPlan({ steps, currentStep, blocked }: { steps: string[]; currentStep: string | null; blocked: boolean }) {
+  // A current step that isn't one of the steps is shown as one extra line at the end.
+  const lines = currentStep !== null && !steps.includes(currentStep) ? [...steps, currentStep] : steps;
+  if (!lines.length) return null;
   const done = doneCount(steps, currentStep);
-  const inList = currentStep !== null && steps.includes(currentStep);
   return (
     <section class="progress-plan" aria-label="Plan">
       <h3>Plan</h3>
-      {steps.length > 0 && (
-        <ol>
-          {steps.map((step, index) => (
-            <li key={index} class={step === currentStep ? 'progress-plan-current' : undefined}>
-              <svg class={index < done ? 'progress-plan-mark progress-plan-mark--done' : 'progress-plan-mark'} viewBox="0 0 12 12" aria-hidden="true">
-                {index < done ? <path d="M2.2 6.4l2.4 2.4 5.2-5.6" /> : <circle cx="6" cy="6.2" r="3.6" />}
-              </svg>
+      <ol>
+        {lines.map((step, index) => (
+          <li key={index} class={step === currentStep ? 'progress-plan-current' : undefined}>
+            <svg class={index < done ? 'progress-plan-mark progress-plan-mark--done' : 'progress-plan-mark'} viewBox="0 0 12 12" aria-hidden="true">
+              {index < done ? <path d="M2.2 6.4l2.4 2.4 5.2-5.6" /> : <circle cx="6" cy="6.2" r="3.6" />}
+            </svg>
+            <span>
               {index < done && <span class="progress-plan-done">Done: </span>}
               {step}
-            </li>
-          ))}
-        </ol>
-      )}
-      {currentStep !== null && !inList && <p class="progress-current-step"><strong>Current step:</strong> {currentStep}</p>}
+              {blocked && step === currentStep && <span class="progress-plan-blocked">blocked</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }

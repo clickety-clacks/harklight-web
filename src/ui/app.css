@@ -1730,6 +1730,12 @@ span.fyi-seen {
 .progress-plan-current {
   font-weight: 600;
 }
+.progress-plan-blocked {
+  margin-inline-start: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 400;
+}
 .progress-plan-done {
   position: absolute;
   width: 1px;
@@ -1737,11 +1743,6 @@ span.fyi-seen {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-.progress-current-step {
-  margin: 6px 0 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 
 /* ---------- Progress empty state ---------- */

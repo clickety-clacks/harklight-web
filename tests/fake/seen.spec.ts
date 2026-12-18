@@ -241,22 +241,21 @@ test('Progress detail refreshes plan and current step independently of the exist
   // Current step is not one of the steps: nothing is done, the extra line stays.
   await revise({ steps: ['Collect', 'Index'], current_step: 'Verifying access' });
   await list.getByRole('button', { name: /^Index rebuild(, Unseen)?$/ }).click();
-  await expect(plan.getByRole('listitem')).toHaveText(['Collect', 'Index']);
-  expect(await marks()).toEqual(['open', 'open']);
-  expect(await weights()).toEqual(['400', '400']);
-  await expect(plan.getByText('Current step: Verifying access')).toBeVisible();
+  await expect(plan.getByRole('listitem')).toHaveText(['Collect', 'Index', 'Verifying accessblocked']);
+  expect(await marks()).toEqual(['open', 'open', 'open']);
+  expect(await weights()).toEqual(['400', '400', '600']);
+  await expect(plan.getByText('Current step')).toHaveCount(0);
   await expect(detail.getByText('Blocked: Waiting for a response')).toBeVisible();
   await expect(detail.locator('.pbar-blocked')).toHaveCSS('outline-style', 'solid');
 
   await revise({ steps: ['Collect', 'Repair', 'Index'], current_step: 'Verifying access' });
-  await expect(plan.getByRole('listitem')).toHaveText(['Collect', 'Repair', 'Index']);
+  await expect(plan.getByRole('listitem')).toHaveText(['Collect', 'Repair', 'Index', 'Verifying accessblocked']);
 
   // Current step is in the list: earlier steps are done, it is emphasised, no duplicate line.
   await revise({ steps: ['Collect', 'Repair', 'Index'], current_step: 'Repair' });
-  await expect(plan.getByRole('listitem')).toHaveText(['Done: Collect', 'Repair', 'Index']);
+  await expect(plan.getByRole('listitem')).toHaveText(['Done: Collect', 'Repairblocked', 'Index']);
   expect(await marks()).toEqual(['done', 'open', 'open']);
   expect(await weights()).toEqual(['400', '600', '400']);
-  await expect(plan.getByText('Current step:')).toHaveCount(0);
   await expect(live('Collect').locator('.progress-plan-mark')).toHaveAttribute('aria-hidden', 'true');
   await expect(detail.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
   await expect(detail.locator('.progress-detail-note')).toHaveText(['Step 1', 'Step 2', 'Step 3']);
@@ -265,7 +264,7 @@ test('Progress detail refreshes plan and current step independently of the exist
 
   // Changing the current step live moves the marks and the emphasis.
   await revise({ steps: ['Collect', 'Repair', 'Index'], current_step: 'Index' });
-  await expect(plan.getByRole('listitem')).toHaveText(['Done: Collect', 'Done: Repair', 'Index']);
+  await expect(plan.getByRole('listitem')).toHaveText(['Done: Collect', 'Done: Repair', 'Indexblocked']);
   expect(await marks()).toEqual(['done', 'done', 'open']);
   expect(await weights()).toEqual(['400', '400', '600']);
 
@@ -274,9 +273,14 @@ test('Progress detail refreshes plan and current step independently of the exist
   await expect(plan.getByRole('listitem')).toHaveText(['Collect', 'Repair', 'Index']);
   expect(await marks()).toEqual(['open', 'open', 'open']);
 
+  // Not blocked: no "blocked" marker, same emphasis.
+  await fake(page, 'revise', { title: 'Index rebuild', message: { progress: { ...updates, segments: payload.segments, plan: { steps: ['Collect', 'Repair'], current_step: 'Repair' } } } });
+  await expect(plan.getByRole('listitem')).toHaveText(['Done: Collect', 'Repair']);
+
+  // Only a current step: it is the one line, with a ring.
   await revise({ current_step: 'Finishing' });
-  await expect(plan.getByText('Current step: Finishing')).toBeVisible();
-  await expect(plan.getByRole('list')).toHaveCount(0);
+  await expect(plan.getByRole('listitem')).toHaveText(['Finishingblocked']);
+  expect(await marks()).toEqual(['open']);
 });
 
 test('Progress detail keeps backwards segments and matches their stale colors to update notes', async ({ page }) => {
