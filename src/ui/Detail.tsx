@@ -220,8 +220,26 @@ export function Detail(p: DetailProps) {
     }
     return null;
   };
+  // A grouped request's checkmark stays pressable while questions remain:
+  // it takes the reader to the next unanswered one instead of sending.
+  const lastAsked = useRef(-1);
+  const groupsIncomplete = open && form.kind === 'groups' && !ready && picked !== 'no_comment';
+  const goToUnanswered = () => {
+    if (form.kind !== 'groups') return;
+    const n = form.groups.length;
+    for (let i = 1; i <= n; i++) {
+      const at = (lastAsked.current + i) % n;
+      if (groupAnswered(form.groups[at], groups)) continue;
+      lastAsked.current = at;
+      const el = root.current?.querySelectorAll('.choice-group')[at];
+      const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' });
+      return;
+    }
+  };
   const commit = () => {
     if (p.questionEditor) return; // Only the page's Send creates a write.
+    if (groupsIncomplete && canAnswer && !barRetry) return goToUnanswered();
     const answer = prepare();
     if (answer) p.onAnswer(answer);
   };
@@ -316,9 +334,9 @@ export function Detail(p: DetailProps) {
           {open && !isSeenForm && !barRetry && (
             <button
               type="button"
-              class={barSpins ? 'tool tool--square tool--commit tool--busy' : 'tool tool--square tool--commit'}
+              class={barSpins ? 'tool tool--square tool--commit tool--busy' : groupsIncomplete ? 'tool tool--square tool--commit tool--incomplete' : 'tool tool--square tool--commit'}
               aria-label={barSpins ? 'Sending' : form.kind === 'ui1' ? String((form.doc.submission as Record<string, unknown>).label) : 'Send answer'}
-              disabled={!ready || !canAnswer}
+              disabled={(!ready && !groupsIncomplete) || !canAnswer}
               onClick={commit}
             >
               {barSpins ? <span class="spinner" aria-hidden="true" /> : <Icon name="check" />}
