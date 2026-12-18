@@ -43,15 +43,15 @@ test('each question shows its own choices and Other; the checkmark waits for eve
   await expect(page.getByText('Which day?', { exact: true })).toBeVisible();
   await expect(page.getByText('Where?', { exact: true })).toBeVisible();
   for (const q of ['Which day?', 'Where?']) await expect(group(page, q).getByRole('radio', { name: 'Other' })).toBeVisible();
-  await expect(send(page)).toBeDisabled();
+  await expect(send(page)).toHaveClass(/tool--incomplete/);
 
   await group(page, 'Which day?').getByRole('radio', { name: 'Tuesday' }).click();
-  await expect(send(page)).toBeDisabled();
+  await expect(send(page)).toHaveClass(/tool--incomplete/);
   // Other counts once it has text.
   await group(page, 'Where?').getByRole('radio', { name: 'Other' }).click();
-  await expect(send(page)).toBeDisabled();
+  await expect(send(page)).toHaveClass(/tool--incomplete/);
   await group(page, 'Where?').getByRole('textbox', { name: 'Other' }).fill('The library meeting room');
-  await expect(send(page)).toBeEnabled();
+  await expect(send(page)).not.toHaveClass(/tool--incomplete/);
   // Picking in one group leaves the other's answer alone.
   await group(page, 'Which day?').getByRole('radio', { name: 'Thursday' }).click();
   await expect(group(page, 'Where?').getByRole('textbox', { name: 'Other' })).toHaveValue('The library meeting room');
@@ -166,4 +166,37 @@ test('an Other field picked with text, then cleared, does not take focus later',
   await page.keyboard.type('near the pond');
   await expect(group(page, 'Where?').getByRole('textbox', { name: 'Add a note' })).toHaveValue('near the pond');
   await expect(dayOther).toHaveValue('');
+});
+
+test('the checkmark with unanswered questions scrolls to the next one and sends nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 360 });
+  await grouped(page);
+  const sent = async () => (await control(page, 'state')).answerFrames.length;
+  const before = await sent();
+  const where = group(page, 'Where?').getByRole('radio', { name: 'Park' });
+  await expect(where).not.toBeInViewport();
+
+  // Nothing answered: the first unanswered question is the next one.
+  await send(page).click();
+  await expect(group(page, 'Which day?').getByRole('radio', { name: 'Tuesday' })).toBeInViewport();
+  // Pressing again moves on to the next unanswered question.
+  await send(page).click();
+  await expect(where).toBeInViewport();
+  // After the last one it wraps to the first still unanswered.
+  await send(page).click();
+  await expect(group(page, 'Which day?').getByRole('radio', { name: 'Tuesday' })).toBeInViewport();
+  expect(await sent()).toBe(before);
+  await expect(page.getByTestId('answered')).toHaveCount(0);
+
+  // Answer one; the checkmark now goes to the one left.
+  await group(page, 'Which day?').getByRole('radio', { name: 'Tuesday' }).click();
+  await send(page).click();
+  await expect(where).toBeInViewport();
+  expect(await sent()).toBe(before);
+
+  // All answered: the checkmark sends the answer as before.
+  await where.click();
+  await send(page).click();
+  await expect(page.getByTestId('answered')).toContainText('Park');
+  expect(await sent()).toBe(before + 1);
 });

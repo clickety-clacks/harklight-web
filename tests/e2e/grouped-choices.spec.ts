@@ -19,9 +19,9 @@ test('a grouped request is answered question by question and the agent gets one 
   const group = (q: string) => page.getByRole('radiogroup', { name: q });
   const send = page.getByRole('button', { name: 'Send answer' });
   for (const q of ['Which day?', 'Where?']) await expect(group(q).getByRole('radio', { name: 'Other' })).toBeVisible();
-  await expect(send).toBeDisabled();
+  await expect(send).toHaveClass(/tool--incomplete/);
   await group('Which day?').getByRole('radio', { name: 'Thursday' }).click();
-  await expect(send).toBeDisabled();
+  await expect(send).toHaveClass(/tool--incomplete/);
   await group('Where?').getByRole('radio', { name: 'Other' }).click();
   await group('Where?').getByRole('textbox', { name: 'Other' }).fill('The library meeting room');
   await send.click();

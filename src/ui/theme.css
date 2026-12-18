@@ -158,6 +158,9 @@ svg.icon {
   opacity: 0.45;
   cursor: default;
 }
+.tool--incomplete {
+  opacity: 0.45;
+}
 .tool--seen {
   background: var(--teal);
   color: var(--on-beam);
