@@ -127,13 +127,15 @@ function ConversationTurn(p: {
   fresh?: boolean;
   /** An agent message that arrived while the chat is open, and its place among those arriving together. */
   arrival?: 'rise' | 'fade';
+  /** Whether the reader is still at the bottom, asked again when a held arrival is let go. */
+  pinned?: () => boolean;
 }) {
   const { turn } = p;
   const mine = isOwnTurn(turn);
   const info = useInfoFade(mine && !!p.fresh);
   const arrived = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (p.arrival !== undefined && arrived.current) riseIn(arrived.current, p.arrival);
+    if (p.arrival !== undefined && arrived.current) riseIn(arrived.current, p.arrival, p.pinned);
   }, []);
   if (isUnknownTurn(turn)) {
     return (
@@ -247,6 +249,8 @@ export function Chat(p: ChatProps) {
   // the pending row went away and an own turn showed up in the same update.
   const prior = useRef<{ ops: Set<string>; turns: Set<string>; loaded: boolean } | null>(null);
   const arrivals = useRef(new Map<string, 'rise' | 'fade'>()); // agent turns that arrived while open, with their place in the batch
+  const seen = useRef({ key: '', ids: new Set<string>() }); // every turn this open chat has shown, kept through a refresh
+  const isPinned = () => pinned.current;
   const pinned = useRef(true); // the reader is at the bottom: new messages may move the view and animate
   const fresh = useRef(new Set<string>());
   const replaced = useRef(new Map<string, string>()); // a send's op_id to the turn that replaced it
@@ -268,7 +272,7 @@ export function Chat(p: ChatProps) {
     }
     if (!p.replyTarget) jumpedTo.current = undefined;
     // A reader who has scrolled up to older messages is not pulled down.
-    if (pinned.current) el.scrollTop = el.scrollHeight;
+    if (pinned.current && !el.dataset.arriving) el.scrollTop = el.scrollHeight;
   }, [turns.length, pending.length, p.replyTarget, targetAvailable]);
 
   // The sent message is what the field turns into: before the first paint of
@@ -311,15 +315,18 @@ export function Chat(p: ChatProps) {
     });
   }
   // Agent messages that arrive at the end of an open chat whose history was already there and whose reader is at the bottom.
-  if (prior.current?.loaded) {
-    const known = prior.current.turns;
+  if (seen.current.key !== (p.thread?.key ?? '')) seen.current = { key: p.thread?.key ?? '', ids: new Set() };
+  if (prior.current?.loaded && p.thread?.entriesLoaded) {
+    const known = seen.current.ids;
     const lastKnown = shown.reduce((at, t, i) => (known.has(t.id) ? i : at), -1);
     shown.forEach((t, i) => {
       if (i > lastKnown && !known.has(t.id) && !isOwnTurn(t) && !arrivals.current.has(t.id)) arrivals.current.set(t.id, pinned.current ? 'rise' : 'fade');
     });
   }
   useEffect(() => {
-    prior.current = { ops: new Set(pending.map((s) => s.op_id)), turns: new Set(shown.map((t) => t.id)), loaded: !!p.thread };
+    prior.current = { ops: new Set(pending.map((s) => s.op_id)), turns: new Set(shown.map((t) => t.id)), loaded: !!p.thread?.entriesLoaded };
+    for (const t of shown) seen.current.ids.add(t.id);
+    arrivals.current.clear(); // each arrival is told to its turn once, as it mounts; a turn mounted again later is not new
   });
 
   const submit = () => {
@@ -358,7 +365,7 @@ export function Chat(p: ChatProps) {
       </header>
       <div class="turns" ref={list} onScroll={(e) => {
         const el = e.currentTarget as HTMLElement;
-        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+        if (!el.dataset.arriving) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
       }}>
         {!p.available && <p class="chat-empty">Chat is not available yet.</p>}
         {p.available && closed && <p class="chat-empty">This chat is closed.</p>}
@@ -375,7 +382,7 @@ export function Chat(p: ChatProps) {
           </p>
         )}
         {shown.map((turn) => (
-          <ConversationTurn key={turn.id} turn={turn} turns={turns} sender={p.sender} availability={availability} fresh={fresh.current.has(turn.id)} arrival={arrivals.current.get(turn.id)}
+          <ConversationTurn key={turn.id} turn={turn} turns={turns} sender={p.sender} availability={availability} fresh={fresh.current.has(turn.id)} arrival={arrivals.current.get(turn.id)} pinned={isPinned}
             attachments={p.attachments} fileHref={p.fileHref} turnRef={turn.id === p.replyTarget ? reply : undefined} />
         ))}
         {pending.map((s) => (

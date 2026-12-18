@@ -698,6 +698,8 @@ export class V2Session {
         this.store.update((s) => {
           // Only the newest page can hold a turn a pending send looks like.
           for (const e of page.entries) if (applyEntry(s, this.model, e) && before === null) markLookalike(s, key, e, this.model.personId);
+          const held = s.threads.get(key);
+          if (held && before === null && !held.entriesLoaded) s.threads.set(key, { ...held, entriesLoaded: true });
           s.view = viewOf(s);
         });
         if (!page.older || page.entries.length === 0) return;

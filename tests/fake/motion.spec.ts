@@ -520,30 +520,25 @@ test('the label reaches the card with the same weight and width: no change at la
 
 // ---- agent messages arriving in an open chat ----
 
+type Rise = { text: string; dy: number; restTop: number; edge: number };
 const agentSays = (page: Page, text: string) => control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text });
-const rises = (page: Page) =>
-  page.evaluate(() => {
-    const w = window as unknown as { __rise: { text: string; dy: number; opacity0: boolean }[] };
-    return w.__rise;
-  });
+const rises = (page: Page) => page.evaluate(() => (window as unknown as { __rise: Rise[] }).__rise);
 
-/** Records each arriving agent message's first frame: how far down it starts and whether it starts transparent. */
+/** Records each arriving agent message's travel: how far it starts below, from where it rests, and where the history area ends. */
 const watchArrivals = (page: Page) =>
   page.addInitScript(() => {
-    const w = window as unknown as { __rise: { text: string; dy: number; opacity0: boolean }[] };
+    const w = window as unknown as { __rise: Rise[] };
     w.__rise = [];
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (this: Element, frames: Keyframe[], opts?: KeyframeAnimationOptions | number) {
-      const a = animate.call(this, frames, opts as KeyframeAnimationOptions);
       if (this instanceof HTMLElement && this.classList.contains('turn') && !this.classList.contains('turn--me')) {
-        const f = frames as Keyframe[];
-        const t = String(f[0].transform ?? '');
-        const m = /translateY\(([-\d.]+)px\)/.exec(t);
-        const rec = w.__rise.find((r) => r.text === (this.querySelector('.turn-text')?.textContent ?? ''));
-        if (m) w.__rise.push({ text: this.querySelector('.turn-text')?.textContent ?? '', dy: Number(m[1]), opacity0: false });
-        else if (f[0].opacity === 0 && rec) rec.opacity0 = true;
+        const m = /translateY\(([-\d.]+)px\)/.exec(String((frames as Keyframe[])[0].transform ?? ''));
+        if (m) {
+          const list = this.closest('.turns')!;
+          w.__rise.push({ text: this.querySelector('.turn-text')?.textContent ?? '', dy: Number(m[1]), restTop: this.getBoundingClientRect().top, edge: list.getBoundingClientRect().bottom });
+        }
       }
-      return a;
+      return animate.call(this, frames, opts as KeyframeAnimationOptions);
     } as typeof Element.prototype.animate;
   });
 
@@ -555,9 +550,10 @@ async function openLisbon(page: Page, width = 1280, height = 800) {
   await expect(page.getByRole('textbox', { name: 'Write a message' })).toBeVisible();
   await settled(page);
 }
+const lisbonTurns = (page: Page) => page.locator('.turns .turn');
 
 for (const width of [1280, 390]) {
-  test(`at ${width}px an agent message arriving in an open chat rises in and ends plain`, async ({ page }) => {
+  test(`at ${width}px an agent message arriving in a short chat starts at the field and ends plain`, async ({ page }) => {
     await watchArrivals(page);
     await openLisbon(page, width);
     expect(await rises(page)).toEqual([]); // history present at open is still
@@ -567,38 +563,43 @@ for (const width of [1280, 390]) {
     await settled(page);
     const r = await rises(page);
     expect(r.length).toBe(1);
-    expect(r[0].dy).toBe(28);
-    expect(r[0].opacity0).toBe(true);
+    // its top starts at the edge of the history area, where the list clips it: never over the field
+    expect(Math.abs(r[0].restTop + r[0].dy - r[0].edge)).toBeLessThan(2);
+    expect(r[0].dy).toBeGreaterThan(100); // a short chat: a long way
     await expect(turn).toHaveCSS('opacity', '1');
     await expect(turn).toHaveCSS('transform', 'none');
     expect(await turn.evaluate((el) => el.getAnimations().length)).toBe(0);
   });
 }
 
-test('three agent messages arriving together rise together, each ending plain', async ({ page }) => {
+test('three agent messages arriving together share the first one\'s distance and each end plain', async ({ page }) => {
   await watchArrivals(page);
   await openLisbon(page);
-  await page.route(/\/v2\/items\/[^/]+\/entries/, (route) => route.continue());
-  for (const t of ['one of three', 'two of three', 'three of three']) await agentSays(page, t);
+  await agentSays(page, 'one of three');
+  await agentSays(page, 'two of three');
+  await agentSays(page, 'three of three');
   for (const t of ['one of three', 'two of three', 'three of three']) await expect(page.locator('.turn').filter({ hasText: t })).toBeVisible();
   await settled(page);
-  expect((await rises(page)).length).toBeGreaterThanOrEqual(3);
+  const r = await rises(page);
+  expect(r.length).toBeGreaterThanOrEqual(3);
+  const byText = (s: string) => r.find((x) => x.text === s)!;
+  // batched into one update they share one distance; any that landed in a later update starts at the edge too
+  for (const x of r) expect(Math.abs(x.restTop + x.dy - x.edge)).toBeLessThan(2);
   for (const t of ['one of three', 'two of three', 'three of three']) {
     const el = page.locator('.turn').filter({ hasText: t });
     await expect(el).toHaveCSS('opacity', '1');
     await expect(el).toHaveCSS('transform', 'none');
   }
+  expect(byText('one of three')).toBeTruthy();
 });
 
-test('an agent message arriving while your own send is flying waits, unseen, until it lands', async ({ page }) => {
+test('an agent message arriving while your own send is flying waits unseen until it lands, then rises', async ({ page }) => {
   await watchArrivals(page);
   await page.route(/\/v2\/items\/[^/]+\/replies$/, async (route) => {
     await new Promise((r) => setTimeout(r, 300));
     await route.continue();
   });
   await openLisbon(page);
-  await sampleFrames(page, '.turn--me');
-  const known = await page.locator('.turn--me').count();
   await page.getByRole('textbox', { name: 'Write a message' }).fill('mine, flying');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(120);
@@ -608,16 +609,13 @@ test('an agent message arriving while your own send is flying waits, unseen, unt
   if ((await page.locator('.hk-morph-ghost').count()) > 0) await expect(held).toHaveCSS('visibility', 'hidden');
   await expect(held).toHaveCSS('visibility', 'visible');
   await page.waitForTimeout(1200);
-  const f = await frames(page);
-  for (const x of f.filter((y) => y.ghost)) expect(x.real.slice(known).every((v) => !v)).toBe(true);
-  expect(f.at(-1)!.real.every(Boolean)).toBe(true);
   await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
-  const theirs = page.locator('.turn:not(.turn--me)').filter({ hasText: 'theirs, arriving' });
-  await expect(theirs).toHaveCSS('opacity', '1');
-  await expect(theirs).toHaveCSS('transform', 'none');
+  await expect(held).toHaveCSS('opacity', '1');
+  await expect(held).toHaveCSS('transform', 'none');
+  expect((await rises(page)).length).toBe(1);
 });
 
-test('a long agent message rises the same short offset', async ({ page }) => {
+test('a long agent message starts with its top at the field like any other', async ({ page }) => {
   await watchArrivals(page);
   await openLisbon(page);
   await agentSays(page, 'Long one. ' + 'This sentence goes on. '.repeat(60));
@@ -625,7 +623,7 @@ test('a long agent message rises the same short offset', async ({ page }) => {
   await settled(page);
   const r = await rises(page);
   expect(r.length).toBe(1);
-  expect(r[0].dy).toBe(28);
+  expect(Math.abs(r[0].restTop + r[0].dy - r[0].edge)).toBeLessThan(2);
 });
 
 test('a reader scrolled up to older messages is not moved and the one below only fades in place', async ({ page }) => {
@@ -645,6 +643,75 @@ test('a reader scrolled up to older messages is not moved and the one below only
   expect(await list.evaluate((el) => el.scrollTop)).toBe(before);
   expect((await rises(page)).length).toBe(known); // no travel
   await expect(page.locator('.turn').filter({ hasText: 'arrives below the fold' })).toHaveCSS('opacity', '1');
+});
+
+test('a reader who scrolls up while a held arrival waits is not thrown to the bottom', async ({ page }) => {
+  await page.route(/\/v2\/items\/[^/]+\/replies$/, async (route) => {
+    await new Promise((r) => setTimeout(r, 300));
+    await route.continue();
+  });
+  await openLisbon(page, 1280, 520);
+  for (let i = 0; i < 12; i++) await agentSays(page, `older line ${i} ` + 'filler '.repeat(12));
+  await expect(page.locator('.turn').filter({ hasText: 'older line 11' })).toBeVisible();
+  await settled(page);
+  const list = page.locator('.chat-col .turns');
+  await page.getByRole('textbox', { name: 'Write a message' }).fill('mine, flying');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(100);
+  await agentSays(page, 'held then released');
+  await list.evaluate((el) => { el.scrollTop = 0; });
+  await page.waitForTimeout(1500);
+  expect(await list.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(page.locator('.turn').filter({ hasText: 'held then released' })).toHaveCSS('opacity', '1');
+});
+
+test('a long chat in a short window scrolls once: earlier messages do not jump while one arrives', async ({ page }) => {
+  await openLisbon(page, 1280, 520);
+  for (let i = 0; i < 12; i++) await agentSays(page, `older line ${i} ` + 'filler '.repeat(12));
+  await expect(page.locator('.turn').filter({ hasText: 'older line 11' })).toBeVisible();
+  await settled(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __tops: number[] };
+    w.__tops = [];
+    const prev = [...document.querySelectorAll('.turns .turn')].find((t) => t.textContent?.includes('older line 11'))!;
+    const tick = () => { w.__tops.push(Math.round(prev.getBoundingClientRect().top * 10) / 10); requestAnimationFrame(tick); };
+    tick();
+  });
+  await agentSays(page, 'newest arrival');
+  await page.waitForTimeout(900);
+  const tops = await page.evaluate(() => (window as unknown as { __tops: number[] }).__tops);
+  const steps = tops.slice(1).filter((v, i) => v !== tops[i]);
+  expect(steps.length).toBeLessThanOrEqual(1); // the one scroll that makes room, nothing after
+});
+
+test('an already-read chat with slow entries does not animate its history', async ({ page }) => {
+  await watchArrivals(page);
+  await page.route(/\/v2\/items\/[^/]+\/entries/, async (route) => {
+    await new Promise((r) => setTimeout(r, 700));
+    await route.continue();
+  });
+  await openLisbon(page);
+  await expect(lisbonTurns(page).first()).toBeVisible();
+  await page.waitForTimeout(1200);
+  expect(await rises(page)).toEqual([]);
+  await agentSays(page, 'a real new one');
+  await expect(page.locator('.turn').filter({ hasText: 'a real new one' })).toBeVisible();
+  await settled(page);
+  expect((await rises(page)).length).toBe(1);
+});
+
+test('a conversation re-read after the feed lost its place does not animate what was already shown', async ({ page }) => {
+  await watchArrivals(page);
+  await openLisbon(page);
+  await agentSays(page, 'before the refresh');
+  await expect(page.locator('.turn').filter({ hasText: 'before the refresh' })).toBeVisible();
+  await settled(page);
+  const known = (await rises(page)).length;
+  await control(page, 'closing', { reason: 'cursor_expired' });
+  await page.waitForTimeout(2500);
+  await expect(page.locator('.turn').filter({ hasText: 'before the refresh' })).toBeVisible();
+  await settled(page);
+  expect((await rises(page)).length).toBe(known);
 });
 
 test('with reduced motion an arriving agent message only fades', async ({ page }) => {

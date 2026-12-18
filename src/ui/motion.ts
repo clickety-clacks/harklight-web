@@ -339,20 +339,44 @@ export function morphAnswer(card: HTMLElement, a: AnswerSnap): (() => void) | un
  * in a background tab). The list is already at the bottom, so the final place
  * is where it ends up.
  */
-export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
+export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise', pinned: () => boolean = () => true): void {
   if (typeof el.animate !== 'function') return;
-  const quiet = reducedMotion() || place === 'fade';
+  const list = el.closest<HTMLElement>('.turns');
   const go = () => {
     if (!el.isConnected) return;
     el.style.visibility = '';
-    if (quiet) return fade(el, token('--hk-motion-reduced', 200));
-    const list = el.closest<HTMLElement>('.turns');
-    if (list) list.scrollTop = list.scrollHeight; // before it moves, so the move adds no scroll of its own
-    const dy = token('--hk-motion-arrive-offset', 28);
+    // A reader who has scrolled away while it waited gets the quiet fade, and is not moved.
+    if (place === 'fade' || !list || !pinned() || reducedMotion()) return fade(el, token('--hk-motion-reduced', 200));
+    list.scrollTop = list.scrollHeight; // once, before measuring; the list is not scrolled again for this arrival
+    // Every message starts with its top at the edge of the history area (where the field is),
+    // where the list clips it. Messages arriving together all use the first one's distance.
+    if (arriveDy === null) {
+      arriveDy = list.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
+      queueMicrotask(() => { arriveDy = null; });
+    }
+    const dy = arriveDy;
+    if (dy <= 0) return fade(el, token('--hk-motion-reduced', 200));
     const duration = token('--hk-motion-chat', 550);
     const common = { duration, fill: 'backwards' as const };
-    el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { ...common, easing: ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)') });
-    el.animate([{ opacity: 0 }, { opacity: 1 }], { ...common, easing: 'ease-out' });
+    // The move makes the list taller while it runs; the list ignores that (see data-arriving).
+    list.dataset.arriving = String(Number(list.dataset.arriving ?? 0) + 1);
+    el.dataset.rising = '';
+    const runs = [
+      el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { ...common, easing: ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)') }),
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { ...common, easing: 'ease-out' }),
+    ];
+    let over = false;
+    const end = () => {
+      if (over) return;
+      over = true;
+      delete el.dataset.rising;
+      const n = Number(list.dataset.arriving ?? 1) - 1;
+      if (n > 0) list.dataset.arriving = String(n);
+      else delete list.dataset.arriving;
+    };
+    void Promise.allSettled(runs.map((r) => r.finished)).then(end);
+    // Never left moving or transparent: a backgrounded tab may not run the animation.
+    setTimeout(() => { runs.forEach((r) => r.cancel()); end(); }, duration + 600);
   };
   if (!morphing()) return go();
   // The person's own message is still flying: keep this one's place but unseen until that one lands.
@@ -365,6 +389,8 @@ export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
   };
   requestAnimationFrame(wait);
 }
+
+let arriveDy: number | null = null;
 
 /** The screen that has just arrived slides in a little from the side it came from. */
 export function pushIn(el: HTMLElement | null, dir: 1 | -1): void {
