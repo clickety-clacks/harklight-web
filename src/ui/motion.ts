@@ -352,7 +352,7 @@ export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
     const duration = token('--hk-motion-chat', 550);
     const common = { duration, fill: 'backwards' as const };
     el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { ...common, easing: ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)') });
-    el.animate([{ opacity: 0 }, { opacity: 1 }], { ...common, duration: duration * 0.6, easing: 'ease-out' });
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { ...common, easing: 'ease-out' });
   };
   if (!morphing()) return go();
   // The person's own message is still flying: keep this one's place but unseen until that one lands.
