@@ -65,14 +65,14 @@ type Target = HTMLElement | null | (() => HTMLElement | null);
  * the settled version of itself), and is always revealed at the end, on cancel
  * and on timeout.
  */
-export function morph(target: Target, from: Snap | null, kind: 'chat' | 'answer'): void {
+export function morph(target: Target, from: Snap | null, kind: 'chat' | 'answer'): (() => void) | undefined {
   const find = typeof target === 'function' ? target : () => target;
   const first = find();
   if (!first || typeof first.animate !== 'function') return;
   const fresh = from && Date.now() - from.at < 20000;
-  if (reducedMotion()) return fade(first, token('--hk-motion-reduced', 200));
+  if (reducedMotion()) return void fade(first, token('--hk-motion-reduced', 200));
   const start = first.getBoundingClientRect();
-  if (!fresh || !start.width || !start.height) return fade(first, token('--hk-motion-answer', 420));
+  if (!fresh || !start.width || !start.height) return void fade(first, token('--hk-motion-answer', 420));
   const duration = token(kind === 'chat' ? '--hk-motion-chat' : '--hk-motion-answer', kind === 'chat' ? 550 : 440);
   const easing = ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)');
   const textOf = (el: HTMLElement) => el.querySelector<HTMLElement>(kind === 'chat' ? '.turn-text' : '.an-text') ?? el;
@@ -162,12 +162,168 @@ export function morph(target: Target, from: Snap | null, kind: 'chat' | 'answer'
     active--;
     if (el && el.isConnected) {
       el.style.visibility = '';
-      el.querySelectorAll<HTMLElement>('.who, .turn-st, .an-check').forEach(fadeIn);
+      el.querySelectorAll<HTMLElement>('.who, .turn-st').forEach(fadeIn);
     }
   };
   run.onfinish = finish;
   run.oncancel = finish;
   const guard = setTimeout(finish, duration + 800); // never left hidden
+  return finish;
+}
+
+/** What the picked answer looked like (and the options beside it) just before the answer was taken. */
+export interface AnswerSnap {
+  at: number;
+  box: HTMLElement; // a copy of the picked option, spinner and all
+  rect: DOMRect;
+  label: DOMRect | null;
+  mark: DOMRect | null;
+  others: { node: HTMLElement; rect: DOMRect }[];
+}
+
+function copyOf(el: HTMLElement): HTMLElement {
+  const c = el.cloneNode(true) as HTMLElement;
+  c.removeAttribute('id');
+  c.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+  c.removeAttribute('disabled');
+  c.setAttribute('inert', '');
+  c.setAttribute('aria-hidden', 'true');
+  return c;
+}
+
+/** The picked option inside its group, as it looks now. Null when the answer is not a plain option. */
+export function snapAnswer(chosen: HTMLElement | null | undefined): AnswerSnap | null {
+  if (!chosen || !chosen.classList.contains('choice')) return null;
+  const group = chosen.closest('[role="radiogroup"]');
+  const rect = chosen.getBoundingClientRect();
+  if (!group || !rect.width) return null;
+  // The group's items; the picked one may sit inside a wrapper.
+  const mine = [...group.children].find((n) => n === chosen || n.contains(chosen));
+  const others = [...group.children]
+    .filter((n): n is HTMLElement => n instanceof HTMLElement && n !== mine)
+    .map((n) => ({ node: copyOf(n), rect: n.getBoundingClientRect() }));
+  return {
+    at: Date.now(),
+    box: copyOf(chosen),
+    rect,
+    label: chosen.querySelector('.choice-text')?.getBoundingClientRect() ?? null,
+    mark: chosen.querySelector('.spinner, .mark')?.getBoundingClientRect() ?? null,
+    others,
+  };
+}
+
+/**
+ * The picked option becomes the answered card as one continuous change: the
+ * option itself travels and reshapes, its label glides to the card's label
+ * (never jumping first), its spinner turns into the check in place, and the
+ * other options fade and shrink away. The real card stays hidden until it lands.
+ */
+export function morphAnswer(card: HTMLElement, a: AnswerSnap): (() => void) | undefined {
+  if (typeof card.animate !== 'function') return;
+  if (reducedMotion()) return void fade(card, token('--hk-motion-reduced', 200));
+  const check = card.querySelector<HTMLElement>('.an-check');
+  const text = card.querySelector<HTMLElement>('.an-text');
+  if (Date.now() - a.at > 20000 || !check || !text || !a.label || !a.mark) return void fade(card, token('--hk-motion-answer', 440));
+  const duration = token('--hk-motion-answer', 440);
+  const easing = ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)');
+  const layer = document.createElement('div');
+  layer.className = 'hk-morph-layer';
+  layer.setAttribute('aria-hidden', 'true');
+
+  const px = (r: DOMRect) => ({ left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  const box = a.box;
+  box.classList.remove('choice--dim');
+  box.classList.add('hk-ans-box');
+  Object.assign(box.style, px(a.rect), { position: 'fixed', margin: '0' });
+  const label = box.querySelector<HTMLElement>('.choice-text');
+  const oldMark = box.querySelector<HTMLElement>('.spinner, .mark');
+  if (!label || !oldMark) return void fade(card, token('--hk-motion-answer', 440));
+  const bw = parseFloat(getComputedStyle(box).borderTopWidth) || 0;
+  const mark = a.mark;
+  const tick = check.cloneNode(true) as HTMLElement;
+  tick.removeAttribute('role');
+  Object.assign(tick.style, {
+    position: 'absolute', margin: '0', opacity: '0',
+    left: `${mark.left + mark.width / 2 - 9 - a.rect.left - bw}px`, top: `${mark.top + mark.height / 2 - 9 - a.rect.top - bw}px`,
+  });
+  box.append(tick);
+  layer.append(box);
+  const others = a.others.map(({ node, rect }) => {
+    Object.assign(node.style, px(rect), { position: 'fixed', margin: '0' });
+    layer.append(node);
+    return node;
+  });
+  card.style.visibility = 'hidden';
+  active++;
+  // Inside the message, so its theme variables (the type's colours) apply to the copies.
+  (card.closest('.detail') ?? card.closest('dialog') ?? document.body).append(layer);
+
+  // Where each moving part ends up, from the card as it is now.
+  const end = () => {
+    if (!card.isConnected) return null;
+    const r = card.getBoundingClientRect();
+    const cs = getComputedStyle(card);
+    const t = text.getBoundingClientRect();
+    const tc = getComputedStyle(text);
+    const c = check.getBoundingClientRect();
+    return {
+      box: { ...px(r), borderColor: cs.borderTopColor, borderRadius: cs.borderTopLeftRadius, backgroundColor: cs.backgroundColor },
+      label: { transform: `translate(${t.left - (r.left + (a.label!.left - a.rect.left))}px, ${t.top - (r.top + (a.label!.top - a.rect.top))}px)`, fontWeight: tc.fontWeight, fontSize: tc.fontSize, lineHeight: tc.lineHeight, color: tc.color },
+      mark: { transform: `translate(${c.left + c.width / 2 - (mark.left + mark.width / 2) - (r.left - a.rect.left)}px, ${c.top + c.height / 2 - (mark.top + mark.height / 2) - (r.top - a.rect.top)}px)` },
+      tick: { transform: `translate(${c.left + c.width / 2 - (mark.left + mark.width / 2) - (r.left - a.rect.left)}px, ${c.top + c.height / 2 - (mark.top + mark.height / 2) - (r.top - a.rect.top)}px)` },
+    };
+  };
+  // Explicit starting values: read from the copies as they stand, so nothing depends on an implicit start.
+  const bcs = getComputedStyle(box);
+  const lcs = getComputedStyle(label);
+  const boxFrom = { ...px(a.rect), borderColor: bcs.borderTopColor, borderRadius: bcs.borderTopLeftRadius, backgroundColor: bcs.backgroundColor };
+  const labelFrom = { transform: 'none', fontWeight: lcs.fontWeight, fontSize: lcs.fontSize, lineHeight: lcs.lineHeight, color: lcs.color };
+  const e0 = end()!;
+  const opts = { duration, easing, fill: 'forwards' as const };
+  type Ends = NonNullable<ReturnType<typeof end>>;
+  const slide = (el: HTMLElement, to: Keyframe) => el.animate([{ transform: 'none' }, to], opts);
+  const parts: { anim: Animation; pick: (e: Ends) => Keyframe; from?: Keyframe }[] = [
+    { anim: box.animate([boxFrom, e0.box], opts), pick: (e) => e.box, from: boxFrom },
+    { anim: label.animate([labelFrom, e0.label], opts), pick: (e) => e.label, from: labelFrom },
+    { anim: slide(oldMark, e0.mark), pick: (e) => e.mark, from: { transform: 'none' } },
+    { anim: slide(tick, e0.tick), pick: (e) => e.tick, from: { transform: 'none' } },
+  ];
+  oldMark.animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration * 0.55, easing: 'linear', fill: 'forwards' });
+  tick.animate([{ opacity: 0 }, { opacity: 1 }], { duration: duration * 0.55, easing: 'linear', fill: 'forwards' });
+  label.querySelectorAll<HTMLElement>('.de').forEach((n) => n.animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration * 0.4, fill: 'forwards' }));
+  for (const n of others) {
+    n.animate([{ transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.96)' }], { duration: duration * 0.4, easing: 'ease-out', fill: 'forwards' });
+  }
+
+  let last = JSON.stringify(e0);
+  let done = false;
+  let raf = 0;
+  const follow = () => {
+    if (done) return;
+    const e = end();
+    if (e) {
+      const key = JSON.stringify(e);
+      if (key !== last) {
+        last = key;
+        for (const { anim, pick, from } of parts) (anim.effect as KeyframeEffect).setKeyframes([from ?? {}, pick(e)]);
+      }
+    }
+    raf = requestAnimationFrame(follow);
+  };
+  raf = requestAnimationFrame(follow);
+  const finish = () => {
+    if (done) return;
+    done = true;
+    cancelAnimationFrame(raf);
+    clearTimeout(guard);
+    card.style.visibility = '';
+    layer.remove();
+    active--;
+  };
+  parts[0].anim.onfinish = finish;
+  parts[0].anim.oncancel = finish;
+  const guard = setTimeout(finish, duration + 800);
+  return finish;
 }
 
 /** The screen that has just arrived slides in a little from the side it came from. */

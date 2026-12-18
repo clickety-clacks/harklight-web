@@ -2,7 +2,7 @@ import { AnswerRadioGroup } from './AnswerRadioGroup';
 import type { Ui1Limits } from '../ui1/validate';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { morph, snap, type Snap } from './motion';
+import { morph, morphAnswer, snap, snapAnswer, type AnswerSnap, type Snap } from './motion';
 import {
   answerForm,
   answeredText,
@@ -106,6 +106,8 @@ export function Detail(p: DetailProps) {
   const m = p.message;
   const root = useRef<HTMLElement>(null);
   const from = useRef<Snap | null>(null);
+  const fromAnswer = useRef<AnswerSnap | null>(null);
+  const pickedEl = () => root.current?.querySelector<HTMLElement>('[role="radiogroup"] .choice.choice--on');
   const type = messageType(m.payload);
   const form = answerForm(m.payload, { enabled: p.answerForms, fileNames: m.firstFiles.map((f) => f.name), limits: p.ui1Limits }, p.choiceNotes);
   // A failed or sending written answer reopens as it was sent, so its text
@@ -174,6 +176,11 @@ export function Detail(p: DetailProps) {
   const control = sending || failed ? local!.control : null;
   const statusOf = (id: string): Status => (control === id ? (sending ? 'sending' : 'failed') : null);
 
+  // While the answer is on its way the picked option (spinner and all) is kept
+  // as it looks, so the answered card can grow out of exactly that.
+  useLayoutEffect(() => {
+    if (sending) fromAnswer.current = snapAnswer(pickedEl()) ?? fromAnswer.current;
+  });
   const choices = form.kind === 'choices' ? form.choices : form.kind === 'ui1' && form.reply ? [form.reply] : [];
   const replyFailed = failed && choices.some((c) => c.kind === 'text' && c.id === control);
   // A grouped request's answer is held and retried like a custom form's.
@@ -246,6 +253,7 @@ export function Detail(p: DetailProps) {
     if (answer) {
       // What was picked, as it looks now: the answered card grows out of it.
       const el = root.current?.querySelector<HTMLElement>('.choice--on, [role="radio"][aria-checked="true"]') ?? root.current?.querySelector<HTMLElement>('.choices, .choice-groups');
+      fromAnswer.current = snapAnswer(pickedEl());
       from.current = snap(el, el?.querySelector<HTMLElement>('.choice-text')?.textContent ?? el?.textContent?.trim() ?? '');
       p.onAnswer(answer);
     }
@@ -385,6 +393,7 @@ export function Detail(p: DetailProps) {
           {answered && (
             <AnsweredCard
               from={from}
+              fromAnswer={fromAnswer}
               by={m.terminal?.speaker?.display_name}
               note={m.terminal?.outcome?.note ?? kept?.note}
               text={noComment ? 'No comment' : (answeredText(m, kept?.label ?? null) ?? 'Answered')}
@@ -838,16 +847,20 @@ const REFUSAL_TEXT: Record<string, string> = {
 };
 
 /** A confirmed answer: the check and what was answered, with no heading. */
-function AnsweredCard(p: { text: string; by?: string; note?: string; picks?: ComponentChildren; from?: { current: Snap | null } }) {
+function AnsweredCard(p: { text: string; by?: string; note?: string; picks?: ComponentChildren; from?: { current: Snap | null }; fromAnswer?: { current: AnswerSnap | null } }) {
   const card = useRef<HTMLDivElement>(null);
   // Only an answer given here grows out of what was picked; one already there
   // when the message opened is simply shown.
   useLayoutEffect(() => {
     const el = card.current;
+    let cancel: (() => void) | undefined;
     if (el && p.from?.current) {
-      morph(el, p.from.current, 'answer');
+      const a = p.fromAnswer?.current;
+      cancel = a ? morphAnswer(el, a) : morph(el, p.from.current, 'answer');
       p.from.current = null;
+      if (p.fromAnswer) p.fromAnswer.current = null;
     }
+    return () => cancel?.();
   }, []);
   const text = p.by ? `Answered by ${p.by}${p.text === 'Answered' ? '' : ` · ${p.text}`}` : p.text;
   return (

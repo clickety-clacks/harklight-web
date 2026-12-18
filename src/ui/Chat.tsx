@@ -139,7 +139,7 @@ function ConversationTurn(p: {
   }
   return (
     <div ref={(el) => { (info as { current: HTMLDivElement | null }).current = el; if (p.turnRef) (p.turnRef as { current: HTMLDivElement | null }).current = el; }} class={mine ? 'turn turn--me' : 'turn'}
-      data-seq={isIncomingReply(turn) && turn.seq !== null ? turn.seq : undefined}>
+      data-turn={turn.id} data-seq={isIncomingReply(turn) && turn.seq !== null ? turn.seq : undefined}>
       <span class="who">{mine ? 'You' : whoLabel(turn, p.sender)}{turn.postedAt != null && <span class="when">{` · ${chatTime(turn.postedAt)}`}</span>}</span>
       <span class="turn-text">{turn.text}</span>
       {turn.files.map((f, i) => (
@@ -241,6 +241,8 @@ export function Chat(p: ChatProps) {
   // the pending row went away and an own turn showed up in the same update.
   const prior = useRef<{ ops: Set<string>; turns: Set<string> } | null>(null);
   const fresh = useRef(new Set<string>());
+  const replaced = useRef(new Map<string, string>()); // a send's op_id to the turn that replaced it
+  const flying = useRef(new Set<() => void>());
   // A send whose turn already shows (lookalike) is hidden until it settles.
   const pending = p.sends.filter((s) => s.key === `${p.message.sender_id}\u0000${p.message.message_id}` && !(s.lookalike && s.state === 'sending'));
 
@@ -272,8 +274,17 @@ export function Chat(p: ChatProps) {
     const bubble = list.current?.querySelector<HTMLElement>(`[data-op="${CSS.escape(id)}"]`);
     if (!bubble) return;
     // Pending row first, then the settled turn that replaces it: always the newest of mine.
-    morph(() => list.current?.querySelector<HTMLElement>(`[data-op="${CSS.escape(id)}"]`) ?? [...(list.current?.querySelectorAll<HTMLElement>('.turn--me') ?? [])].pop() ?? null, sent.snap, 'chat');
+    // This morph follows its own message: its pending row, then the turn that replaced that send.
+    const stop = morph(() => {
+      const row = list.current?.querySelector<HTMLElement>(`[data-op="${CSS.escape(id)}"]`);
+      if (row) return row;
+      const turn = replaced.current.get(id);
+      return turn ? list.current?.querySelector<HTMLElement>(`[data-turn="${CSS.escape(turn)}"]`) ?? null : null;
+    }, sent.snap, 'chat');
+    if (stop) flying.current.add(stop);
   }, [pending.length]);
+  // Leaving the chat (another message, closing it) takes any flying box with it.
+  useLayoutEffect(() => () => flying.current.forEach((stop) => stop()), []);
 
   useReplyReadPosition(list, p.thread, p.onReplyVisible, list);
 
@@ -283,7 +294,12 @@ export function Chat(p: ChatProps) {
   const shown = turns.filter(isShownTurn);
   const empty = shown.length === 0 && pending.length === 0;
   if (prior.current && [...prior.current.ops].some((o) => !pending.some((s) => s.op_id === o))) {
-    for (const t of shown) if (isOwnTurn(t) && !prior.current.turns.has(t.id)) fresh.current.add(t.id);
+    const gone = [...prior.current.ops].filter((o) => !pending.some((s) => s.op_id === o));
+    const arrived = shown.filter((t) => isOwnTurn(t) && !prior.current!.turns.has(t.id));
+    arrived.forEach((t, i) => {
+      fresh.current.add(t.id);
+      if (gone[i]) replaced.current.set(gone[i], t.id);
+    });
   }
   useEffect(() => {
     prior.current = { ops: new Set(pending.map((s) => s.op_id)), turns: new Set(shown.map((t) => t.id)) };
