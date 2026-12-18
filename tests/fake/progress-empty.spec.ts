@@ -44,6 +44,26 @@ for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as 
   });
 }
 
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`the empty Progress page shows a preview and a prompt that Copy puts on the clipboard, ${colorScheme}`, async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await setup(page);
+    await page.emulateMedia({ colorScheme });
+    await page.goto('/inbox#preview');
+    await empty(page).click();
+    await expect(about(page).getByRole('heading', { level: 2, name: 'Follow an agent’s work, live' })).toBeVisible();
+    await expect(about(page).locator('.progress-about-card')).toBeVisible();
+    await expect(about(page).locator('.progress-about-track > span')).toBeVisible();
+    const copy = about(page).getByRole('button', { name: 'Copy', exact: true });
+    await expect(copy).toBeVisible();
+    await copy.click();
+    await expect(about(page).getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
+    await expect(about(page).getByRole('status')).toHaveText('Prompt copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(PROMPT);
+    await expect(copy).toHaveText('Copy', { timeout: 5000 });
+  });
+}
+
 test('a bar arriving on the live feed takes the entry’s place, and clearing it brings the entry back', async ({ page }) => {
   await setup(page);
   await page.goto('/inbox#preview');

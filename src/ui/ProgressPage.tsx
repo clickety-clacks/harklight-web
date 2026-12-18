@@ -114,14 +114,55 @@ export const ProgressSummary = memo(function ProgressSummary({ bars, open, viewa
   );
 });
 
+const PROMPT_SUBJECT = '[subject]';
+const PROMPT_LEAD = 'give me a Harklight progress bar for ';
+
+/** A still picture of a Harklight progress bar, so a person can see what they will get. */
+function ProgressPreview() {
+  return (
+    <div class="progress-about-preview" aria-hidden="true">
+      <div class="progress-about-card">
+        <span class="progress-about-sender">Release agent<span>now</span></span>
+        <span class="progress-about-name">Ship the spring release<span>62%</span></span>
+        <span class="progress-about-track"><span /></span>
+        <span class="progress-about-stage">Running the final checks</span>
+      </div>
+    </div>
+  );
+}
+
 /** What a Progress bar is and how to get one, shown while there are none. */
 function ProgressAbout() {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(PROMPT_LEAD + PROMPT_SUBJECT);
+    } catch {
+      return;
+    }
+    setCopied(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 2000);
+  };
   return (
-    <div class="progress-about">
-      <p>A progress bar lets you follow an agent’s multi-step work in one place. It updates live as the work moves along, and can nudge you if the agent gets blocked.</p>
-      <p>To get one, tell your agent:</p>
-      <blockquote>give me a Harklight progress bar for [subject]</blockquote>
-    </div>
+    <section class="progress-about" aria-labelledby="progress-about-title">
+      <ProgressPreview />
+      <h2 id="progress-about-title" class="progress-about-title">Follow an agent’s work, live</h2>
+      <p class="progress-about-lede">A progress bar lets you follow an agent’s multi-step work in one place. It updates live as the work moves along, and can nudge you if the agent gets blocked.</p>
+      <p class="progress-about-label" id="progress-about-label">To get one, tell your agent</p>
+      <div class="progress-about-prompt" role="group" aria-labelledby="progress-about-label">
+        <code class="progress-about-text">{PROMPT_LEAD}<span class="progress-about-subject">{PROMPT_SUBJECT}</span></code>
+        <button type="button" class="progress-about-copy" data-copied={copied || undefined} onClick={() => void copy()}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            {copied ? <path d="M3 8.5l3.2 3.2L13 4.8" /> : <><rect x="5.5" y="5.5" width="8" height="8" rx="1.8" /><path d="M10.5 3.5v-.2a1.8 1.8 0 0 0-1.8-1.8H3.8A1.8 1.8 0 0 0 2 3.3v4.9a1.8 1.8 0 0 0 1.8 1.8h.2" /></>}
+          </svg>
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
+        <span class="progress-about-status" role="status">{copied ? 'Prompt copied' : ''}</span>
+      </div>
+    </section>
   );
 }
 
