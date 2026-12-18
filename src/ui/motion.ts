@@ -53,11 +53,11 @@ function fade(target: HTMLElement, ms: number) {
 export function morph(target: HTMLElement, from: Snap | null, kind: 'chat' | 'answer'): void {
   if (typeof target.animate !== 'function') return;
   const fresh = from && Date.now() - from.at < 20000;
-  if (reducedMotion()) return fade(target, token('--hk-motion-reduced', 120));
+  if (reducedMotion()) return fade(target, token('--hk-motion-reduced', 200));
   const to = target.getBoundingClientRect();
   if (!fresh || !to.width || !to.height) return fade(target, token('--hk-motion-answer', 420));
   const duration = token(kind === 'chat' ? '--hk-motion-chat' : '--hk-motion-answer', kind === 'chat' ? 600 : 420);
-  const easing = ease('--hk-ease-morph', 'cubic-bezier(0.25, 0.8, 0.3, 1)');
+  const easing = ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)');
   const cs = getComputedStyle(target);
 
   // The real element: invisible for the first half, then in.
@@ -101,7 +101,7 @@ export function pushIn(el: HTMLElement | null, dir: 1 | -1): void {
   const dx = token('--hk-motion-push-distance', 14) * dir;
   el.animate([{ opacity: 0, transform: `translateX(${dx}px)` }, { opacity: 1, transform: 'translateX(0)' }], {
     duration: token('--hk-motion-push', 220),
-    easing: ease('--hk-ease-push', 'cubic-bezier(0.2, 0, 0, 1)'),
+    easing: ease('--hk-ease-push', 'cubic-bezier(0.22, 1, 0.36, 1)'),
   });
 }
 

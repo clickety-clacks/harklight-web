@@ -2,15 +2,15 @@
 
 /* ---------- motion: one family, tuned here ---------- */
 :root {
-  --hk-motion-chat: 600ms; /* the chat field becoming its sent bubble (laziest) */
-  --hk-motion-answer: 420ms; /* a chosen answer becoming the answered card */
+  --hk-motion-chat: 550ms; /* the chat field becoming its sent bubble (laziest) */
+  --hk-motion-answer: 440ms; /* a chosen answer becoming the answered card */
   --hk-motion-push: 220ms; /* a screen arriving */
   --hk-motion-push-distance: 14px;
-  --hk-motion-dialog: 170ms; /* a dialog opening or closing */
-  --hk-motion-reduced: 120ms; /* the plain fade used with reduced motion */
-  --hk-ease-morph: cubic-bezier(0.25, 0.8, 0.3, 1); /* gentle ease-out, no overshoot */
-  --hk-ease-push: cubic-bezier(0.2, 0, 0, 1);
-  --hk-ease-pop: cubic-bezier(0.2, 0, 0, 1);
+  --hk-motion-dialog: 180ms; /* a dialog opening or closing */
+  --hk-motion-reduced: 200ms; /* the plain fade used with reduced motion */
+  --hk-ease-morph: cubic-bezier(0.22, 1, 0.36, 1); /* gentle ease-out, no overshoot */
+  --hk-ease-push: cubic-bezier(0.22, 1, 0.36, 1);
+  --hk-ease-pop: cubic-bezier(0.22, 1, 0.36, 1);
 }
 .hk-morph-ghost {
   position: fixed;
