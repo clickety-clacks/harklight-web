@@ -339,17 +339,45 @@ export function morphAnswer(card: HTMLElement, a: AnswerSnap): (() => void) | un
  * in a background tab). The list is already at the bottom, so the final place
  * is where it ends up.
  */
-export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise', pinned: () => boolean = () => true): void {
+/**
+ * Where the content of a chat list really ends. A message that is moving in
+ * makes the list taller while it moves, so this reads the layout, which
+ * ignores transforms, and never the list's scroll height.
+ */
+function contentBottom(list: HTMLElement): number {
+  const last = list.lastElementChild as HTMLElement | null;
+  if (!last) return list.scrollHeight;
+  return last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(list).paddingBottom || '0');
+}
+
+/** The reader is at the bottom of the list, measured now. */
+export const atBottom = (list: HTMLElement) => contentBottom(list) - list.scrollTop - list.clientHeight < 48;
+
+/** Show the end of the list, as the layout has it. */
+export const toBottom = (list: HTMLElement) => {
+  list.scrollTop = Math.max(0, contentBottom(list) - list.clientHeight);
+};
+
+/**
+ * An agent message that arrives in an open chat comes on screen like a sent one,
+ * only transparent at first. It is one object: the real element, moved with a
+ * transform and faded with opacity, no copy. Its top starts at the bottom edge of
+ * the list (where the field is), where the list clips it, so it never shows over
+ * the field; it travels from there to its place. Messages arriving together use
+ * the first one's distance. If the person's own message is still flying, it keeps
+ * its place unseen until that lands. A reader who is not at the bottom, measured
+ * when it is let go, gets the quiet fade in place and is not moved. Never left
+ * transparent or displaced: it ends plain, and is cancelled if the animation
+ * does not run (a tab in the background).
+ */
+export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
   if (typeof el.animate !== 'function') return;
   const list = el.closest<HTMLElement>('.turns');
-  const go = () => {
+  const go = (held: boolean) => {
     if (!el.isConnected) return;
     el.style.visibility = '';
-    // A reader who has scrolled away while it waited gets the quiet fade, and is not moved.
-    if (place === 'fade' || !list || !pinned() || reducedMotion()) return fade(el, token('--hk-motion-reduced', 200));
-    list.scrollTop = list.scrollHeight; // once, before measuring; the list is not scrolled again for this arrival
-    // Every message starts with its top at the edge of the history area (where the field is),
-    // where the list clips it. Messages arriving together all use the first one's distance.
+    if (place === 'fade' || !list || (held && !atBottom(list)) || reducedMotion()) return fade(el, token('--hk-motion-reduced', 200));
+    toBottom(list); // the same place the list's own scroll takes it to, so it makes no second move
     if (arriveDy === null) {
       arriveDy = list.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
       queueMicrotask(() => { arriveDy = null; });
@@ -358,33 +386,21 @@ export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise', pinned:
     if (dy <= 0) return fade(el, token('--hk-motion-reduced', 200));
     const duration = token('--hk-motion-chat', 550);
     const common = { duration, fill: 'backwards' as const };
-    // The move makes the list taller while it runs; the list ignores that (see data-arriving).
-    list.dataset.arriving = String(Number(list.dataset.arriving ?? 0) + 1);
     el.dataset.rising = '';
     const runs = [
       el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { ...common, easing: ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)') }),
       el.animate([{ opacity: 0 }, { opacity: 1 }], { ...common, easing: 'ease-out' }),
     ];
-    let over = false;
-    const end = () => {
-      if (over) return;
-      over = true;
-      delete el.dataset.rising;
-      const n = Number(list.dataset.arriving ?? 1) - 1;
-      if (n > 0) list.dataset.arriving = String(n);
-      else delete list.dataset.arriving;
-    };
+    const end = () => { delete el.dataset.rising; };
     void Promise.allSettled(runs.map((r) => r.finished)).then(end);
-    // Never left moving or transparent: a backgrounded tab may not run the animation.
     setTimeout(() => { runs.forEach((r) => r.cancel()); end(); }, duration + 600);
   };
-  if (!morphing()) return go();
-  // The person's own message is still flying: keep this one's place but unseen until that one lands.
+  if (!morphing()) return go(false);
   el.style.visibility = 'hidden';
   const until = Date.now() + 2500;
   const wait = () => {
     if (!el.isConnected) return;
-    if (!morphing() || Date.now() > until) return go();
+    if (!morphing() || Date.now() > until) return go(true);
     requestAnimationFrame(wait);
   };
   requestAnimationFrame(wait);

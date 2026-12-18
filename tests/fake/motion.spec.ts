@@ -550,6 +550,7 @@ async function openLisbon(page: Page, width = 1280, height = 800) {
   await expect(page.getByRole('textbox', { name: 'Write a message' })).toBeVisible();
   await settled(page);
 }
+const frame = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 const lisbonTurns = (page: Page) => page.locator('.turns .turn');
 
 for (const width of [1280, 390]) {
@@ -660,6 +661,7 @@ test('a reader who scrolls up while a held arrival waits is not thrown to the bo
   await page.waitForTimeout(100);
   await agentSays(page, 'held then released');
   await list.evaluate((el) => { el.scrollTop = 0; });
+  await frame(page);
   await page.waitForTimeout(1500);
   expect(await list.evaluate((el) => el.scrollTop)).toBe(0);
   await expect(page.locator('.turn').filter({ hasText: 'held then released' })).toHaveCSS('opacity', '1');
@@ -724,4 +726,88 @@ test('with reduced motion an arriving agent message only fades', async ({ page }
   await settled(page);
   expect(await rises(page)).toEqual([]);
   await expect(turn).toHaveCSS('opacity', '1');
+});
+
+async function longChat(page: Page) {
+  await openLisbon(page, 1280, 520);
+  for (let i = 0; i < 12; i++) await agentSays(page, `older line ${i} ` + 'filler '.repeat(12));
+  await expect(page.locator('.turn').filter({ hasText: 'older line 11' })).toBeVisible();
+  await settled(page);
+}
+const gapBelow = (page: Page, text: string) =>
+  page.evaluate((s) => {
+    const el = [...document.querySelectorAll('.turns .turn')].find((t) => t.textContent?.includes(s))!;
+    const list = document.querySelector('.turns')!;
+    return Math.round(el.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom);
+  }, text);
+/** Watches the top of one message every frame, to see whether it ever moves. */
+const trackTop = (page: Page, text: string) =>
+  page.evaluate((s) => {
+    const w = window as unknown as { __tops: number[] };
+    w.__tops = [];
+    const el = [...document.querySelectorAll('.turns .turn')].find((t) => t.textContent?.includes(s))!;
+    const tick = () => { w.__tops.push(Math.round(el.getBoundingClientRect().top * 10) / 10); requestAnimationFrame(tick); };
+    tick();
+  }, text);
+const moves = async (page: Page) => {
+  const tops = await page.evaluate(() => (window as unknown as { __tops: number[] }).__tops);
+  return tops.slice(1).filter((v, i) => v !== tops[i]).length;
+};
+
+for (const wait of [60, 250]) {
+  test(`pressing Enter ${wait} ms after an agent message arrives still shows your own message`, async ({ page }) => {
+    await longChat(page);
+    await agentSays(page, 'just arrived');
+    await page.waitForTimeout(wait);
+    await page.getByRole('textbox', { name: 'Write a message' }).fill('my answer');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(1800);
+    const mine = page.locator('.turn--me').filter({ hasText: 'my answer' });
+    await expect(mine).toBeVisible();
+    expect(await gapBelow(page, 'my answer')).toBeLessThanOrEqual(0);
+    expect(await gapBelow(page, 'my answer')).toBeGreaterThan(-60);
+  });
+}
+
+test('scrolling up during a rise unpins at once: the next arrival fades in place and the view stays', async ({ page }) => {
+  await longChat(page);
+  await agentSays(page, 'first of two');
+  await page.waitForTimeout(150);
+  await page.locator('.turns').hover();
+  await page.mouse.wheel(0, -700);
+  await frame(page);
+  const list = page.locator('.turns');
+  const at = await list.evaluate((el) => el.scrollTop);
+  await page.waitForTimeout(700);
+  await agentSays(page, 'second of two');
+  await expect(page.locator('.turn').filter({ hasText: 'second of two' })).toHaveCount(1);
+  await page.waitForTimeout(900);
+  expect(await list.evaluate((el) => el.scrollTop)).toBe(at);
+});
+
+test('several arrivals released after your own send scroll once: earlier messages do not jump', async ({ page }) => {
+  await page.route(/\/v2\/items\/[^/]+\/replies$/, async (route) => {
+    await new Promise((r) => setTimeout(r, 300));
+    await route.continue();
+  });
+  await longChat(page);
+  await page.getByRole('textbox', { name: 'Write a message' }).fill('mine first');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(100);
+  await trackTop(page, 'older line 11');
+  await agentSays(page, 'held one');
+  await agentSays(page, 'held two');
+  await page.waitForTimeout(2000);
+  await expect(page.locator('.turn').filter({ hasText: 'held two' })).toHaveCSS('opacity', '1');
+  // the own message's arrival makes room once; the arrivals make none of their own
+  expect(await moves(page)).toBeLessThanOrEqual(2);
+});
+
+test('a long and a short message arriving in one update scroll once', async ({ page }) => {
+  await longChat(page);
+  await trackTop(page, 'older line 11');
+  await Promise.all([agentSays(page, 'Long one. ' + 'This sentence goes on. '.repeat(30)), agentSays(page, 'short one')]);
+  await expect(page.locator('.turn').filter({ hasText: 'short one' })).toHaveCount(1);
+  await page.waitForTimeout(1200);
+  expect(await moves(page)).toBeLessThanOrEqual(2);
 });

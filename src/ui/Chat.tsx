@@ -9,7 +9,7 @@ import { formatSize } from './format';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
-import { fadeIn, morph, morphing, riseIn, snap, type Snap } from './motion';
+import { fadeIn, morph, morphing, riseIn, snap, type Snap, atBottom, toBottom } from './motion';
 
 /** A pending send's status fades when it changes (Sending to Sent); its first showing rides on the bubble's own morph. */
 const shownState = new WeakMap<HTMLElement, string>();
@@ -127,15 +127,13 @@ function ConversationTurn(p: {
   fresh?: boolean;
   /** An agent message that arrived while the chat is open, and its place among those arriving together. */
   arrival?: 'rise' | 'fade';
-  /** Whether the reader is still at the bottom, asked again when a held arrival is let go. */
-  pinned?: () => boolean;
 }) {
   const { turn } = p;
   const mine = isOwnTurn(turn);
   const info = useInfoFade(mine && !!p.fresh);
   const arrived = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (p.arrival !== undefined && arrived.current) riseIn(arrived.current, p.arrival, p.pinned);
+    if (p.arrival !== undefined && arrived.current) riseIn(arrived.current, p.arrival);
   }, []);
   if (isUnknownTurn(turn)) {
     return (
@@ -250,8 +248,10 @@ export function Chat(p: ChatProps) {
   const prior = useRef<{ ops: Set<string>; turns: Set<string>; loaded: boolean } | null>(null);
   const arrivals = useRef(new Map<string, 'rise' | 'fade'>()); // agent turns that arrived while open, with their place in the batch
   const seen = useRef({ key: '', ids: new Set<string>() }); // every turn this open chat has shown, kept through a refresh
-  const isPinned = () => pinned.current;
-  const pinned = useRef(true); // the reader is at the bottom: new messages may move the view and animate
+  // Whether the reader was at the bottom before this update, measured from the layout as it was (the render comes before the DOM changes).
+  const wasAtBottom = useRef(true);
+  wasAtBottom.current = list.current ? atBottom(list.current) : true;
+  const sendScroll = useRef(false); // a send always shows its own message
   const fresh = useRef(new Set<string>());
   const replaced = useRef(new Map<string, string>()); // a send's op_id to the turn that replaced it
   const flying = useRef(new Set<() => void>());
@@ -272,7 +272,8 @@ export function Chat(p: ChatProps) {
     }
     if (!p.replyTarget) jumpedTo.current = undefined;
     // A reader who has scrolled up to older messages is not pulled down.
-    if (pinned.current && !el.dataset.arriving) el.scrollTop = el.scrollHeight;
+    if (sendScroll.current || wasAtBottom.current) toBottom(el);
+    sendScroll.current = false;
   }, [turns.length, pending.length, p.replyTarget, targetAvailable]);
 
   // The sent message is what the field turns into: before the first paint of
@@ -320,7 +321,7 @@ export function Chat(p: ChatProps) {
     const known = seen.current.ids;
     const lastKnown = shown.reduce((at, t, i) => (known.has(t.id) ? i : at), -1);
     shown.forEach((t, i) => {
-      if (i > lastKnown && !known.has(t.id) && !isOwnTurn(t) && !arrivals.current.has(t.id)) arrivals.current.set(t.id, pinned.current ? 'rise' : 'fade');
+      if (i > lastKnown && !known.has(t.id) && !isOwnTurn(t) && !arrivals.current.has(t.id)) arrivals.current.set(t.id, wasAtBottom.current ? 'rise' : 'fade');
     });
   }
   useEffect(() => {
@@ -333,7 +334,7 @@ export function Chat(p: ChatProps) {
     // Read the field itself: a fast Enter can arrive before the re-render.
     const body = field.current?.value ?? text;
     if (!p.canSend || (body.trim() === '' && files.length === 0)) return;
-    pinned.current = true; // sending takes the view to the bottom
+    sendScroll.current = true; // sending takes the view to the bottom
     // The field as it is now: the sent bubble grows out of it.
     sentFrom.current = { snap: snap(field.current, body), seen: new Set(pending.map((s) => s.op_id)) };
     p.onSend(body, files);
@@ -363,10 +364,7 @@ export function Chat(p: ChatProps) {
           <Icon name={p.column ? 'chev' : 'xmark'} />
         </button>
       </header>
-      <div class="turns" ref={list} onScroll={(e) => {
-        const el = e.currentTarget as HTMLElement;
-        if (!el.dataset.arriving) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-      }}>
+      <div class="turns" ref={list}>
         {!p.available && <p class="chat-empty">Chat is not available yet.</p>}
         {p.available && closed && <p class="chat-empty">This chat is closed.</p>}
         {p.available && !p.open && !closed && (
@@ -382,7 +380,7 @@ export function Chat(p: ChatProps) {
           </p>
         )}
         {shown.map((turn) => (
-          <ConversationTurn key={turn.id} turn={turn} turns={turns} sender={p.sender} availability={availability} fresh={fresh.current.has(turn.id)} arrival={arrivals.current.get(turn.id)} pinned={isPinned}
+          <ConversationTurn key={turn.id} turn={turn} turns={turns} sender={p.sender} availability={availability} fresh={fresh.current.has(turn.id)} arrival={arrivals.current.get(turn.id)}
             attachments={p.attachments} fileHref={p.fileHref} turnRef={turn.id === p.replyTarget ? reply : undefined} />
         ))}
         {pending.map((s) => (

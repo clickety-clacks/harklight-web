@@ -8,7 +8,6 @@
   --hk-motion-push-distance: 14px;
   --hk-motion-dialog: 180ms; /* a dialog opening or closing */
   --hk-motion-info: 220ms; /* time and delivery status appearing beside a sent message */
-  --hk-motion-arrive-offset: 28px; /* how far below its place an arriving message starts */
   --hk-motion-reduced: 200ms; /* the plain fade used with reduced motion */
   --hk-ease-morph: cubic-bezier(0.22, 1, 0.36, 1); /* gentle ease-out, no overshoot */
   --hk-ease-push: cubic-bezier(0.22, 1, 0.36, 1);
@@ -795,6 +794,7 @@ dialog[open]:not(.hk-exit)::backdrop {
   font-size: var(--type-sheet-title-size);
 }
 .turns {
+  position: relative; /* so the layout can say where its content ends */
   isolation: isolate; /* a message rising in passes beneath the ones already in place */
   flex: 1;
   min-height: 0;
