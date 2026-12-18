@@ -7,6 +7,7 @@
   --hk-motion-push: 220ms; /* a screen arriving */
   --hk-motion-push-distance: 14px;
   --hk-motion-dialog: 180ms; /* a dialog opening or closing */
+  --hk-motion-info: 220ms; /* time and delivery status appearing beside a sent message */
   --hk-motion-reduced: 200ms; /* the plain fade used with reduced motion */
   --hk-ease-morph: cubic-bezier(0.22, 1, 0.36, 1); /* gentle ease-out, no overshoot */
   --hk-ease-push: cubic-bezier(0.22, 1, 0.36, 1);

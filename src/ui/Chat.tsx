@@ -9,7 +9,29 @@ import { formatSize } from './format';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
-import { morph, snap, type Snap } from './motion';
+import { fadeIn, morph, snap, type Snap } from './motion';
+
+/** When the person last sent from this chat: turns that appear soon after are theirs, just sent. */
+let lastSentAt = 0;
+const justSent = () => Date.now() - lastSentAt < 6000;
+
+/** A pending send's status fades when it changes (Sending to Sent); its first showing rides on the bubble's own morph. */
+const shownState = new WeakMap<HTMLElement, string>();
+const statusFade = (state: string) => (el: HTMLElement | null) => {
+  if (!el) return;
+  const was = shownState.get(el);
+  shownState.set(el, state);
+  if (was !== undefined && was !== state) fadeIn(el);
+};
+
+/** Fades the info beside a just-sent message in once, when it first appears. */
+function useInfoFade(fresh: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (fresh) ref.current?.querySelectorAll<HTMLElement>('.when, .turn-st').forEach(fadeIn);
+  }, []);
+  return ref;
+}
 
 export interface ChatProps {
   message: HeldMessage;
@@ -100,6 +122,7 @@ function ConversationTurn(p: {
 }) {
   const { turn } = p;
   const mine = isOwnTurn(turn);
+  const info = useInfoFade(mine && justSent());
   if (isUnknownTurn(turn)) {
     return (
       <div ref={p.turnRef} class="turn">
@@ -109,9 +132,9 @@ function ConversationTurn(p: {
     );
   }
   return (
-    <div ref={p.turnRef} class={mine ? 'turn turn--me' : 'turn'}
+    <div ref={(el) => { (info as { current: HTMLDivElement | null }).current = el; if (p.turnRef) (p.turnRef as { current: HTMLDivElement | null }).current = el; }} class={mine ? 'turn turn--me' : 'turn'}
       data-seq={isIncomingReply(turn) && turn.seq !== null ? turn.seq : undefined}>
-      <span class="who">{mine ? 'You' : whoLabel(turn, p.sender)}{turn.postedAt != null && ` · ${chatTime(turn.postedAt)}`}</span>
+      <span class="who">{mine ? 'You' : whoLabel(turn, p.sender)}{turn.postedAt != null && <span class="when">{` · ${chatTime(turn.postedAt)}`}</span>}</span>
       <span class="turn-text">{turn.text}</span>
       {turn.files.map((f, i) => (
         <FileRow key={`${i}\u0000${f.name}`} file={f} download={p.attachments} fileHref={p.fileHref} />
@@ -252,6 +275,7 @@ export function Chat(p: ChatProps) {
     const body = field.current?.value ?? text;
     if (!p.canSend || (body.trim() === '' && files.length === 0)) return;
     // The field as it is now: the sent bubble grows out of it.
+    lastSentAt = Date.now();
     sentFrom.current = { snap: snap(field.current, body), seen: new Set(pending.map((s) => s.op_id)) };
     p.onSend(body, files);
     setText('');
@@ -307,7 +331,7 @@ export function Chat(p: ChatProps) {
               <FileRow key={f.id} file={{ name: f.name, size: f.size }} download={false} fileHref={p.fileHref}
                 onRemove={s.state === 'failed' && p.onRemovePendingFile ? () => p.onRemovePendingFile?.(s.op_id, f.id) : undefined} />
             ))}
-            <span class={s.state === 'failed' ? 'turn-st turn-st--bad' : 'turn-st'}>
+            <span ref={statusFade(s.state)} class={s.state === 'failed' ? 'turn-st turn-st--bad' : 'turn-st'}>
               {s.state === 'sending' && 'Sending'}
               {s.state === 'sent' && 'Sent'}
               {s.state === 'closed' && (s.reason === 'unsupported' ? 'Not sent. This message has no chat.' : 'Not sent. This chat is closed.')}
