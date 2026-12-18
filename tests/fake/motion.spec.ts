@@ -22,7 +22,7 @@ async function watch(page: Page) {
       return animate.call(this, frames, opts as KeyframeAnimationOptions);
     };
     new MutationObserver((rs) => {
-      for (const r of rs) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.classList.contains('hk-morph-ghost')) w.__ghosts++;
+      for (const r of rs) for (const n of r.addedNodes) if (n instanceof HTMLElement && (n.classList.contains('hk-morph-ghost') || n.classList.contains('hk-morph-layer'))) w.__ghosts++;
     }).observe(document, { childList: true, subtree: true });
   });
 }
@@ -92,7 +92,7 @@ test('a chosen answer grows into the answered card and settles', async ({ page }
   await page.getByRole('button', { name: 'Send answer' }).click();
   const card = page.getByTestId('answered');
   await expect(card).toBeVisible();
-  await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+  await expect(page.locator('.hk-morph-ghost, .hk-morph-layer')).toHaveCount(0);
   await settled(page);
   expect((await log(page)).__ghosts).toBe(1);
   await expect(card).toHaveCSS('opacity', '1');
@@ -309,7 +309,7 @@ const sampleFrames = (page: Page, real: string) =>
     w.__stop = false;
     const tick = () => {
       w.__frames.push({
-        ghost: !!document.querySelector('.hk-morph-ghost'),
+        ghost: !!document.querySelector('.hk-morph-ghost, .hk-morph-layer'),
         real: [...document.querySelectorAll<HTMLElement>(sel)].map((el) => getComputedStyle(el).visibility !== 'hidden'),
       });
       if (!w.__stop) requestAnimationFrame(tick);
@@ -362,4 +362,158 @@ test('answer morph: the answered card stays hidden until the ghost lands, then s
   expect(during.length).toBeGreaterThan(3);
   for (const x of during) expect(x.real.every((v) => !v)).toBe(true);
   expect(f.at(-1)!.real).toEqual([true]);
+});
+
+test('two sends within one morph: each message stays hidden until its own ghost lands', async ({ page }) => {
+  for (const delay of [0, 300]) {
+    await control(page, 'reset');
+    await page.route(/\/v2\/items\/[^/]+\/replies$/, async (route) => {
+      await new Promise((r) => setTimeout(r, delay));
+      await route.continue();
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openInbox(page);
+    await openRow(page, 'Which hotel should I book for Lisbon?');
+    const field = page.getByRole('textbox', { name: 'Write a message' });
+    await page.evaluate(() => {
+      const w = window as unknown as { __bad: number; __stop: boolean };
+      w.__bad = 0;
+      w.__stop = false;
+      const tick = () => {
+        const flying = [...document.querySelectorAll('.hk-morph-ghost')].map((g) => g.textContent ?? '');
+        for (const b of document.querySelectorAll<HTMLElement>('.turn--me .turn-text'))
+          if (flying.includes(b.textContent ?? '') && getComputedStyle(b.parentElement!).visibility !== 'hidden') w.__bad++;
+        if (!w.__stop) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await field.fill(`first ${delay}`);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200);
+    await field.fill(`second ${delay}`);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(delay + 1200);
+    expect(await page.evaluate(() => (window as unknown as { __bad: number }).__bad)).toBe(0);
+    await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+    expect(await page.locator('.turn--me').evaluateAll((els) => els.map((e) => (e as HTMLElement).style.visibility).filter(Boolean))).toEqual([]);
+    await page.unroute(/\/v2\/items\/[^/]+\/replies$/);
+  }
+});
+
+test('switching to another message while a send is flying removes the flying box', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.route(/\/v2\/items\/[^/]+\/replies$/, async (route) => {
+    await new Promise((r) => setTimeout(r, 300));
+    await route.continue();
+  });
+  await openInbox(page);
+  await openRow(page, 'Which hotel should I book for Lisbon?');
+  await page.getByRole('textbox', { name: 'Write a message' }).fill('leaving now');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.hk-morph-ghost')).toHaveCount(1);
+  await openRow(page, 'Approve the survey questions?');
+  await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+});
+
+const VENUE = { chat: true, message: { sender_id: 'agent:ops', message_id: 'venue', title: 'Pick the venue', message_type: 'request', body: 'Four options.', answer_ui: { schema: 'attention-client.actions/1', actions: ['Hotel Avenida', 'Lisboa Plaza', 'Casa do Largo', 'Pensao Sol'].map((label, i) => ({ id: `o${i}`, label, kind: 'value', value: `o${i}` })) } } };
+
+for (const [index, name] of [[0, 'Hotel Avenida'], [2, 'Casa do Largo']] as const) {
+  test(`answer morph, option ${index + 1}: the label never jumps, a mark is always there, the others fade gradually`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await control(page, 'send', VENUE);
+    await page.route(/\/v2\/items\/[^/]+\/answer$/, async (route) => {
+      await new Promise((r) => setTimeout(r, 300));
+      await route.continue();
+    });
+    await openInbox(page);
+    await openRow(page, 'Pick the venue');
+    const radio = page.getByRole('radio', { name });
+    await radio.click();
+    const before = await radio.locator('.choice-text').boundingBox();
+    await page.evaluate(() => {
+      const w = window as unknown as { __a: { label: number[] | null; marks: number; others: number }[]; __stop: boolean };
+      w.__a = [];
+      w.__stop = false;
+      const tick = () => {
+        const label = document.querySelector('.hk-ans-box .choice-text')?.getBoundingClientRect();
+        const op = (sel: string) => [...document.querySelectorAll(sel)].reduce((s, e) => s + Number(getComputedStyle(e).opacity), 0);
+        w.__a.push({ label: label ? [label.left, label.top] : null, marks: op('.hk-ans-box > .spinner, .hk-ans-box > .mark, .hk-ans-box .choice > .mark, .hk-ans-box > .mark-spinner, .hk-ans-box > .an-check'), others: Math.max(0, ...[...document.querySelectorAll('.hk-morph-layer > .choice')].map((e) => Number(getComputedStyle(e).opacity))) });
+        if (!w.__stop) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await page.getByRole('button', { name: 'Send answer' }).click();
+    await expect(page.getByTestId('answered')).toBeVisible();
+    await page.waitForTimeout(900);
+    const f = await page.evaluate(() => (window as unknown as { __a: { label: number[] | null; marks: number; others: number }[] }).__a);
+    const flying = f.filter((x) => x.label);
+    expect(flying.length).toBeGreaterThan(5);
+    // It starts where the label was, with no jump first ...
+    expect(Math.abs(flying[0].label![0] - before!.x)).toBeLessThan(3);
+    expect(Math.abs(flying[0].label![1] - before!.y)).toBeLessThan(3);
+    // ... and no frame moves it more than a third of the whole way.
+    const total = Math.hypot(flying.at(-1)!.label![0] - flying[0].label![0], flying.at(-1)!.label![1] - flying[0].label![1]);
+    for (let i = 1; i < flying.length; i++) {
+      const step = Math.hypot(flying[i].label![0] - flying[i - 1].label![0], flying[i].label![1] - flying[i - 1].label![1]);
+      expect(step).toBeLessThan(Math.max(total / 3, 12));
+    }
+    // The spinner and the check are always one mark between them.
+    for (const x of flying) expect(x.marks).toBeGreaterThan(0.85);
+    // The others never vanish in one frame.
+    const ops = flying.map((x) => x.others);
+    for (let i = 1; i < ops.length; i++) expect(ops[i - 1] - ops[i]).toBeLessThan(0.5);
+    await expect(page.locator('.hk-morph-layer')).toHaveCount(0);
+  });
+}
+
+test('a custom form (ui1) choice answer still ghost-morphs, not just a fade', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openInbox(page);
+  await openRow(page, 'Which cover for the November issue?');
+  await page.getByRole('radio', { name: /Use cover B/ }).click();
+  await sampleFrames(page, '[data-testid="answered"]');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByTestId('answered')).toContainText('Use cover B');
+  await page.waitForTimeout(900);
+  const f = await frames(page);
+  const during = f.filter((x) => x.ghost);
+  expect(during.length).toBeGreaterThan(3);
+  for (const x of during) expect(x.real.every((v) => !v)).toBe(true);
+  expect(f.at(-1)!.real).toEqual([true]);
+});
+
+test('the label reaches the card with the same weight and width: no change at landing', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await control(page, 'send', VENUE);
+  await openInbox(page);
+  await openRow(page, 'Pick the venue');
+  await page.getByRole('radio', { name: 'Lisboa Plaza' }).click();
+  await page.evaluate(() => {
+    const w = window as unknown as { __last: { weight: string; width: number } | null; __stop: boolean };
+    w.__last = null;
+    w.__stop = false;
+    const tick = () => {
+      const face = document.querySelector<HTMLElement>('.hk-ans-box .ti') ?? document.querySelector<HTMLElement>('.hk-ans-box .choice-text');
+      if (face) {
+        const text = face.firstChild ?? face;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        w.__last = { weight: getComputedStyle(face).fontWeight, width: range.getBoundingClientRect().width };
+      }
+      if (!w.__stop) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.getByTestId('answered')).toBeVisible();
+  await page.waitForTimeout(900);
+  const last = await page.evaluate(() => (window as unknown as { __last: { weight: string; width: number } }).__last);
+  const real = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="answered"] .an-text')!;
+    const range = document.createRange();
+    range.selectNodeContents(el.firstChild ?? el);
+    return { weight: getComputedStyle(el).fontWeight, width: range.getBoundingClientRect().width };
+  });
+  expect(Math.abs(Number(last.weight) - Number(real.weight))).toBeLessThan(5);
+  expect(Math.abs(last.width - real.width)).toBeLessThan(2);
 });
