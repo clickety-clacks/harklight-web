@@ -2,14 +2,14 @@ import { useDateBoundary } from './useDateBoundary';
 import { chatTime, chatTimedOut, viaSuffix } from '../state/message';
 import { isIncomingReply, isOwnTurn } from '../v2/model';
 import type { Ref } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { captionOf, type Caption } from '../state/caption';
 import type { ChatSend, HeldMessage, PickedFile, Thread, Turn } from '../state/types';
 import { formatSize } from './format';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
-import { fadeIn, morph, snap, type Snap } from './motion';
+import { fadeIn, morph, morphing, snap, type Snap } from './motion';
 
 /** A pending send's status fades when it changes (Sending to Sent); its first showing rides on the bubble's own morph. */
 const shownState = new WeakMap<HTMLElement, string>();
@@ -23,8 +23,9 @@ const statusFade = (state: string) => (el: HTMLElement | null) => {
 /** Fades the info beside a just-sent message in once, when it first appears. */
 function useInfoFade(fresh: boolean) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (fresh) ref.current?.querySelectorAll<HTMLElement>('.when, .turn-st').forEach(fadeIn);
+  // Before paint, so the info never shows for a frame before it fades.
+  useLayoutEffect(() => {
+    if (fresh && !morphing()) ref.current?.querySelectorAll<HTMLElement>('.when, .turn-st').forEach(fadeIn);
   }, []);
   return ref;
 }
@@ -79,7 +80,7 @@ function TurnCaption({ caption }: { caption: Caption | null }) {
   const el = useRef<HTMLSpanElement>(null);
   const was = useRef(caption?.text);
   // A status that changes while the chat is open (Sent, then Delivered) fades; nothing on first showing.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (was.current !== undefined && caption && was.current !== caption.text) fadeIn(el.current);
     was.current = caption?.text;
   }, [caption?.text]);
@@ -259,16 +260,19 @@ export function Chat(p: ChatProps) {
     el.scrollTop = el.scrollHeight;
   }, [turns.length, pending.length, p.replyTarget, targetAvailable]);
 
-  // After the list has scrolled to it, the newly sent bubble grows out of the
-  // field it was written in.
-  useEffect(() => {
+  // The sent message is what the field turns into: before the first paint of
+  // its row it is held hidden, the field's ghost travels to it, then it shows.
+  useLayoutEffect(() => {
     const sent = sentFrom.current;
     if (!sent) return;
     const fresh = pending.find((s) => !sent.seen.has(s.op_id));
     if (!fresh) return;
     sentFrom.current = null;
-    const bubble = list.current?.querySelector<HTMLElement>(`[data-op="${CSS.escape(fresh.op_id)}"]`);
-    if (bubble) morph(bubble, sent.snap, 'chat');
+    const id = fresh.op_id;
+    const bubble = list.current?.querySelector<HTMLElement>(`[data-op="${CSS.escape(id)}"]`);
+    if (!bubble) return;
+    // Pending row first, then the settled turn that replaces it: always the newest of mine.
+    morph(() => list.current?.querySelector<HTMLElement>(`[data-op="${CSS.escape(id)}"]`) ?? [...(list.current?.querySelectorAll<HTMLElement>('.turn--me') ?? [])].pop() ?? null, sent.snap, 'chat');
   }, [pending.length]);
 
   useReplyReadPosition(list, p.thread, p.onReplyVisible, list);
