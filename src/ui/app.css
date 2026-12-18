@@ -1701,17 +1701,47 @@ span.fyi-seen {
 }
 .progress-plan ol {
   margin: 6px 0 0;
-  padding-inline-start: 22px;
+  padding: 0;
+  list-style: none;
 }
 .progress-plan li {
+  display: flex;
+  gap: 8px;
   margin-block: 4px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.progress-current-step {
-  margin: 6px 0 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
+.progress-plan-mark {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  margin-top: 0.25em;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.55;
+}
+.progress-plan-mark--done {
+  stroke-width: 1.6;
+  opacity: 1;
+}
+.progress-plan-current {
+  font-weight: 600;
+}
+.progress-plan-blocked {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.progress-plan-done {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* ---------- Progress empty state ---------- */
