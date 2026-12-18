@@ -76,31 +76,34 @@ export function ProgressDetail({ bar }: { bar: Bar }) {
   );
 }
 
-/** How many leading steps are done: those listed before the current step. A
- * future per-step flag can replace this one function. */
-function doneCount(steps: string[], currentStep: string | null): number {
-  const at = currentStep === null ? -1 : steps.indexOf(currentStep);
-  return at < 0 ? 0 : at;
+/** Which row is current: the first step equal to current_step, or the extra row
+ * appended after the steps when it isn't one of them; -1 when there is none.
+ * Steps before it are done. A future per-step flag can replace this function. */
+function currentIndex(steps: string[], currentStep: string | null): number {
+  if (currentStep === null || !currentStep.trim()) return -1;
+  const at = steps.indexOf(currentStep);
+  return at < 0 ? steps.length : at;
 }
 
 function ProgressPlan({ steps, currentStep, blocked }: { steps: string[]; currentStep: string | null; blocked: boolean }) {
+  const current = currentIndex(steps, currentStep);
   // A current step that isn't one of the steps is shown as one extra line at the end.
-  const lines = currentStep !== null && !steps.includes(currentStep) ? [...steps, currentStep] : steps;
+  const lines = current === steps.length && currentStep !== null ? [...steps, currentStep] : steps;
   if (!lines.length) return null;
-  const done = doneCount(steps, currentStep);
+  const done = current < 0 || current >= steps.length ? 0 : current;
   return (
     <section class="progress-plan" aria-label="Plan">
       <h3>Plan</h3>
       <ol>
         {lines.map((step, index) => (
-          <li key={index} class={step === currentStep ? 'progress-plan-current' : undefined}>
+          <li key={index} class={index === current ? 'progress-plan-current' : undefined} aria-current={index === current ? 'step' : undefined}>
             <svg class={index < done ? 'progress-plan-mark progress-plan-mark--done' : 'progress-plan-mark'} viewBox="0 0 12 12" aria-hidden="true">
               {index < done ? <path d="M2.2 6.4l2.4 2.4 5.2-5.6" /> : <circle cx="6" cy="6.2" r="3.6" />}
             </svg>
             <span>
               {index < done && <span class="progress-plan-done">Done: </span>}
               {step}
-              {blocked && step === currentStep && <span class="progress-plan-blocked">blocked</span>}
+              {blocked && index === current && <>{' '}<span class="progress-plan-blocked">blocked</span></>}
             </span>
           </li>
         ))}

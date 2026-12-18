@@ -1731,7 +1731,6 @@ span.fyi-seen {
   font-weight: 600;
 }
 .progress-plan-blocked {
-  margin-inline-start: 6px;
   color: var(--muted);
   font-size: 12.5px;
   font-weight: 400;
