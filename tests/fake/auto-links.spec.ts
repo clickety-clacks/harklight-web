@@ -99,8 +99,13 @@ test('a long address that wraps is one link spanning several lines; a click open
   expect(new Set(rects).size).toBeGreaterThan(2);
   await context.route('https://a.b/**', (route) => route.fulfill({ body: 'ok' }));
   await link.scrollIntoViewIfNeeded();
-  // Tap on a lower line of the wrapped address.
-  const box = await link.evaluate((a) => { const r = [...a.getClientRects()].at(-1)!; return { x: r.left + 4, y: r.top + r.height / 2 }; });
-  const [popup] = await Promise.all([context.waitForEvent('page'), page.mouse.click(box.x, box.y)]);
-  expect(popup.url()).toBe(LONG);
+  // A tap on the first, a middle and the last line each opens the whole address.
+  const n = rects.length;
+  for (const k of [0, Math.floor(n / 2), n - 1]) {
+    await link.scrollIntoViewIfNeeded();
+    const at = await link.evaluate((a, k) => { const r = [...a.getClientRects()][k]; return { x: r.left + 4, y: r.top + r.height / 2 }; }, k);
+    const [opened] = await Promise.all([context.waitForEvent('page'), page.mouse.click(at.x, at.y)]);
+    expect(opened.url()).toBe(LONG);
+    await opened.close();
+  }
 });
