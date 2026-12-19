@@ -145,3 +145,24 @@ for (const [name, width, height] of [['desktop', 1400, 1100], ['phone', 390, 120
     });
   }
 }
+
+test('code and aligned text keep their indentation, cut or whole, on both sides', async ({ page }) => {
+  await fake(page, 'reset');
+  const text = 'steps:\n    - name:    build\n        run: make';
+  await fake(page, 'send', { chat: true, message: { sender_id: 'agent:news', message_id: 'l-code', title: 'Config', message_type: 'fyi',
+    body: '```yaml\n' + text + '\n```', answer_ui: SEEN_ACTION } });
+  await page.goto('/inbox#preview');
+  await page.getByRole('button', { name: /^Open FYIs/ }).click();
+  // innerText is what is drawn: collapsed spaces would be missing from it.
+  const shown = () => body(page, 'Config').evaluate((e: HTMLElement) => e.innerText.trimEnd());
+  await expect.poll(shown).toBe(text);
+  await press(page);
+  await settled(page);
+  expect(await shown()).toBe(text);
+
+  await page.getByRole('button', { name: /^(Mark seen|Acknowledge): Config/ }).click();
+  await page.getByRole('button', { name: 'Back to Inbox' }).click();
+  await page.getByRole('tab', { name: 'Replied' }).click();
+  await page.getByRole('button', { name: /^Open (seen|acknowledged) FYIs/ }).click();
+  await expect.poll(shown).toBe(text);
+});

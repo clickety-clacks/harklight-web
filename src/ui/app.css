@@ -1611,6 +1611,10 @@ a.grow:hover .grow-l {
 .fyi-open .row-meta {
   margin-inline-start: 31px;
 }
+/* Indentation and aligned columns stay as sent. */
+.fyi-open .row-body {
+  white-space: pre-wrap;
+}
 /* Digest bodies are whole unless the reader chose five lines. */
 .fyi-open .row-body,
 .fyi-list--compressed .row-body[data-resizing] {
