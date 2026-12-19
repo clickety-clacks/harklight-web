@@ -2117,6 +2117,11 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
   flex-direction: column;
   gap: 24px;
 }
+.cg-question,
+.an-groups dt {
+  /* Markdown lines, lists and quotes are written as separate lines. */
+  white-space: pre-wrap;
+}
 .cg-question {
   margin: 0 0 12px;
   color: var(--fg);

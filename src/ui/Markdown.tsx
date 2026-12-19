@@ -84,6 +84,11 @@ function parseRuns(source: string): Run[] {
   // The lists and quotes around the current line, outermost first. A list
   // marker is written once; a quote's mark on each of its lines.
   const around: { mark: string; list?: boolean; written?: boolean }[] = [];
+  // A line broken inside a quote carries the quote's mark too.
+  const breakLine = (style: Style, soft: boolean) => {
+    push('\n', soft ? { ...style, soft } : style);
+    push('▏ '.repeat(around.filter((level) => !level.list).length), { href: style.href, inLink: style.inLink });
+  };
   const startLine = () => {
     const last = runs[runs.length - 1];
     if (last && !last.text.endsWith('\n')) push('\n');
@@ -121,12 +126,13 @@ function parseRuns(source: string): Run[] {
       case 'text':
         restore(node.value).split(/[ \t]*\n[ \t]*/).forEach((part, i) => {
           // A kept line break is marked, so a message body adds no gap at it.
-          if (i) push(KEEP_LINE_BREAKS ? '\n' : ' ', KEEP_LINE_BREAKS ? { ...style, soft: true } : style);
+          if (i && KEEP_LINE_BREAKS) breakLine(style, true);
+          else if (i) push(' ', style);
           push(part, style);
         });
         return;
       case 'inlineCode': push(restore(node.value).replace(/\n/g, ' '), { ...style, code: true }); return;
-      case 'break': push('\n', style); return;
+      case 'break': breakLine(style, false); return;
       case 'strong': return children({ ...style, strong: true });
       case 'emphasis': return children({ ...style, em: true });
       case 'delete': return children({ ...style, del: true });

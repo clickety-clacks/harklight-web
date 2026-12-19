@@ -21,7 +21,7 @@ const SOURCE = [
 
 const LINES = [
   'Heading one', 'soft', 'break', 'hard', 'break', 'bold italic bold2 struck code snake_case_word',
-  '• first', '• second', '• nested', '3. three', '4. four', '• [ ] todo', '▏ quoted', 'still',
+  '• first', '• second', '• nested', '3. three', '4. four', '• [ ] todo', '▏ quoted', '▏ still',
   'const a = 1;', '  indented', '⸻', 'h1', 'h2', 'a', 'b',
   '<b>not bold</b> <script>x</script> <img src=x onerror=alert(1)>', 'alt text & *literal*',
   'guide mail rel js www.a.b',
@@ -182,3 +182,46 @@ test('the FYI digest card shows Markdown, with nothing to tap inside it', async 
   await expect(preview.locator('strong')).toHaveText(['Build', 'shipped']);
   await expect(preview.locator('a')).toHaveCount(0);
 });
+
+const shown = (page: Page, scope: string) => page.locator(scope).first().evaluate((e) => (e as HTMLElement).innerText);
+
+for (const width of [390, 1280]) {
+  test(`a single break inside a quote keeps the bar, and a list item's next line stays with it, at ${width}px`, async ({ page }) => {
+    const text = '> first\n> second\nlazy\n\n- item\n  more\n- next';
+    const lines = '▏ first\n▏ second\n▏ lazy\n• item\nmore\n• next';
+    await openMessage(page, width, { body: text });
+    expect(await page.getByTestId('row').filter({ hasText: 'A bold title' }).locator('.row-body').evaluate((e) => (e as HTMLElement).innerText)).toBe(lines);
+    await openRow(page);
+    expect(await shown(page, '.msg-body')).toBe(lines);
+    // In the body "more" follows its item without the gap that starts a new line of its own.
+    const tops = await page.locator('.msg-body .md-line').evaluateAll((all) => all.map((e) => ({ text: e.textContent, height: e.getBoundingClientRect().height })));
+    const item = tops.find((t) => t.text === '• item\nmore')!;
+    expect(item.height).toBeGreaterThan(tops.find((t) => t.text === '• next')!.height * 1.5);
+    await openChat(page, width);
+    const field = page.getByRole('textbox', { name: 'Write a message' });
+    await field.fill(text);
+    await field.press('Control+Enter');
+    await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+    expect(await shown(page, '.turn--me .turn-text')).toBe(lines);
+  });
+
+  test(`grouped questions show their line breaks, asked and answered, at ${width}px`, async ({ page }) => {
+    const question = 'Which day?\nPick one:\n\n- soon\n- later\n\n> from the plan\n> page two';
+    const lines = 'Which day?\nPick one:\n• soon\n• later\n▏ from the plan\n▏ page two';
+    await control(page, 'reset');
+    await control(page, 'send', { message: { sender_id: 'agent:ops', message_id: 'g', title: 'Zebra\nlines', message_type: 'request',
+      answer_ui: { schema: 'attention-client.choice-groups/1', groups: [
+        { id: 'day', question, actions: [{ id: 'tue', label: 'Tuesday', kind: 'value', value: 'tue' }] },
+      ] } } });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/inbox');
+    await page.getByTestId('row').filter({ hasText: 'Zebra' }).click();
+    expect(await shown(page, '.cg-question')).toBe(lines);
+    // A title keeps reading a break as a space.
+    expect(await shown(page, '.msg-title')).toBe('Zebra lines');
+    await page.getByRole('radio', { name: 'Tuesday' }).click();
+    await page.getByRole('button', { name: 'Send answer' }).click();
+    await expect(page.getByTestId('answered')).toBeVisible();
+    expect(await shown(page, '.an-groups dt')).toBe(lines);
+  });
+}
