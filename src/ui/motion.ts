@@ -332,6 +332,119 @@ export function morphAnswer(card: HTMLElement, a: AnswerSnap): (() => void) | un
   return finish;
 }
 
+/**
+ * A message that arrives while the chat is open rises into its place from the
+ * composer and fades in as it goes: the real element itself, no copy, nothing
+ * hidden by state that can be left behind (the animation ends on its own, even
+ * in a background tab). The list is already at the bottom, so the final place
+ * is where it ends up.
+ */
+/**
+ * Where the content of a chat list really ends. A message that is moving in
+ * makes the list taller while it moves, so this reads the layout, which
+ * ignores transforms, and never the list's scroll height.
+ */
+function contentBottom(list: HTMLElement): number {
+  const last = list.lastElementChild as HTMLElement | null;
+  if (!last) return list.scrollHeight;
+  return last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(list).paddingBottom || '0');
+}
+
+/** The reader is at the bottom of the list, measured from the layout now. */
+export const atBottom = (list: HTMLElement) => contentBottom(list) - list.scrollTop - list.clientHeight < 48;
+
+const watched = new WeakMap<HTMLElement, { at: boolean; h: number }>();
+
+/**
+ * Keep a reader who is at the bottom at the bottom when the list itself changes
+ * height (the field growing, the window or keyboard resizing), as the page always
+ * did; only the reader's own scroll away takes them off the bottom.
+ */
+export function followBottom(list: HTMLElement): () => void {
+  const s = { at: atBottom(list), h: list.clientHeight };
+  watched.set(list, s);
+  // With the height last seen: a resize the observer has not reported yet must not read as a scroll away.
+  const onScroll = () => { s.at = contentBottom(list) - list.scrollTop - s.h < 48; };
+  list.addEventListener('scroll', onScroll, { passive: true });
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    if (list.clientHeight === s.h) return;
+    s.h = list.clientHeight;
+    if (s.at) toBottom(list);
+  }) : null;
+  ro?.observe(list);
+  return () => { list.removeEventListener('scroll', onScroll); ro?.disconnect(); watched.delete(list); };
+}
+
+/**
+ * Whether the reader was at the bottom before whatever just happened. The list
+ * shrinking under them (a resize not yet seen) does not take them off the bottom;
+ * otherwise the layout is measured now, so a scroll whose event has not fired yet counts.
+ */
+export function following(list: HTMLElement): boolean {
+  const s = watched.get(list);
+  if (s && list.clientHeight !== s.h) return s.at;
+  return atBottom(list);
+}
+
+/** Show the end of the list, as the layout has it. */
+export const toBottom = (list: HTMLElement) => {
+  list.scrollTop = Math.max(0, contentBottom(list) - list.clientHeight);
+};
+
+/**
+ * An agent message that arrives in an open chat comes on screen like a sent one,
+ * only transparent at first. It is one object: the real element, moved with a
+ * transform and faded with opacity, no copy. Its top starts at the bottom edge of
+ * the list (where the field is), where the list clips it, so it never shows over
+ * the field; it travels from there to its place. Messages arriving together use
+ * the first one's distance. If the person's own message is still flying, it keeps
+ * its place unseen until that lands. A reader who is not at the bottom, measured
+ * when it is let go, gets the quiet fade in place and is not moved. Never left
+ * transparent or displaced: it ends plain, and is cancelled if the animation
+ * does not run (a tab in the background).
+ */
+export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
+  if (typeof el.animate !== 'function') return;
+  const list = el.closest<HTMLElement>('.turns');
+  const go = (held: boolean) => {
+    if (!el.isConnected) return;
+    el.style.visibility = '';
+    if (place === 'fade' || !list || (held && !following(list)) || reducedMotion()) return fade(el, token('--hk-motion-reduced', 200));
+    toBottom(list); // the same place the list's own scroll takes it to, so it makes no second move
+    if (arriveDy === null) {
+      arriveDy = list.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
+      queueMicrotask(() => { arriveDy = null; });
+    }
+    const dy = arriveDy;
+    if (dy <= 0) return fade(el, token('--hk-motion-reduced', 200));
+    const duration = token('--hk-motion-chat', 550);
+    const common = { duration, fill: 'backwards' as const };
+    el.dataset.rising = '';
+    const runs = [
+      el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { ...common, easing: ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)') }),
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { ...common, easing: 'ease-out' }),
+    ];
+    const end = () => { delete el.dataset.rising; };
+    void Promise.allSettled(runs.map((r) => r.finished)).then(end);
+    setTimeout(() => { runs.forEach((r) => r.cancel()); end(); }, duration + 600);
+  };
+  if (!morphing()) return go(false);
+  el.style.visibility = 'hidden';
+  heldGo.push(() => go(true));
+  if (heldGo.length > 1) return; // one wait for all that are held; they are let go together
+  const until = Date.now() + 2500;
+  const wait = () => {
+    if (morphing() && Date.now() <= until) return void requestAnimationFrame(wait);
+    const run = heldGo.splice(0);
+    for (const f of run) f(); // together, so they share the first one's distance and keep their spacing
+  };
+  requestAnimationFrame(wait);
+}
+
+const heldGo: (() => void)[] = [];
+
+let arriveDy: number | null = null;
+
 /** The screen that has just arrived slides in a little from the side it came from. */
 export function pushIn(el: HTMLElement | null, dir: 1 | -1): void {
   if (!el || typeof el.animate !== 'function' || reducedMotion()) return;

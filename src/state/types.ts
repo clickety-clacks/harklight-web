@@ -163,6 +163,8 @@ export interface Thread {
   retracted: boolean;
   /** Conversation sequences already applied, so a replay never doubles a turn. */
   applied: Set<number>;
+  /** The newest page of entries has been read, so what the thread holds is history, not arrivals. */
+  entriesLoaded?: boolean;
 }
 
 /** A pending chat send from this tab. */

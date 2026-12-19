@@ -794,6 +794,8 @@ dialog[open]:not(.hk-exit)::backdrop {
   font-size: var(--type-sheet-title-size);
 }
 .turns {
+  position: relative; /* so the layout can say where its content ends */
+  isolation: isolate; /* a message rising in passes beneath the ones already in place */
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -2146,3 +2148,8 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
 .questions-card .detail { height: auto; }
 .questions-card .detail-scroll { overflow: visible; }
 .questions-open { margin: 0 10px 10px; }
+
+.turn[data-rising] {
+  position: relative;
+  z-index: -1;
+}
