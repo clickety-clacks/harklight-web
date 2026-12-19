@@ -356,6 +356,13 @@ export const atBottom = (list: HTMLElement) => contentBottom(list) - list.scroll
 const watched = new WeakMap<HTMLElement, { at: boolean; h: number }>();
 
 /**
+ * The browser's scroll anchoring is off while the reader is at the end: after the list has grown taller (the keyboard
+ * closing) it moves the history by itself as a message is added, a snap where the glide should be. It stays on for a
+ * reader who has scrolled up, whom it keeps in place while older pages load or a message above them changes.
+ */
+const anchoring = (list: HTMLElement, atEnd: boolean) => { list.style.overflowAnchor = atEnd ? 'none' : ''; };
+
+/**
  * Keep a reader who is at the bottom at the bottom when the list itself changes
  * height (the field growing, the window or keyboard resizing), as the page always
  * did; only the reader's own scroll away takes them off the bottom.
@@ -364,7 +371,12 @@ export function followBottom(list: HTMLElement): () => void {
   const s = { at: atBottom(list), h: list.clientHeight };
   watched.set(list, s);
   // With the height last seen: a resize the observer has not reported yet must not read as a scroll away.
-  const onScroll = () => { if (!gliding.has(list)) s.at = contentBottom(list) - list.scrollTop - s.h < 48; };
+  const onScroll = () => {
+    if (gliding.has(list)) return;
+    s.at = contentBottom(list) - list.scrollTop - s.h < 48;
+    anchoring(list, s.at);
+  };
+  anchoring(list, s.at);
   list.addEventListener('scroll', onScroll, { passive: true });
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
     if (list.clientHeight === s.h) return;
@@ -480,6 +492,7 @@ export function glideBottom(list: HTMLElement, ms: number, easing: string, done?
       toBottom(list);
       const s = watched.get(list);
       if (s) s.at = true;
+      anchoring(list, true);
     }
     for (const w of waiters.splice(0)) w.cb(cancelled, true);
   };
@@ -522,6 +535,7 @@ export function glideBottom(list: HTMLElement, ms: number, easing: string, done?
     }
     raf = requestAnimationFrame(tick);
   };
+  anchoring(list, true); // it would move the history under the glide, which reads that as the person's own scroll
   list.addEventListener('wheel', onPerson, { passive: true });
   list.addEventListener('touchmove', onPerson, { passive: true });
   document.addEventListener('keydown', onKey);

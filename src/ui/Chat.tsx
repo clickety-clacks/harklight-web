@@ -320,6 +320,11 @@ export function Chat(p: ChatProps) {
     }, sent.snap, 'chat');
     if (stop) flying.current.add(stop);
   }, [pending.length]);
+  // A reader at the end stays there when something above changes without adding a turn (scroll anchoring is off there).
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (el && !p.replyTarget && wasAtBottom.current && !isGliding(el) && !morphing() && ![...arrivals.current.values()].includes('rise')) toBottom(el);
+  }, [p.thread]);
   // Leaving the chat (another message, closing it) takes any flying box with it.
   useLayoutEffect(() => () => flying.current.forEach((stop) => stop()), []);
 
