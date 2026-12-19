@@ -729,8 +729,8 @@ test('with reduced motion an arriving agent message only fades', async ({ page }
   await expect(turn).toHaveCSS('opacity', '1');
 });
 
-async function longChat(page: Page, height = 520) {
-  await openLisbon(page, 1280, height);
+async function longChat(page: Page, height = 520, width = 1280) {
+  await openLisbon(page, width, height);
   for (let i = 0; i < 12; i++) await agentSays(page, `older line ${i} ` + 'filler '.repeat(12));
   await expect(page.locator('.turn').filter({ hasText: 'older line 11' })).toBeVisible();
   await settled(page);
@@ -897,7 +897,7 @@ const sampleScroll = (page: Page) =>
   page.evaluate(() => {
     const w = window as unknown as { __sc: [number, number][] };
     w.__sc = [];
-    const list = document.querySelector('.chat-col .turns')!;
+    const list = document.querySelector('.chat-col .turns, .turns')!;
     const tick = () => { w.__sc.push([performance.now(), list.scrollTop]); requestAnimationFrame(tick); };
     tick();
   });
@@ -1003,3 +1003,160 @@ test('typing in the field during the glide (spaces and arrows included) does not
   expect(await gapBelow(page, 'typing meanwhile')).toBeLessThanOrEqual(1);
   await expect(field).toHaveValue('a b c');
 });
+
+// ---- review fixes: Reduce Motion, held replies, steps, and what counts as the person scrolling ----
+
+/** The largest change of the history's scroll position from one frame to the next, per 16.7 ms (a slow frame is not a bigger step). */
+const maxStep = (sc: [number, number][]) => sc.slice(1).reduce((m, v, i) => Math.max(m, (Math.abs(v[1] - sc[i][1]) * 16.7) / Math.max(16.7, v[0] - sc[i][0])), 0);
+// A step the eased 250 ms glide itself allows for a short message is well under this; a lump of new height landing at once is not.
+const STEP = 60;
+const send = async (page: Page, text: string) => {
+  await page.getByRole('textbox', { name: 'Write a message' }).fill(text);
+  await page.keyboard.press('Enter');
+};
+const inView = async (page: Page, text: string) => expect(await gapBelow(page, text)).toBeLessThanOrEqual(1);
+
+test('Reduce Motion: a reader at the bottom still follows every reply', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await longChat(page);
+  for (let i = 0; i < 14; i++) await agentSays(page, `reduced reply ${i} ` + 'filler '.repeat(8));
+  await expect(page.locator('.turn').filter({ hasText: 'reduced reply 13' })).toHaveCount(1);
+  await page.waitForTimeout(600);
+  await inView(page, 'reduced reply 13');
+});
+
+test('a tall reply held behind your own send, with room to spare, ends in view', async ({ page }) => {
+  await openLisbon(page, 1280, 800);
+  await send(page, 'mine with room');
+  await page.waitForTimeout(150);
+  await agentSays(page, 'Tall reply. ' + 'This sentence goes on and on. '.repeat(40));
+  await expect(page.locator('.turn').filter({ hasText: 'Tall reply.' })).toHaveCount(1);
+  await page.waitForTimeout(2500);
+  await settled(page);
+  await inView(page, 'Tall reply.');
+});
+
+test('a reply after two sends 400 ms apart ends in view and the next reply still follows', async ({ page }) => {
+  await openLisbon(page, 1280, 700);
+  await send(page, 'first of mine');
+  await page.waitForTimeout(400);
+  await send(page, 'second of mine');
+  await page.waitForTimeout(400);
+  await agentSays(page, 'Held reply. ' + 'More and more words here. '.repeat(25));
+  await page.waitForTimeout(3000);
+  await settled(page);
+  await inView(page, 'Held reply.');
+  await agentSays(page, 'And a later one that must follow.');
+  await page.waitForTimeout(1500);
+  await settled(page);
+  await inView(page, 'And a later one that must follow.');
+});
+
+test('the history never takes a step when the bottom moves during a glide: a reply 250 ms into a send', async ({ page }) => {
+  await longChat(page);
+  await sampleScroll(page);
+  await send(page, 'my prompt');
+  await page.waitForTimeout(250);
+  await agentSays(page, 'reply during the send ' + 'words '.repeat(12));
+  await page.waitForTimeout(3000);
+  await settled(page);
+  expect(maxStep(await scrolls(page))).toBeLessThan(STEP);
+  await inView(page, 'reply during the send');
+});
+
+test('the history never takes a step when the bottom moves during a glide: a second send 300 ms after the first', async ({ page }) => {
+  await longChat(page);
+  await sampleScroll(page);
+  await send(page, 'first prompt of two');
+  await page.waitForTimeout(300);
+  await send(page, 'second prompt of two ' + 'words '.repeat(10));
+  await page.waitForTimeout(3000);
+  await settled(page);
+  expect(maxStep(await scrolls(page))).toBeLessThan(STEP);
+  await inView(page, 'second prompt of two');
+});
+
+test('the history never takes a step when the bottom moves during a glide: a second arrival 200 ms after the first', async ({ page }) => {
+  await watchArrivals(page);
+  await longChat(page);
+  await sampleScroll(page);
+  await agentSays(page, 'arrival one ' + 'words '.repeat(12));
+  await page.waitForTimeout(200);
+  await agentSays(page, 'arrival two ' + 'words '.repeat(12));
+  await expect.poll(async () => (await rises(page)).filter((x) => x.text.startsWith('arrival')).length, { timeout: 4000 }).toBe(2);
+  await settled(page);
+  expect(maxStep(await scrolls(page))).toBeLessThan(STEP);
+  await inView(page, 'arrival two');
+});
+
+test.describe('a tap or click is not scrolling', () => {
+  test.use({ hasTouch: true });
+  test('a tap on the history just after sending, on a phone: the prompt and the next reply stay in view', async ({ page }) => {
+    await longChat(page, 520, 390);
+    await send(page, 'prompt then tap');
+    await page.waitForTimeout(150);
+    await page.touchscreen.tap(200, 200);
+    await page.waitForTimeout(1500);
+    await settled(page);
+    await inView(page, 'prompt then tap');
+    await agentSays(page, 'reply after the tap');
+    await page.waitForTimeout(1500);
+    await settled(page);
+    await inView(page, 'reply after the tap');
+  });
+  test('a touch that drags the history wins', async ({ page }) => {
+    await longChat(page, 520, 390);
+    await sampleScroll(page);
+    await agentSays(page, 'reply while dragging');
+    await expect.poll(async () => glideSpan(await scrolls(page))?.steps ?? 0).toBeGreaterThan(1);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.synthesizeScrollGesture', { x: 200, y: 200, yDistance: 300, speed: 800 });
+    await page.waitForTimeout(1000);
+    const sc = await scrolls(page);
+    const bottom = await page.locator('.turns').evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(sc[sc.length - 1][1]).toBeLessThan(bottom - 100);
+  });
+});
+
+test('a mouse click on the history just after sending does not stop the glide', async ({ page }) => {
+  await longChat(page);
+  await send(page, 'prompt then click');
+  await page.waitForTimeout(150);
+  await page.mouse.click(1000, 200);
+  await page.waitForTimeout(1500);
+  await settled(page);
+  await inView(page, 'prompt then click');
+  await agentSays(page, 'reply after the click');
+  await page.waitForTimeout(1500);
+  await settled(page);
+  await inView(page, 'reply after the click');
+});
+
+test('a scroll key aimed at a button (focus on Close chat) does not stop the glide', async ({ page }) => {
+  await longChat(page, 520, 390);
+  await page.getByRole('button', { name: /close chat/i }).focus();
+  await agentSays(page, 'arrival while a button has focus');
+  await page.waitForTimeout(80);
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(1500);
+  await settled(page);
+  await inView(page, 'arrival while a button has focus');
+});
+
+for (const [up, follows] of [[30, true], [60, false]] as const) {
+  test(`a reader ${up} px above the bottom ${follows ? 'still follows: the reply glides in and rises' : 'is not moved: the reply only fades'}`, async ({ page }) => {
+    await watchArrivals(page);
+    await longChat(page);
+    const list = page.locator('.chat-col .turns');
+    await list.evaluate((el, d) => { el.scrollTop -= d; }, up);
+    await page.waitForTimeout(100);
+    const before = await list.evaluate((el) => el.scrollTop);
+    await agentSays(page, `reader ${up} up`);
+    await page.waitForTimeout(1800);
+    await settled(page);
+    const rose = (await rises(page)).some((x) => x.text === `reader ${up} up`);
+    expect(rose).toBe(follows);
+    if (follows) await inView(page, `reader ${up} up`);
+    else expect(await list.evaluate((el) => el.scrollTop)).toBe(before);
+  });
+}

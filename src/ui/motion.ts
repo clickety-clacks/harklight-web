@@ -344,8 +344,9 @@ export function morphAnswer(card: HTMLElement, a: AnswerSnap): (() => void) | un
  * makes the list taller while it moves, so this reads the layout, which
  * ignores transforms, and never the list's scroll height.
  */
-function contentBottom(list: HTMLElement): number {
-  const last = list.lastElementChild as HTMLElement | null;
+function contentBottom(list: HTMLElement, ignoreHeld = false): number {
+  let last = list.lastElementChild as HTMLElement | null;
+  while (ignoreHeld && last && heldEls.has(last)) last = last.previousElementSibling as HTMLElement | null;
   if (!last) return list.scrollHeight;
   return last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(list).paddingBottom || '0');
 }
@@ -380,11 +381,11 @@ export function followBottom(list: HTMLElement): () => void {
  * shrinking under them (a resize not yet seen) does not take them off the bottom;
  * otherwise the layout is measured now, so a scroll whose event has not fired yet counts.
  */
-export function following(list: HTMLElement): boolean {
+export function following(list: HTMLElement, ignoreHeld = false): boolean {
   if (gliding.has(list)) return true; // on its way to the bottom
   const s = watched.get(list);
   if (s && list.clientHeight !== s.h) return s.at;
-  return atBottom(list);
+  return contentBottom(list, ignoreHeld) - list.scrollTop - list.clientHeight < 48;
 }
 
 /** Show the end of the list, as the layout has it. */
@@ -429,27 +430,33 @@ export function glideBottom(list: HTMLElement, ms: number, easing: string, done?
     return true;
   }
   const end = () => Math.max(0, contentBottom(list) - list.clientHeight);
-  const from = list.scrollTop;
-  if (reducedMotion() || typeof requestAnimationFrame !== 'function' || end() - from <= 0.5) return false;
+  let from = list.scrollTop;
+  let to = end();
+  if (reducedMotion() || typeof requestAnimationFrame !== 'function' || to - from <= 0.5) return false;
   const callbacks: ((cancelled: boolean) => void)[] = done ? [done] : [];
   gliding.set(list, callbacks);
   const f = bezier(easing);
-  const t0 = performance.now();
+  const floor = Math.min(ms, token('--hk-motion-glide', 250));
+  let t0 = performance.now();
+  let dur = ms;
   let raf = 0;
   let over = false;
   let set = from; // where this glide last put the list: anywhere else is the person's own scroll
-  const stopKeys = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
-  // Typing in the field is not scrolling (a space or an arrow there moves the cursor, not the history).
-  const onKey = (e: KeyboardEvent) => { if (stopKeys.includes(e.key) && !(e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) finish(true); };
+  // Only a real scroll by the person wins: the wheel, a touch that moves, scroll keys aimed at the history or the page
+  // (not a button or a field), and dragging the scrollbar (seen below as the list being somewhere this glide did not put it).
   const onPerson = () => finish(true);
+  const onKey = (e: KeyboardEvent) => {
+    if (!['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) return;
+    const t = e.target as HTMLElement | null;
+    if (t === document.body || t === document.documentElement || t === list || (t && list.contains(t) && !t.closest('button, a, input, textarea, select, summary, [contenteditable], [role="button"]'))) finish(true);
+  };
   const finish = (cancelled: boolean) => {
     if (over) return;
     over = true;
     cancelAnimationFrame(raf);
     clearTimeout(guard);
     list.removeEventListener('wheel', onPerson);
-    list.removeEventListener('touchstart', onPerson);
-    list.removeEventListener('pointerdown', onPerson);
+    list.removeEventListener('touchmove', onPerson);
     document.removeEventListener('keydown', onKey);
     gliding.delete(list);
     if (!cancelled && list.isConnected) {
@@ -462,17 +469,24 @@ export function glideBottom(list: HTMLElement, ms: number, easing: string, done?
   const tick = (now: number) => {
     if (!list.isConnected) return finish(true);
     if (Math.abs(list.scrollTop - set) > 2) return finish(true);
-    const p = Math.max(0, Math.min(1, (now - t0) / ms));
+    const e = end();
+    if (Math.abs(e - to) > 0.5) {
+      // The bottom moved (something arrived, the field grew): carry on from where the history is now toward the new end, with no step.
+      dur = Math.max(dur - (now - t0), floor);
+      from = set;
+      t0 = now;
+      to = e;
+    }
+    const p = Math.max(0, Math.min(1, (now - t0) / dur));
     if (p >= 1) return finish(false);
-    list.scrollTop = from + (end() - from) * f(p);
+    list.scrollTop = from + (to - from) * f(p);
     set = list.scrollTop;
     raf = requestAnimationFrame(tick);
   };
   list.addEventListener('wheel', onPerson, { passive: true });
-  list.addEventListener('touchstart', onPerson, { passive: true });
-  list.addEventListener('pointerdown', onPerson, { passive: true });
+  list.addEventListener('touchmove', onPerson, { passive: true });
   document.addEventListener('keydown', onKey);
-  const guard = setTimeout(() => finish(false), ms + 400); // a tab in the background does not run frames
+  const guard = setTimeout(() => finish(false), ms + 400 + ms); // a tab in the background does not run frames
   raf = requestAnimationFrame(tick);
   return true;
 }
@@ -495,13 +509,21 @@ export function followSend(list: HTMLElement): void {
  * does not run (a tab in the background).
  */
 export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
-  if (typeof el.animate !== 'function') return;
   const list = el.closest<HTMLElement>('.turns');
+  if (typeof el.animate !== 'function') {
+    if (place === 'rise' && list) toBottom(list); // no motion at all: the reader at the bottom still follows
+    return;
+  }
   const go = (held: boolean) => {
     
     if (!el.isConnected) return;
     el.style.visibility = '';
-    if (place === 'fade' || !list || (held && !following(list)) || reducedMotion()) return fade(el, token('--hk-motion-reduced', 200));
+    // A reader who was at the bottom still is, whatever was held back below: the held replies themselves do not count as scrolling away.
+    if (place === 'fade' || !list || (held && !following(list, true))) return fade(el, token('--hk-motion-reduced', 200));
+    if (reducedMotion()) {
+      toBottom(list); // no travel: the history just follows, as it always did
+      return fade(el, token('--hk-motion-reduced', 200));
+    }
     const rise = () => {
       toBottom(list); // the same place the list's own scroll takes it to, so it makes no second move
       if (arriveDy === null) {
@@ -533,6 +555,7 @@ export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
   };
   if (!morphing()) return go(false);
   el.style.visibility = 'hidden';
+  heldEls.add(el);
   heldGo.push(() => go(true));
   if (heldGo.length > 1) return; // one wait for all that are held; they are let go together
   const until = Date.now() + 2500;
@@ -540,11 +563,13 @@ export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
     if (morphing() && Date.now() <= until) return void requestAnimationFrame(wait);
     const run = heldGo.splice(0);
     for (const f of run) f(); // together, so they share the first one's distance and keep their spacing
+    heldEls.clear();
   };
   requestAnimationFrame(wait);
 }
 
 const heldGo: (() => void)[] = [];
+const heldEls = new Set<HTMLElement>();
 
 let arriveDy: number | null = null;
 
