@@ -22,6 +22,7 @@ import { compose, emptyDraft, summarize, terminalScene, type Draft } from '../ui
 import { Scene, SubmittedAnswer } from '../ui1/Ui1Form';
 import { submittedDraft } from '../ui1/submissions';
 import { NoteField, noteCardClass } from './choiceNote';
+import { Markdown, visibleText } from './Markdown';
 import { MessageContent, MessageHeading } from './MessageContent';
 import { ProgressDetail } from './ProgressPage';
 import { Icon } from './Icon';
@@ -294,7 +295,7 @@ export function Detail(p: DetailProps) {
   const writing = pickedChoice?.kind === 'text';
 
   return (
-    <section ref={root} class={`detail type-${type}`} aria-label={title(m)} data-screen>
+    <section ref={root} class={`detail type-${type}`} aria-label={visibleText(title(m))} data-screen>
       {!p.questionEditor && <div class="detail-bar">
         <div class="bar-group">
           {p.onBack && (
@@ -535,7 +536,7 @@ export function Detail(p: DetailProps) {
                 };
                 return (
                   <div key={g.id} class="choice-group">
-                    <p class="cg-question">{g.question}</p>
+                    <p class="cg-question"><Markdown text={g.question} /></p>
                     <AnswerRadioGroup label={g.question}>
                       {g.choices.map((c) =>
                         c.kind === 'text' ? (
@@ -941,7 +942,7 @@ function GroupLines(p: { lines: { id: string; question: string; text: string; no
     <dl class="an-groups">
       {p.lines.map((l) => (
         <div key={l.id}>
-          <dt>{l.question}</dt>
+          <dt><Markdown text={l.question} /></dt>
           <dd>
             {l.text}
             {l.note && <div class="an-note">{l.note}</div>}

@@ -1,4 +1,5 @@
 import harklightNavy from '../brand/harklight-navy.svg?no-inline';
+import { Markdown, visibleText } from './Markdown';
 import harklightMist from '../brand/harklight-mist.svg?no-inline';
 import type { VNode } from 'preact';
 import { memo } from 'preact/compat';
@@ -370,13 +371,13 @@ function RowWithActions(props: {
       {split && (!split.viewed || split.canAck) && (
         <span class="row-actions">
           {!split.viewed && (
-            <button type="button" class="row-action" aria-label={`Mark seen: ${title(r.message)}`} title="Mark seen"
+            <button type="button" class="row-action" aria-label={`Mark seen: ${visibleText(title(r.message))}`} title="Mark seen"
               disabled={!props.canWrite} onClick={() => split.onView(r.key)}>
               <Icon name="eye" />
             </button>
           )}
           {split.canAck && (
-            <button type="button" class="row-action" aria-label={`Acknowledge: ${title(r.message)}`} title="Acknowledge"
+            <button type="button" class="row-action" aria-label={`Acknowledge: ${visibleText(title(r.message))}`} title="Acknowledge"
               disabled={!props.canWrite} onClick={() => split.onAcknowledge(r.key)}>
               <Icon name="check" />
             </button>
@@ -470,7 +471,7 @@ const MessageRow = memo(function MessageRow(props: {
         <span class={tile ? `row-symbol row-tile row-tile--${tile}` : 'row-symbol'}>
           <Icon name={rowIcon} />
         </span>
-        <span class="t">{title(m)}</span>
+        <span class="t"><Markdown text={title(m)} links={false} /></span>
         {(props.unseen || props.unread) && <span class="unseen-dot" aria-hidden="true" />}
         {props.seen && props.ack && <Icon name="check" class="seen" />}
         {props.submission === 'sending' && <span class="spinner row-spinner" role="img" aria-label="Sending" />}
@@ -492,7 +493,7 @@ const MessageRow = memo(function MessageRow(props: {
           {meta.length > labels && <span id={`${ids}-rest`}> · {meta.slice(labels).join(' · ')}</span>}
         </span>
       )}
-      {body(m) && <span class="row-body" id={`${ids}-body`}>{body(m)}</span>}
+      {body(m) && <span class="row-body" id={`${ids}-body`}><Markdown text={body(m)} links={false} /></span>}
     </RowShell>
   );
 });
@@ -519,12 +520,12 @@ const ReplyRowView = memo(function ReplyRowView(p: Omit<ReplyRow, 'key'> & {
       <span class="row-head">
         <Icon name="row-reply" class="reply-ic" />
         <span class="sender">
-          Reply · {row.speakerName ?? `${sender}${m ? viaSuffix(sender, m.v2?.via) : ''}`} · {parent}
+          Reply · {row.speakerName ?? `${sender}${m ? viaSuffix(sender, m.v2?.via) : ''}`} · <Markdown text={parent} links={false} />
         </span>
         {row.unseen > 0 && <span class="unseen-dot" aria-hidden="true" />}
         {row.postedAt !== null && <time class="time">{friendlyTime(row.postedAt)}</time>}
       </span>
-      <span class="row-body reply-quote">{p.quote ?? ''}</span>
+      <span class="row-body reply-quote"><Markdown text={p.quote ?? ''} links={false} /></span>
       {row.unseen > 0 && <span class="visually-hidden">Unseen</span>}
       {meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span>}
     </button>
