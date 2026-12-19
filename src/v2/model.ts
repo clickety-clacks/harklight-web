@@ -125,6 +125,11 @@ export function applyItem(s: State, model: Model, item: Item): boolean {
   const thread = s.threads.get(key);
   const held = toHeld(item, model.personId);
   s.messages.set(key, held);
+  // A mark that changes settles what a lost answer left unsaid.
+  if (prev && prev.v2?.importanceMark !== held.v2!.importanceMark && s.markWrites.get(key) === 'failed') {
+    s.markWrites = new Map(s.markWrites);
+    s.markWrites.delete(key);
+  }
   if (thread) {
     const retracted = item.terminal?.state === 'retracted';
     const availability = held.v2!.availability ?? thread.availability;

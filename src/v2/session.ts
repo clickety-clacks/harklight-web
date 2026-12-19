@@ -1145,8 +1145,9 @@ export class V2Session {
       return;
     }
     if (!m.v2 || !this.store.state.importanceFeedback || this.stopped) return;
-    void call(this.api, `/items/${seg(m.v2.item_id)}/opened`, {
-      op: 'opened', method: 'POST', automatic: true, json: { request_revision: m.revision, context }, idempotencyKey: newKey(),
+    // Silent: a failure raises no banner and holds nothing back from the next open.
+    void call({ ...this.api, internalFaults: undefined, onInternalError: undefined }, `/items/${seg(m.v2.item_id)}/opened`, {
+      op: 'opened', method: 'POST', json: { request_revision: m.revision, context },
     }).catch((e) => this.importanceFailed(e));
   }
 
@@ -1157,8 +1158,11 @@ export class V2Session {
     if (this.store.state.markWrites.get(key) === 'sending') return;
     const w: FrozenWrite = {
       type: 'v2', op: 'importance_mark', method: 'POST', path: `/items/${seg(m.v2.item_id)}/importance-mark`,
-      body: { mark, request_revision: m.revision, context }, key: newKey(),
+      // The route takes no Idempotency-Key: a repeated mark converges.
+      body: { mark, request_revision: m.revision, context }, key: '',
     };
+    const markNow = () => this.store.state.messages.get(key)?.v2?.importanceMark;
+    const had = markNow();
     const set = (s: import('../state/store').State, state?: 'sending' | 'failed') => {
       s.markWrites = new Map(s.markWrites);
       if (state) s.markWrites.set(key, state);
@@ -1175,7 +1179,8 @@ export class V2Session {
         // A changed message is read again; the tap is not replayed.
         const stale = e instanceof ApiError && e.token === 'stale_request';
         if (stale) await this.refreshItem(key);
-        this.store.update((s) => set(s, stale ? undefined : 'failed'));
+        // A lost answer whose mark has arrived anyway did not fail.
+        this.store.update((s) => set(s, stale || markNow() !== had ? undefined : 'failed'));
         this.importanceFailed(e);
       }
     });

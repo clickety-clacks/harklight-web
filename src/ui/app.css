@@ -2178,7 +2178,7 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
   text-underline-offset: 2px;
   cursor: pointer;
 }
-.quiet-control:disabled { cursor: default; }
+.quiet-control:disabled, .quiet-control[aria-disabled='true'] { cursor: default; }
 .row-holder, .row-holder.fyi-open { position: relative; }
 .row-hit {
   position: absolute;

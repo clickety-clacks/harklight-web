@@ -217,6 +217,22 @@ export function App(props: {
   // A reload that brings the last message back is not the person opening it.
   const lastOpened = useRef<string | null>(restoredFyi?.selected ?? null);
   const [reached, setReached] = useState(() => new Map<string, OpenContext>());
+  /** Where focus belongs once a tapped control's answer has redrawn its line. */
+  const refocus = useRef<{ from: 'list' | 'fyi' | 'view'; key: string } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const at = refocus.current;
+    if (!at || store.state.markWrites.get(at.key) === 'sending') return;
+    refocus.current = undefined;
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && !focused.matches('.quiet-control')) return;
+    const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
+    const row = at.from === 'list' ? all('.rows [data-row-key]').find((r) => r.dataset.rowKey === `m:${at.key}`)
+      : at.from === 'fyi' ? all('button[data-fyi-key]').find((b) => b.dataset.fyiKey === at.key)?.closest<HTMLElement>('article')
+      : document.querySelector<HTMLElement>('.detail');
+    const target = row?.querySelector<HTMLElement>('.quiet-control')
+      ?? row?.querySelector<HTMLElement>(at.from === 'view' ? '.msg-title' : '[data-testid="row"], button[data-fyi-key]');
+    target?.focus();
+  });
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const message = selected ? s.messages.get(selected) : undefined;
   // Detail changes parent at the phone boundary. Keep only its current choice
@@ -596,13 +612,14 @@ export function App(props: {
   const closeFyiList = useEvent(closeFyi);
   const openFyiMessage = useEvent((key: string, keys: string[], shownOrder: ListOrder) =>
     go('inbox', key, false, false, true, undefined, false, false, listContext(s, keys, key, shownOrder)));
-  const mark = (key: string, value: MarkWrite, context: OpenContext) => {
+  const mark = (from: 'list' | 'fyi' | 'view', key: string, value: MarkWrite, context: OpenContext) => {
+    if (document.activeElement?.matches('.quiet-control')) refocus.current = { from, key };
     const m = s.messages.get(key);
     if (m) void session.setImportance?.(m, value, context);
   };
-  const markRow = useEvent((key: string, value: MarkWrite) => mark(key, value, fromList(key)));
+  const markRow = useEvent((key: string, value: MarkWrite) => mark('list', key, value, fromList(key)));
   const markFyi = useEvent((key: string, value: MarkWrite, keys: string[], shownOrder: ListOrder) =>
-    mark(key, value, listContext(s, keys, key, shownOrder)));
+    mark('fyi', key, value, listContext(s, keys, key, shownOrder)));
   const importanceRows = s.importanceFeedback ? {
     line: (key: string, priority: Priority) => rowImportance(s, key, priority),
     onMark: markRow,
@@ -821,7 +838,7 @@ export function App(props: {
       dismissControl={<DismissProgress clear={progressPage} message={message} enabled={s.progressDismissal} canWrite={canWrite} submission={s.dismissals.get(selected!)} session={session}
         onRemoved={() => document.querySelector<HTMLElement>('.detail .msg-title')?.focus()} />}
       unread={unread(selected!)}
-      importance={viewLine ? { value: viewLine, priority: viewPriority, onMark: (value) => mark(selected!, value, reached.get(selected!) ?? { via: 'other' }) } : undefined}
+      importance={viewLine ? { value: viewLine, priority: viewPriority, onMark: (value) => mark('view', selected!, value, reached.get(selected!) ?? { via: 'other' }) } : undefined}
       chatButton={!oneWay && (!panel || !chatVisible)}
       savedHistory={oneWay && <SavedConversation thread={thread} sender={sender} replyTarget={replyTarget}
         attachments={config.flags.attachments} fileHref={fileHref} onReplyVisible={onReplyVisible} />}

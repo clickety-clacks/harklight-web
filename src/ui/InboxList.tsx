@@ -446,12 +446,14 @@ const MessageRow = memo(function MessageRow(props: {
   if (props.priority === 'alarm') meta.push('Alarm');
   else if (props.priority === 'urgent') meta.push('Urgent');
   if (props.priority === 'high') meta.push('High priority');
+  const labels = meta.length;
   if (props.priority && props.needsAnswer) meta.push('Needs an answer');
   if (m.terminal?.retracted) meta.push('Retracted');
   else if (m.terminal?.state === 'expired') meta.push('Expired');
   else if (m.terminal?.state === 'cleared') meta.push('Cleared');
   return (
-    <RowShell split={!!props.line} label={`${ids}-head ${ids}-title`} button={{
+    <RowShell split={!!props.line} // The row's name is what it would be without the control.
+    label={['head', 'title', 'label', 'marked', 'rest', 'body'].map((part) => `${ids}-${part}`).join(' ')} button={{
       class: cls.join(' '),
       'aria-current': props.selected ? 'true' : undefined,
       onClick: () => props.onOpen(props.messageKey),
@@ -481,16 +483,16 @@ const MessageRow = memo(function MessageRow(props: {
         {props.seen && props.ack && <span class="visually-hidden">Acknowledged</span>}
         {props.unseen && <span class="visually-hidden">Unseen</span>}
       </span>
-      {(meta.length > 0 || props.line) && (
+      {!props.line ? meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span> : (
+        // The control sits right after the priority label, so both stay on its line.
         <span class="row-meta">
-          {meta.join(' · ')}
-          {props.line && <>
-            {meta.length > 0 && ' · '}
-            <ImportanceWords value={props.line} offer="not_pressing" disabled={!props.canWrite} onMark={(value) => props.onMark(props.messageKey, value)} />
-          </>}
+          {labels > 0 && <><span id={`${ids}-label`}>{meta[0]}</span>{' · '}</>}
+          <ImportanceWords value={props.line} offer="not_pressing" markedId={`${ids}-marked`} disabled={!props.canWrite}
+            onMark={(value) => props.onMark(props.messageKey, value)} />
+          {meta.length > labels && <span id={`${ids}-rest`}> · {meta.slice(labels).join(' · ')}</span>}
         </span>
       )}
-      {body(m) && <span class="row-body">{body(m)}</span>}
+      {body(m) && <span class="row-body" id={`${ids}-body`}>{body(m)}</span>}
     </RowShell>
   );
 });

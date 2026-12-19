@@ -611,16 +611,17 @@ export async function serveV2(req, res, url, w, ctx) {
 
   if (method === 'POST' && (sub === '/importance-mark' || sub === '/opened')) {
     // Every attempt is kept, also while the routes are off.
-    (w.importanceRequests ??= []).push({ route: sub.slice(1), title: item.payload.title, body });
+    (w.importanceRequests ??= []).push({ route: sub.slice(1), title: item.payload.title, body,
+      ...(req.headers['idempotency-key'] ? { key: req.headers['idempotency-key'] } : {}) });
     if (!w.importance) return fail(res, 404, 'not_found');
-    return idempotent(req, res, w, raw, () => {
-      if (body.request_revision !== item.revision) return [409, { error: 'stale_request', field: 'request_revision', retryable: false }];
-      if (sub === '/opened') return [200, { rev: v.rev }];
-      if (item.terminal || item.shared || item.payload.progress) return [400, { error: 'unsupported', retryable: false }];
-      if (body.mark === 'none') delete item.mark;
-      else item.mark = body.mark;
-      return [200, done()];
-    });
+    // Neither route takes an Idempotency-Key.
+    if (body.request_revision !== item.revision) return fail(res, 409, 'stale_request', { field: 'request_revision' });
+    if (sub === '/opened') return send(res, 200, { rev: v.rev });
+    if (item.shared || item.payload.progress) return fail(res, 400, 'unsupported');
+    if (item.terminal) return fail(res, 409, 'already_closed');
+    if (body.mark === 'none') delete item.mark;
+    else item.mark = body.mark;
+    return send(res, 200, done());
   }
   if (method === 'POST' && sub === '/dismiss') {
     return idempotent(req, res, w, raw, () => {

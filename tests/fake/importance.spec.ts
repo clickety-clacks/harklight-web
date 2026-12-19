@@ -49,7 +49,7 @@ async function load(page: Page) {
 test('Not pressing is offered on High rows only, moves the message at once, and Undo reverses it', async ({ page }) => {
   await setup(page);
   await load(page);
-  await expect(row(page, A).locator('.row-meta')).toHaveText('High priority · Needs an answer · Not pressing');
+  await expect(row(page, A).locator('.row-meta')).toHaveText('High priority · Not pressing · Needs an answer');
   await expect(control_(page, 'Not pressing')).toHaveCount(2);
   await expect(row(page, C).locator('.quiet-control')).toHaveCount(0);
 
@@ -65,6 +65,7 @@ test('Not pressing is offered on High rows only, moves the message at once, and 
   await expect(row(page, B).locator('.row-meta')).toHaveText('Marked not pressing · Undo');
   await expect(row(page, B)).not.toHaveClass(/row--high/);
   await expect.poll(() => titles(page)).toEqual([A, C, D, B, E]);
+  // No Idempotency-Key on either route: a key would show here.
   expect(await lastSent(page, 'importance-mark')).toEqual({
     route: 'importance-mark', title: B, body: { mark: 'not_pressing', request_revision: 1, context: list(2, 1) },
   });
@@ -79,7 +80,7 @@ test('Not pressing is offered on High rows only, moves the message at once, and 
 
   await row(page, B).getByRole('button', { name: 'Undo' }).click();
   await expect.poll(() => titles(page)).toEqual([A, B, C, D, E]);
-  await expect(row(page, B).locator('.row-meta')).toHaveText('High priority · Needs an answer · Not pressing');
+  await expect(row(page, B).locator('.row-meta')).toHaveText('High priority · Not pressing · Needs an answer');
   await expect(viewLine(page)).toHaveCount(0);
   expect((await lastSent(page, 'importance-mark'))!.body).toMatchObject({ mark: 'none', context: list(4, 3) });
 });
@@ -98,7 +99,7 @@ test('nothing moves until the Server answers, and a refused write says so', asyn
   await expect(tap).toBeDisabled();
   await expect(row(page, A)).toHaveClass(/row--high/);
   release();
-  await expect(row(page, A).locator('.row-meta')).toHaveText('High priority · Needs an answer · Not pressing · Couldn’t save. Try again.');
+  await expect(row(page, A).locator('.row-meta')).toHaveText('High priority · Not pressing · Couldn’t save. Try again. · Needs an answer');
   await expect(tap).toBeEnabled();
   await page.unroute('**/importance-mark');
   await tap.click();
@@ -115,7 +116,7 @@ test('a changed message is read again and the tap is not replayed', async ({ pag
   const read = page.waitForRequest((request) => request.method() === 'GET' && request.url().endsWith(`/v2/items/${idOf(A)}`));
   await row(page, A).getByRole('button', { name: 'Not pressing' }).click();
   await read;
-  await expect(row(page, A).locator('.row-meta')).toHaveText('High priority · Needs an answer · Not pressing');
+  await expect(row(page, A).locator('.row-meta')).toHaveText('High priority · Not pressing · Needs an answer');
   expect(writes).toBe(1);
 });
 
@@ -154,7 +155,7 @@ test('Buried is offered past three waiting messages in Priority order, raises th
   await control_(page, 'Buried').click();
   await expect(viewLine(page)).toHaveText('High priority · Marked buried · Undo');
   await expect(row(page, E)).toHaveClass(/row--high/);
-  await expect(row(page, E).locator('.row-meta')).toHaveText('High priority · Needs an answer · Marked buried · Undo');
+  await expect(row(page, E).locator('.row-meta')).toHaveText('High priority · Marked buried · Undo · Needs an answer');
   await expect.poll(() => titles(page)).toEqual([E, A, B, C, D]);
   await expect(control_(page, 'Not pressing')).toHaveCount(2);
   expect((await lastSent(page, 'importance-mark'))!.body).toEqual({ mark: 'buried', request_revision: 1, context: list(5, 4) });
@@ -368,3 +369,89 @@ for (const colorScheme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('a failed open report is silent and later opens are still sent', async ({ page }) => {
+  await setup(page);
+  await load(page);
+  let attempts = 0;
+  await page.route('**/opened', async (route) => {
+    attempts++;
+    if (attempts > 1) return route.continue();
+    await route.fulfill({ status: 500, json: { error: 'internal_error', retryable: false, request_id: 'rq_example' } });
+  });
+  await openRow(page, D);
+  await expect.poll(() => attempts).toBe(1);
+  await openRow(page, A);
+  await openRow(page, D);
+  await expect.poll(() => attempts).toBe(3);
+  await expectOpened(page, 2);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+for (const order of ['the mark arrives first', 'the failure comes first'] as const) {
+  test(`a tap taken whose answer is lost leaves no failure words: ${order}`, async ({ page }) => {
+    await setup(page);
+    await load(page);
+    let lose!: () => void;
+    const held = new Promise<void>((resolve) => { lose = resolve; });
+    await page.route('**/importance-mark', async (route) => {
+      if (order === 'the mark arrives first') {
+        await route.fetch();
+        await held;
+      }
+      await route.abort('connectionfailed');
+    });
+    await row(page, A).getByRole('button', { name: 'Not pressing' }).click();
+    if (order === 'the mark arrives first') {
+      await expect(row(page, A).locator('.row-meta')).toHaveText('Marked not pressing · Undo');
+      lose();
+    } else {
+      await expect(row(page, A).locator('.row-meta')).toContainText('Couldn’t save. Try again.');
+      await control(page, 'importance-mark', { title: A, mark: 'not_pressing' });
+    }
+    await expect(row(page, A).getByRole('button', { name: 'Undo' })).toBeEnabled();
+    await expect(row(page, A).locator('.row-meta')).toHaveText('Marked not pressing · Undo');
+  });
+}
+
+for (const [size, width] of [['phone', 390], ['desktop', 1280]] as const) {
+  test(`the control is on the priority label's line on ${size}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await setup(page);
+    await control(page, 'importance-mark', { title: B, mark: 'buried' });
+    await load(page);
+    for (const title of [A, B]) {
+      const [label, words] = await row(page, title).locator('.row-meta').evaluate((line) =>
+        [line.querySelector('span')!, line.querySelector('button')!].map((e) => e.getClientRects()[0].top));
+      expect(Math.abs(words - label)).toBeLessThan(3);
+    }
+  });
+}
+
+test('a row with a control keeps the name it has without one', async ({ page }) => {
+  await setup(page, false);
+  await load(page);
+  const name = `example ${await row(page, A).locator('.time').textContent()} ${A} High priority · Needs an answer About: ${A}`;
+  await expect(row(page, A)).toHaveAccessibleName(name);
+  await control(page, 'importance', { on: true });
+  await page.reload();
+  await expect(row(page, A).locator('.quiet-control')).toHaveCount(1);
+  await expect(row(page, A).locator('.row-hit')).toHaveAccessibleName(name);
+});
+
+test('a keyboard tap keeps focus on what replaced the control', async ({ page }) => {
+  await setup(page);
+  await load(page);
+  await row(page, B).getByRole('button', { name: 'Not pressing' }).press('Enter');
+  await expect(row(page, B).getByRole('button', { name: 'Undo' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(row(page, B).getByRole('button', { name: 'Not pressing' })).toBeFocused();
+
+  // In the message's own view, and on a row that is left with no control.
+  await openRow(page, E);
+  await viewLine(page).getByRole('button', { name: 'Buried' }).press('Enter');
+  await expect(viewLine(page).getByRole('button', { name: 'Undo' })).toBeFocused();
+  await row(page, E).getByRole('button', { name: 'Undo' }).press('Enter');
+  await expect(row(page, E).locator('.quiet-control')).toHaveCount(0);
+  await expect(row(page, E)).toBeFocused();
+});

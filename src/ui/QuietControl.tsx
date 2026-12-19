@@ -8,17 +8,21 @@ export function ImportanceWords(p: {
   value: ImportanceLine;
   /** What the control here sets. */
   offer: ImportanceMark;
+  /** For the mark's words, so a row's name can include them. */
+  markedId?: string;
   disabled: boolean;
   onMark: (mark: MarkWrite) => void;
 }) {
   const { line, write } = p.value;
   const button = (text: string, mark: MarkWrite) => (
-    <button type="button" class="quiet-control" disabled={p.disabled || write === 'sending'} onClick={() => p.onMark(mark)}>{text}</button>
+    // While sending it stays focusable, so a keyboard tap does not drop focus to the page.
+    <button type="button" class="quiet-control" disabled={p.disabled} aria-disabled={write === 'sending' || undefined}
+      onClick={() => { if (write !== 'sending') p.onMark(mark); }}>{text}</button>
   );
   return (
     <>
       {line === 'offer' ? button(p.offer === 'buried' ? BURIED_LABEL : 'Not pressing', p.offer)
-        : <>{MARKED_LABEL[line]} · {button('Undo', 'none')}</>}
+        : <><span id={p.markedId}>{MARKED_LABEL[line]}</span> · {button('Undo', 'none')}</>}
       {write === 'failed' && <span role="status"> · Couldn’t save. Try again.</span>}
     </>
   );
