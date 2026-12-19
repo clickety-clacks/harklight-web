@@ -1160,3 +1160,60 @@ for (const [up, follows] of [[30, true], [60, false]] as const) {
     else expect(await list.evaluate((el) => el.scrollTop)).toBe(before);
   });
 }
+
+// ---- re-review fixes: a reader who scrolls up while a reply is held; several replies in a row ----
+
+for (const [width, up] of [[1280, 60], [1280, 150], [1280, 250], [390, 100]] as const) {
+  test(`${width}px: a reader who wheels ${up} px up while a reply is held is not pulled back down`, async ({ page }) => {
+    await longChat(page, 520, width);
+    const list = page.locator('.turns');
+    await send(page, 'prompt, then the reader scrolls up');
+    await page.waitForTimeout(150);
+    await agentSays(page, 'held while the reader scrolls ' + 'words '.repeat(14));
+    await page.waitForTimeout(350);
+    await list.hover();
+    await page.mouse.wheel(0, -up);
+    await page.waitForTimeout(150);
+    const at = await list.evaluate((el) => el.scrollTop);
+    await page.waitForTimeout(2500);
+    await settled(page);
+    expect(Math.abs((await list.evaluate((el) => el.scrollTop)) - at)).toBeLessThanOrEqual(2);
+    await expect(page.locator('.turn').filter({ hasText: 'held while the reader scrolls' })).toHaveCSS('opacity', '1');
+  });
+}
+
+/** Replies one after another, each `gap` ms after the one before. */
+async function repliesInARow(page: Page, n: number, gap: number, width = 1280) {
+  await watchArrivals(page);
+  await longChat(page, 520, width);
+  await sampleScroll(page);
+  const t0 = await page.evaluate(() => performance.now());
+  for (let i = 0; i < n; i++) {
+    if (i === 0) await page.evaluate(() => { (window as unknown as { __first: number }).__first = performance.now(); });
+    await agentSays(page, `row ${i} ` + 'words '.repeat(10));
+    await page.waitForTimeout(gap);
+  }
+  await expect.poll(async () => (await rises(page)).filter((x) => x.text.startsWith('row ')).length, { timeout: 6000 }).toBe(n);
+  await settled(page);
+  await page.waitForTimeout(300);
+  const sc = await scrolls(page);
+  // No near-stop: a history moving briskly never drops to a quarter of its speed from one frame to the next (a glide re-based from rest does).
+  const steps = sc.slice(1).map((v, i) => (Math.abs(v[1] - sc[i][1]) * 16.7) / Math.max(16.7, v[0] - sc[i][0]));
+  let worst = 1;
+  for (let i = 1; i < steps.length; i++) if (steps[i - 1] > 8) worst = Math.min(worst, steps[i] / steps[i - 1]);
+  const first = await page.evaluate(() => (window as unknown as { __first: number }).__first);
+  const firstRiseWait = Math.round((await rises(page)).find((x) => x.text.startsWith('row 0'))!.t - first);
+  return { maxStep: maxStep(sc), worstDrop: worst, firstRiseWait };
+}
+for (const [n, gap] of [[2, 200], [5, 180], [6, 180], [10, 100]] as const) {
+  for (const width of [1280, 390]) {
+    test(`${n} replies ${gap} ms apart at ${width}px: one smooth glide, no step and no near-stop`, async ({ page }) => {
+      const r = await repliesInARow(page, n, gap, width);
+      console.log('ROW', n, gap, width, JSON.stringify(r));
+      expect(r.maxStep).toBeLessThan(STEP);
+      expect(r.worstDrop).toBeGreaterThan(0.25);
+      expect(r.firstRiseWait).toBeLessThan(500); // the first reply is not held back by the ones after it
+      await inView(page, `row ${n - 1}`);
+    });
+  }
+}
