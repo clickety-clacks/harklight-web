@@ -20,6 +20,7 @@ export class FocusTabs {
   private pendingShow?: OfferedShow;
   private handled = new Set<string>();
   private openedAt = 0;
+  private closed = false;
 
   constructor(private disable: () => void, private onShow: (offer: OfferedShow) => void = () => {}) {
     try {
@@ -110,6 +111,7 @@ export class FocusTabs {
   }
 
   close(): void {
+    this.closed = true;
     this.claimId = undefined;
     this.channel?.close();
     window.removeEventListener('storage', this.storageChanged);
@@ -131,6 +133,9 @@ export class FocusTabs {
   }
 
   private publish(notice: Notice): void {
+    // A closed tab group (the session ended or Focus was paused) announces nothing;
+    // posting to its closed channel would throw out of whatever opened a message.
+    if (this.closed) return;
     if (this.channel) {
       this.channel.postMessage(notice);
     } else {
