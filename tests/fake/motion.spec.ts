@@ -1184,24 +1184,36 @@ for (const [width, up] of [[1280, 60], [1280, 150], [1280, 250], [390, 100]] as 
 
 /** Replies one after another, each `gap` ms after the one before. */
 async function repliesInARow(page: Page, n: number, gap: number, width = 1280) {
+  // Frames are driven by the test's clock, one every 16 ms of page time: a busy machine runs them later, never unevenly.
+  await page.clock.install();
   await watchArrivals(page);
   await longChat(page, 520, width);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.clock.runFor(1000);
   await sampleScroll(page);
-  const t0 = await page.evaluate(() => performance.now());
-  for (let i = 0; i < n; i++) {
-    if (i === 0) await page.evaluate(() => { (window as unknown as { __first: number }).__first = performance.now(); });
-    await agentSays(page, `row ${i} ` + 'words '.repeat(10));
-    await page.waitForTimeout(gap);
+  const now = () => page.evaluate(() => performance.now());
+  const first = await now();
+  const risen = async () => (await rises(page)).filter((x) => x.text.startsWith('row ')).length;
+  let sent = 0;
+  let next = first;
+  for (let frames = 0; frames < 600 && (sent < n || (await risen()) < n); frames++) {
+    if (sent < n && (await now()) >= next) {
+      await agentSays(page, `row ${sent} ` + 'words '.repeat(10));
+      await expect(page.locator('.turn').filter({ hasText: `row ${sent} words` })).toHaveCount(1); // it is in the page before time goes on
+      sent++;
+      next += gap;
+    }
+    await page.clock.runFor(16);
   }
-  await expect.poll(async () => (await rises(page)).filter((x) => x.text.startsWith('row ')).length, { timeout: 6000 }).toBe(n);
+  expect(await risen()).toBe(n);
+  await page.clock.runFor(1500); // the glide and its guards are over
+  await page.clock.resume();
   await settled(page);
-  await page.waitForTimeout(300);
   const sc = await scrolls(page);
   // No near-stop: a history moving briskly never drops to a quarter of its speed from one frame to the next (a glide re-based from rest does).
   const steps = sc.slice(1).map((v, i) => (Math.abs(v[1] - sc[i][1]) * 16.7) / Math.max(16.7, v[0] - sc[i][0]));
   let worst = 1;
   for (let i = 1; i < steps.length; i++) if (steps[i - 1] > 8) worst = Math.min(worst, steps[i] / steps[i - 1]);
-  const first = await page.evaluate(() => (window as unknown as { __first: number }).__first);
   const firstRiseWait = Math.round((await rises(page)).find((x) => x.text.startsWith('row 0'))!.t - first);
   return { maxStep: maxStep(sc), worstDrop: worst, firstRiseWait };
 }
