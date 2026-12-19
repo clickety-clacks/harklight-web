@@ -594,7 +594,6 @@ export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
   };
   if (!morphing()) return go(false);
   el.style.visibility = 'hidden';
-  if (list) put.set(list, list.scrollTop); // the reader is at the bottom now: where the history is put from here on is ours, anywhere else is the person's
   heldGo.push(() => go(true));
   if (heldGo.length > 1) return; // one wait for all that are held; they are let go together
   const until = Date.now() + 2500;
