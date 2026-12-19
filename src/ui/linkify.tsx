@@ -13,7 +13,7 @@ function count(s: string, c: string) {
 function trimEnd(url: string): string {
   for (;;) {
     const last = url.slice(-1);
-    const drop = '.,;:!?\'"'.includes(last)
+    const drop = '.,;:!?\'"\u201d\u2019'.includes(last)
       || (last === ')' && count(url, ')') > count(url, '('))
       || (last === ']' && count(url, ']') > count(url, '['));
     if (!drop) return url;
