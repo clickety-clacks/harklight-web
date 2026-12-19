@@ -83,6 +83,12 @@ export function morph(target: Target, from: Snap | null, kind: 'chat' | 'answer'
   const label = document.createElement('span');
   label.textContent = from.text;
   ghost.append(label);
+  // A formatted bubble: the copy carries the bubble's own formatting, so its
+  // words do not change when it lands.
+  if (kind === 'chat') {
+    const shown = textOf(first);
+    if (shown.textContent !== from.text || shown.childElementCount) label.replaceChildren(...Array.from(shown.childNodes, (n) => n.cloneNode(true)));
+  }
   const s = from.css;
   Object.assign(ghost.style, {
     left: `${from.rect.left}px`, top: `${from.rect.top}px`, width: `${from.rect.width}px`, height: `${from.rect.height}px`,

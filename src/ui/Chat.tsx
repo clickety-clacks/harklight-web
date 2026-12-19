@@ -1,4 +1,4 @@
-import { linkify } from './linkify';
+import { Markdown } from './Markdown';
 import { useDateBoundary } from './useDateBoundary';
 import { chatTime, chatTimedOut, viaSuffix } from '../state/message';
 import { isIncomingReply, isOwnTurn } from '../v2/model';
@@ -148,7 +148,7 @@ function ConversationTurn(p: {
     <div ref={(el) => { (info as { current: HTMLDivElement | null }).current = el; (arrived as { current: HTMLDivElement | null }).current = el; if (p.turnRef) (p.turnRef as { current: HTMLDivElement | null }).current = el; }} class={mine ? 'turn turn--me' : 'turn'}
       data-turn={turn.id} data-seq={isIncomingReply(turn) && turn.seq !== null ? turn.seq : undefined}>
       <span class="who">{mine ? 'You' : whoLabel(turn, p.sender)}{turn.postedAt != null && <span class="when">{` · ${chatTime(turn.postedAt)}`}</span>}</span>
-      <span class="turn-text">{linkify(turn.text)}</span>
+      <span class="turn-text"><Markdown text={turn.text} /></span>
       {turn.files.map((f, i) => (
         <FileRow key={`${i}\u0000${f.name}`} file={f} download={p.attachments} fileHref={p.fileHref} />
       ))}
@@ -414,7 +414,7 @@ export function Chat(p: ChatProps) {
         {pending.map((s) => (
           <div key={s.op_id} class="turn turn--me" data-op={s.op_id}>
             <span class="who">You</span>
-            <span class="turn-text">{linkify(s.text)}</span>
+            <span class="turn-text"><Markdown text={s.text} /></span>
             {s.files.map((f) => (
               <FileRow key={f.id} file={{ name: f.name, size: f.size }} download={false} fileHref={p.fileHref}
                 onRemove={s.state === 'failed' && p.onRemovePendingFile ? () => p.onRemovePendingFile?.(s.op_id, f.id) : undefined} />

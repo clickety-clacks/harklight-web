@@ -1,4 +1,5 @@
 import { memo } from 'preact/compat';
+import { Markdown, visibleText } from './Markdown';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ClientSession } from '../client';
 import { fyiTab, type ListOrder, type Tab } from '../state/inbox';
@@ -95,7 +96,7 @@ export const FyiSummary = memo(function FyiSummary({ tab, items, incomplete, ope
             {hasBlocker && <span class="fyi-marker"><Icon name="warn" /><span aria-hidden="true">Blocker</span><span class="visually-hidden">Includes a blocker.</span></span>}
             {importance && <span class="fyi-marker"><Icon name="flag-fill" /><span aria-hidden="true">{importance}</span><span class="visually-hidden">Includes {importance}.</span></span>}
           </span>}
-          <span class="fyi-preview">{summary ? <DigestMarkdown text={withoutDigestLabel(summary)} /> : title(latest)}</span>
+          <span class="fyi-preview">{summary ? <DigestMarkdown text={withoutDigestLabel(summary)} /> : <Markdown text={title(latest)} links={false} />}</span>
         </span>}
       </span>
     </button>
@@ -285,7 +286,7 @@ const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
     <li>
       <article class={`fyi-item type-${messageType(message.payload)}${unseen ? ' fyi-item--unseen' : ''}`}>
         <div class="fyi-item-heading">
-          <button type="button" class="fyi-open" aria-label={unseen ? `${title(message)}, Unseen` : title(message)} data-fyi-key={key}
+          <button type="button" class="fyi-open" aria-label={unseen ? `${visibleText(title(message))}, Unseen` : visibleText(title(message))} data-fyi-key={key}
             onClick={() => p.onOpen(key)}>
             <span class="row-head">
               <span class="initials" aria-hidden="true">{initials(senderLabel(message))}</span>
@@ -294,26 +295,26 @@ const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
             </span>
             <span class="row-title">
               <span class="row-symbol"><Icon name={TYPE_ICON[messageType(message.payload)]} /></span>
-              <span class="t">{title(message)}</span>
+              <span class="t"><Markdown text={title(message)} links={false} /></span>
               {unseen && <span class="unseen-dot" aria-hidden="true" />}
             </span>
             {(message.v2?.level === 'now' || message.v2?.level === 'high') && (
               <span class="row-meta">{message.v2.level === 'now' ? 'Urgent' : 'High priority'}</span>
             )}
-            {body(message) && <span class="row-body">{body(message)}</span>}
+            {body(message) && <span class="row-body"><Markdown text={body(message)} links={false} /></span>}
           </button>
           <div class="fyi-row-actions">
             <DismissProgress message={message} enabled={p.progressDismissal} canWrite={p.canWrite} submission={p.dismissal} session={p.session}
               onFocus={() => p.onDismissFocus(key)} />
             {p.split && p.viewable && !viewed && (
-              <button class="btn btn--bordered fyi-seen fyi-view" type="button" aria-label={`Mark seen: ${title(message)}`} disabled={!p.canWrite || !p.session.markSeen}
+              <button class="btn btn--bordered fyi-seen fyi-view" type="button" aria-label={`Mark seen: ${visibleText(title(message))}`} disabled={!p.canWrite || !p.session.markSeen}
                 onFocus={() => p.onViewFocus(key)} onClick={() => void p.session.markSeen?.([message])}>
                 <Icon name="eye" />
                 Seen
               </button>
             )}
             {seen ? p.split && <span class="fyi-seen"><Icon name="row-check" />Acknowledged</span> : (
-              <button class="btn btn--bordered fyi-seen" type="button" aria-label={`${p.split ? 'Acknowledge' : 'Mark seen'}: ${title(message)}`} disabled={!p.canWrite || p.marking || sending}
+              <button class="btn btn--bordered fyi-seen" type="button" aria-label={`${p.split ? 'Acknowledge' : 'Mark seen'}: ${visibleText(title(message))}`} disabled={!p.canWrite || p.marking || sending}
                 onFocus={() => p.onSeenFocus(key)} onClick={() => void p.session.markFyiSeen(message)}>
                 <Icon name="row-check" />
                 {sending ? (p.split ? 'Acknowledging…' : 'Marking…') : failed ? `Retry ${ack}` : ack}
