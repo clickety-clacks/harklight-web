@@ -231,7 +231,8 @@ export function App(props: {
       : document.querySelector<HTMLElement>('.detail');
     const target = row?.querySelector<HTMLElement>('.quiet-control')
       ?? row?.querySelector<HTMLElement>(at.from === 'view' ? '.msg-title' : '[data-testid="row"], button[data-fyi-key]');
-    target?.focus();
+    // The row may have moved: focus follows it, the list stays where the person was.
+    target?.focus({ preventScroll: true });
   });
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const message = selected ? s.messages.get(selected) : undefined;

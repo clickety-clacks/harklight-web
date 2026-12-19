@@ -329,6 +329,56 @@ test('a buried FYI shows the High mark on its row when the Server serves a score
   await expect(item.locator('.row-meta')).toHaveCount(0);
 });
 
+/** How far the list holding this element has scrolled. */
+const scrolled = (page: Page, selector: string) => page.locator(selector).first().evaluate((e) => {
+  for (let n: Element | null = e; n; n = n.parentElement) {
+    if (n.scrollHeight > n.clientHeight && /auto|scroll/.test(getComputedStyle(n).overflowY)) return n.scrollTop;
+  }
+  return document.documentElement.scrollTop;
+});
+
+test('a tap that moves a row down the FYI list leaves the list where it was', async ({ page }) => {
+  await setup(page);
+  await send(page, 'Release notes are ready', 0.75, { message_type: 'fyi', x_rank: { score: 0.75, level: 'high' } });
+  for (let i = 0; i < 20; i++) await send(page, `Note ${i}`, 0.6, { message_type: 'fyi' });
+  await page.route('**/app/config.json', async (route) => {
+    const response = await route.fetch();
+    const config = await response.json();
+    await route.fulfill({ response, json: { ...config, flags: { ...config.flags, fyiInbox: true } } });
+  });
+  await page.goto('/inbox');
+  await page.getByRole('button', { name: /^Open FYIs/ }).click();
+  const titles = page.locator('.fyi-item .row-title .t');
+  await expect(titles.first()).toHaveText('Release notes are ready');
+  const item = page.locator('.fyi-item').filter({ hasText: 'Release notes are ready' });
+  await item.getByRole('button', { name: 'Not pressing' }).click();
+  await expect(item.locator('.row-meta')).toHaveText('Marked not pressing · Undo');
+  await expect(titles.last()).toHaveText('Release notes are ready');
+  // Focus follows the row without scrolling to it.
+  await expect(item.getByRole('button', { name: 'Undo' })).toBeFocused();
+  expect(await scrolled(page, '.fyi-item')).toBe(0);
+});
+
+test('Undo that moves a buried row down the Inbox leaves the list where it was', async ({ page }) => {
+  await setup(page);
+  for (let i = 0; i < 14; i++) await send(page, `Task ${i}`, 0.45);
+  await send(page, 'Least pressing', 0.1);
+  await page.goto('/inbox');
+  await expect(rows(page)).toHaveCount(20);
+  await openRow(page, 'Least pressing');
+  await control_(page, 'Buried').click();
+  await expect.poll(async () => (await titles(page))[0]).toBe('Least pressing');
+  // Opening the last row scrolled down to it: go back to the top, where it now is.
+  await rows(page).first().evaluate((e) => {
+    for (let n: Element | null = e; n; n = n.parentElement) n.scrollTop = 0;
+  });
+  const buried = row(page, 'Least pressing');
+  await buried.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(async () => (await titles(page)).at(-1)).toBe('Least pressing');
+  await expect(buried).toBeFocused();
+  expect(await scrolled(page, '.rows')).toBe(0);
+});
+
 test('without the feature nothing new is shown or sent', async ({ page }) => {
   await setup(page, false);
   const requests: string[] = [];
