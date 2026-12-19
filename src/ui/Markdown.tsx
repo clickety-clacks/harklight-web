@@ -24,28 +24,67 @@ const KEEP_LINE_BREAKS = true;
 interface Style { soft?: boolean; strong?: boolean; em?: boolean; del?: boolean; code?: boolean; href?: string; inLink?: boolean }
 interface Run extends Style { text: string }
 
+const parse = (text: string) => fromMarkdown(text, {
+  extensions: [gfmStrikethrough(), gfmTable()],
+  mdastExtensions: [gfmStrikethroughFromMarkdown(), gfmTableFromMarkdown()],
+});
+
+/** Where the tables are: there, and only there, `|` ends an address. */
+function tables(source: string): [number, number][] {
+  const found: [number, number][] = [];
+  const look = (node: Node) => {
+    if (node.type === 'table') found.push([node.position!.start.offset!, node.position!.end.offset!]);
+    else if ('children' in node) for (const child of node.children as Node[]) look(child);
+  };
+  look(parse(source));
+  return found;
+}
+
+/** Whether an `_` earlier in the paragraph is still waiting to be closed. */
+function underscoreOpen(before: string): boolean {
+  // Ends with the address's first letter, so an `_` right before it counts.
+  const paragraph = before.slice(before.lastIndexOf('\n\n') + 1).replace(CANDIDATE, 'a');
+  const opening = paragraph.match(/(?<![\p{L}\p{N}_])_+(?=[^\s_])/gu)?.length ?? 0;
+  const closing = paragraph.match(/(?<=[^\s_])_+(?![\p{L}\p{N}_])/gu)?.length ?? 0;
+  return opening > closing;
+}
+
 /** Web addresses are set aside while parsing, so `_` and `*` inside them stay
  * as sent. The stand-in starts and ends like the address does (a letter, then a
  * letter or punctuation), so the formatting around it reads the same. */
 function protect(source: string) {
   const urls: string[] = [];
-  const text = source.replace(CANDIDATE, (found: string, at: number) => {
-    // <address> is Markdown's own link form; leave it to the parser.
-    if (source[at - 1] === '<') return found;
-    const cut = found.indexOf('](');
-    let url = cut < 0 ? found : found.slice(0, cut);
-    // Closing Markdown marks after an address are not part of it.
-    const marks = source[at - 1] === '_' ? '*~`_' : '*~`';
-    for (let before = ''; before !== url;) {
-      before = url;
+  const candidate = new RegExp(CANDIDATE);
+  let inTables: [number, number][] | undefined;
+  let text = '';
+  let done = 0;
+  for (let m = candidate.exec(source); m; m = candidate.exec(source)) {
+    const at = m.index;
+    // <address>, a [label](address) and a "[name]: address" line are Markdown's
+    // own forms: the parser ends and decodes those addresses itself.
+    const before = source.slice(source.lastIndexOf('\n', at) + 1, at);
+    if (source[at - 1] === '<' || /\]\([ \t]*$/.test(before) || /^[ \t>]*\[[^\]]*\]:[ \t]*$/.test(before)) {
+      candidate.lastIndex = at + 4;
+      continue;
+    }
+    // Markdown that starts right against an address is not part of it.
+    let url = m[0].split(/\]\(|\]\[|`/, 1)[0];
+    if (url.includes('|') && (inTables ??= tables(source)).some(([from, to]) => at >= from && at < to)) url = url.split('|', 1)[0];
+    // Nor are the closing marks after it.
+    const marks = underscoreOpen(source.slice(0, at + 1)) ? '*~_' : '*~';
+    for (let last = ''; last !== url;) {
+      last = url;
       let end = url.length;
       while (end > 0 && marks.includes(url[end - 1])) end--;
       url = trimEnd(url.slice(0, end));
     }
-    if (!url) return found;
+    candidate.lastIndex = at + (url.length || m[0].length);
+    if (!url) continue;
     const tail = /[\p{L}\p{N}]$/u.test(url) ? 'a' : '/';
-    return `h\uE000${urls.push(url) - 1}\uE001${tail}${found.slice(url.length)}`;
-  });
+    text += `${source.slice(done, at)}h\uE000${urls.push(url) - 1}\uE001${tail}`;
+    done = at + url.length;
+  }
+  text += source.slice(done);
   const restore = (s: string) => urls.length
     ? s.replace(/h\uE000(\d+)\uE001[a/]/g, (all, i: string) => urls[Number(i)] ?? all) : s;
   return { text, restore };
@@ -69,10 +108,7 @@ export function markdownRuns(source: string): Run[] {
 
 function parseRuns(source: string): Run[] {
   const { text, restore } = protect(source.replace(/\r\n?/g, '\n'));
-  const tree = fromMarkdown(text, {
-    extensions: [gfmStrikethrough(), gfmTable()],
-    mdastExtensions: [gfmStrikethroughFromMarkdown(), gfmTableFromMarkdown()],
-  });
+  const tree = parse(text);
   const definitions = new Map<string, string>();
   const runs: Run[] = [];
   const push = (value: string, style: Style = {}) => {

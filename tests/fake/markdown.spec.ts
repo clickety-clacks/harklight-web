@@ -225,3 +225,44 @@ for (const width of [390, 1280]) {
     expect(await shown(page, '.an-groups dt')).toBe(lines);
   });
 }
+
+// Addresses with Markdown right against them; expected words and links are the
+// app's own output.
+const U = 'https://a.b/c';
+const V = 'https://a.b/d';
+const TIGHT: [string, string, string[]][] = [
+  [`see [docs](${U})'s intro`, "see docs's intro", [U]],
+  [`[docs](${U})—and`, 'docs—and', [U]],
+  [`[PR](${U})/[CI](${V})`, 'PR/CI', [U, V]],
+  [`[a](${U}),[b](${V})`, 'a,b', [U, V]],
+  [`[1](${U})[2](${V})`, '12', [U, V]],
+  [`|h|i|\n|-|-|\n|[a](${U})|ok|`, 'h\ni\na\nok', [U]],
+  [`|h|i|\n|-|-|\n|${U}|fail|`, `h\ni\n${U}\nfail`, [U]],
+  [`_Source: ${U}_`, `Source: ${U}`, [U]],
+  [`*Source: ${U}*`, `Source: ${U}`, [U]],
+  [`__Source: ${U}__`, `Source: ${U}`, [U]],
+  [`_see [d](${U})_`, 'see d', [U]],
+  [`_${U}_`, U, [U]],
+  ['https://a.b/__init__/x', 'https://a.b/__init__/x', ['https://a.b/__init__/x']],
+  ['https://a.b/x_ y', 'https://a.b/x_ y', ['https://a.b/x_']],
+  ['_a_ https://a.b/x_', 'a https://a.b/x_', ['https://a.b/x_']],
+  ['https://a.b/x|y', 'https://a.b/x|y', ['https://a.b/x|y']],
+  [`\`${U}\`,\`${V}\``, `${U},${V}`, [U, V]],
+  ['[x](https://a.b/?a=1&amp;b=2)', 'x', ['https://a.b/?a=1&b=2']],
+  [`[${U}][1]\n\n[1]: ${V}`, U, [V]],
+  ['[a](https://a.b/x_(y))z', 'az', ['https://a.b/x_(y)']],
+];
+for (const width of [390, 1280]) {
+  test(`Markdown right against an address, at ${width}px`, async ({ page }) => {
+    await openMessage(page, width, { body: 'start' });
+    await openRow(page);
+    await openChat(page, width);
+    for (const [source] of TIGHT) await control(page, 'reply', { sender_id: 'agent:ops', message_id: 'md', text: source });
+    const turns = page.locator('.turn:not(.turn--me) .turn-text');
+    await expect(turns).toHaveCount(TIGHT.length);
+    // Polled: an arriving message is hidden, and reads as empty, until it lands.
+    await expect.poll(() => turns.evaluateAll((all) => all.map((e) => [(e as HTMLElement).innerText, [...e.querySelectorAll('a')].map((a) => a.getAttribute('href'))])))
+      .toEqual(TIGHT.map(([, words, links]) => [words, links]));
+    await expect(turns.filter({ hasText: 'Source:' }).locator('em')).toHaveCount(2);
+  });
+}
