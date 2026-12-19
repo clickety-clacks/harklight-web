@@ -6,6 +6,7 @@ import { fyiTab, type ListOrder, type Tab } from '../state/inbox';
 import { body, fyiSeen, personSeen, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import type { Dismissal, State } from '../state/store';
 import { compareCodePoints } from '../v2/model';
+import { DigestLinesIcon, useDigestLines } from './digestLines';
 import { DigestMarkdown, withoutDigestLabel } from './DigestMarkdown';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
@@ -133,6 +134,7 @@ export const FyiList = memo(function FyiList(p: {
   const bulkOpener = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const list = useRef<HTMLElement>(null);
+  const lines = useDigestLines(list);
 
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0;
@@ -202,7 +204,7 @@ export const FyiList = memo(function FyiList(p: {
     }
   };
   return (
-    <main class="fyi-list" data-screen aria-labelledby="fyi-title" ref={list} hidden={!p.active}>
+    <main class={p.tab === 'inbox' && lines.compressed ? 'fyi-list fyi-list--compressed' : 'fyi-list'} data-screen aria-labelledby="fyi-title" ref={list} hidden={!p.active}>
       <nav class="fyi-toolbar" aria-label="FYI list controls">
         <button type="button" class="fyi-back" aria-label={`Back to ${p.tab === 'inbox' ? 'Inbox' : 'Replied'}`} onClick={p.close}>
           <Icon name="fyi-back" />
@@ -212,6 +214,12 @@ export const FyiList = memo(function FyiList(p: {
           p.memory.order = next;
           setOrder(next);
         }} />
+        {p.tab === 'inbox' && (
+          <button type="button" class="fyi-lines" aria-label={`Compress Messages, ${lines.compressed ? 'On' : 'Off'}`}
+            aria-pressed={lines.compressed} onClick={lines.toggle}>
+            <DigestLinesIcon compressed={lines.compressed} />
+          </button>
+        )}
         {p.split && p.viewable ? (
           <button type="button" ref={bulkOpener} disabled={bulkDisabled} onClick={() => setAskingSeen('viewed')}>
             <Icon name="eye" />

@@ -1544,6 +1544,10 @@ a.grow:hover .grow-l {
   width: 14px;
   height: 14px;
 }
+.fyi-toolbar .fyi-lines .icon {
+  width: 18px;
+  height: 18px;
+}
 
 .fyi-toolbar button:disabled,
 .fyi-item button.fyi-seen:disabled {
@@ -1606,6 +1610,25 @@ a.grow:hover .grow-l {
 }
 .fyi-open .row-meta {
   margin-inline-start: 31px;
+}
+/* Indentation and aligned columns stay as sent. */
+.fyi-open .row-body {
+  white-space: pre-wrap;
+}
+/* Digest bodies are whole unless the reader chose five lines. */
+.fyi-open .row-body,
+.fyi-list--compressed .row-body[data-resizing] {
+  display: block;
+  -webkit-line-clamp: none;
+}
+.fyi-list--compressed .row-body {
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+}
+.fyi-toolbar > .fyi-lines {
+  justify-content: center;
+  min-width: 32px;
+  padding: 0;
 }
 
 .fyi-seen {
