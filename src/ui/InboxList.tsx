@@ -9,6 +9,8 @@ import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
 import type { Dismissal } from '../state/store';
 import { answerForm, body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, seenKeepsOpen, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import { DismissProgress } from './DismissProgress';
+import type { ImportanceLine } from '../state/importance';
+import { ImportanceWords, RowShell, type MarkWrite } from './QuietControl';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
 import { useDateKey } from './listHooks';
@@ -49,6 +51,11 @@ export const InboxList = memo(function InboxList(props: {
   /** A message's submission in flight or failed, shown on its row. */
   submission: (key: string) => 'sending' | 'failed' | null;
   loaded: boolean;
+  /** Not pressing: what a row's priority line carries, and the tap. */
+  importance?: {
+    line: (key: string, priority: Row['priority']) => ImportanceLine | undefined;
+    onMark: (key: string, mark: MarkWrite) => void;
+  };
   onTab: (t: Tab) => void;
   onOpen: (key: string) => void;
   onSettings: () => void;
@@ -83,6 +90,7 @@ export const InboxList = memo(function InboxList(props: {
     const row = el.closest<HTMLElement>('[data-row-key]');
     if (!row) return void (focused.current = null);
     const control = el === row ? null : el.matches('[data-testid="row"]') ? '[data-testid="row"]'
+      : el.matches('.row-hit') ? '.row-hit' : el.matches('.quiet-control') ? '.quiet-control'
       : el.matches('.progress-dismiss button') ? '.progress-dismiss button' : null;
     focused.current = control || el === row ? { el, row: row.dataset.rowKey!, control } : null;
   };
@@ -127,6 +135,7 @@ export const InboxList = memo(function InboxList(props: {
   const split = props.split;
   const view = useCallback((key: string) => actions.current.split?.onView(key), []);
   const acknowledge = useCallback((key: string) => actions.current.split?.onAcknowledge(key), []);
+  const mark = useCallback((key: string, value: MarkWrite) => actions.current.importance?.onMark(key, value), []);
   const shared = [dateKey, props.tab, props.progressDismissal, props.canWrite, props.session, openMessage, openReply, onDismissFocus, !!split];
   const sameShared = shared.every((d, i) => d === drawn.current.shared[i]);
   const previous = sameShared ? drawn.current.rows : new Map<object, Drawn>();
@@ -141,8 +150,9 @@ export const InboxList = memo(function InboxList(props: {
     const dismissal = isProgress(r.message.payload) ? props.dismissals.get(r.key) : undefined;
     const viewed = split ? split.viewed(r.key) : true;
     const canAck = split ? split.canAcknowledge(r.key) : false;
+    const line = props.importance?.line(r.key, r.priority);
     const held = previous.get(r);
-    if (held && held.selected === selected && held.unread === unread && held.seen === seen && held.needsAnswer === needsAnswer &&
+    if (held && held.line?.line === line?.line && held.line?.write === line?.write && held.selected === selected && held.unread === unread && held.seen === seen && held.needsAnswer === needsAnswer &&
       held.submission === submission && held.dismissal === dismissal && held.viewed === viewed && held.canAck === canAck) {
       now.set(r, held);
       return held.node;
@@ -150,12 +160,13 @@ export const InboxList = memo(function InboxList(props: {
     const node = (
       <RowWithActions
         key={r.key} row={r} dateKey={dateKey} selected={selected} unread={unread} seen={seen} needsAnswer={needsAnswer}
+        line={line} onMark={mark}
         tab={props.tab} submission={submission} onOpen={openMessage} dismissal={dismissal}
         progressDismissal={props.progressDismissal} canWrite={props.canWrite} session={props.session} onDismissFocus={onDismissFocus}
         split={split ? { viewed, canAck, onView: view, onAcknowledge: acknowledge } : undefined}
       />
     );
-    now.set(r, { selected, unread, seen, needsAnswer, submission, dismissal, viewed, canAck, node });
+    now.set(r, { line, selected, unread, seen, needsAnswer, submission, dismissal, viewed, canAck, node });
     return node;
   };
   const replyRow = (e: ReplyRow) => {
@@ -328,6 +339,7 @@ interface Drawn {
   viewed?: boolean;
   canAck?: boolean;
   quote?: string | null;
+  line?: ImportanceLine;
 }
 
 function ListHeading(props: { title: string; note?: string }) {
@@ -343,6 +355,7 @@ function RowWithActions(props: {
   row: Row; dateKey: string; selected: boolean; unread: boolean; seen: boolean; needsAnswer: boolean; tab: Tab;
   submission: 'sending' | 'failed' | null; onOpen: (key: string) => void; dismissal: Dismissal | undefined;
   progressDismissal: boolean; canWrite: boolean; session: ClientSession; onDismissFocus: (button: HTMLButtonElement) => void;
+  line: ImportanceLine | undefined; onMark: (key: string, mark: MarkWrite) => void;
   split?: { viewed: boolean; canAck: boolean; onView: (key: string) => void; onAcknowledge: (key: string) => void };
 }) {
   const r = props.row;
@@ -350,7 +363,7 @@ function RowWithActions(props: {
   return (
     <div class={split ? 'row-with-actions row-with-actions--split' : 'row-with-actions'} data-row-key={`m:${r.key}`}>
       <MessageRow
-        dateKey={props.dateKey} message={r.message} messageKey={r.key} priority={r.priority} history={r.history}
+        dateKey={props.dateKey} message={r.message} messageKey={r.key} priority={r.priority} line={props.line} onMark={props.onMark} canWrite={props.canWrite} history={r.history}
         selected={props.selected} unread={props.unread} seen={props.seen} needsAnswer={props.needsAnswer}
         tab={props.tab} submission={props.submission} onOpen={props.onOpen} ack={!!split}
         unseen={split ? !split.viewed : !props.seen && r.message.terminal === null && (answerForm(r.message.payload).kind === 'seen' || seenKeepsOpen(r.message))}
@@ -412,7 +425,11 @@ const MessageRow = memo(function MessageRow(props: {
   unseen?: boolean;
   /** The checkmark reads Acknowledged. */
   ack?: boolean;
+  line?: ImportanceLine;
+  onMark: (key: string, mark: MarkWrite) => void;
+  canWrite: boolean;
 }) {
+  const ids = useId();
   const m = props.message;
   const type = messageType(m.payload);
   const sender = senderLabel(m);
@@ -430,26 +447,27 @@ const MessageRow = memo(function MessageRow(props: {
   if (props.priority === 'alarm') meta.push('Alarm');
   else if (props.priority === 'urgent') meta.push('Urgent');
   if (props.priority === 'high') meta.push('High priority');
+  const labels = meta.length;
   if (props.priority && props.needsAnswer) meta.push('Needs an answer');
   if (m.terminal?.retracted) meta.push('Retracted');
   else if (m.terminal?.state === 'expired') meta.push('Expired');
   else if (m.terminal?.state === 'cleared') meta.push('Cleared');
   return (
-    <button
-      type="button"
-      class={cls.join(' ')}
-      aria-current={props.selected ? 'true' : undefined}
-      onClick={() => props.onOpen(props.messageKey)}
-      data-testid="row"
-    >
-      <span class="row-head">
+    <RowShell split={!!props.line} // The row's name is what it would be without the control.
+    label={['head', 'title', 'label', 'marked', 'rest', 'body'].map((part) => `${ids}-${part}`).join(' ')} button={{
+      class: cls.join(' '),
+      'aria-current': props.selected ? 'true' : undefined,
+      onClick: () => props.onOpen(props.messageKey),
+      'data-testid': 'row',
+    }}>
+      <span class="row-head" id={`${ids}-head`}>
         <span class="initials" aria-hidden="true">
           {initials(sender)}
         </span>
         <span class="sender">{sender}{viaSuffix(sender, m.v2?.via)}{isProcessNotice(m) && ' · Automated notice'}</span>
         <span class="time">{friendlyTime(postedAt(m))}</span>
       </span>
-      <span class="row-title">
+      <span class="row-title" id={`${ids}-title`}>
         <span class={tile ? `row-symbol row-tile row-tile--${tile}` : 'row-symbol'}>
           <Icon name={rowIcon} />
         </span>
@@ -466,9 +484,17 @@ const MessageRow = memo(function MessageRow(props: {
         {props.seen && props.ack && <span class="visually-hidden">Acknowledged</span>}
         {props.unseen && <span class="visually-hidden">Unseen</span>}
       </span>
-      {meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span>}
-      {body(m) && <span class="row-body"><Markdown text={body(m)} links={false} /></span>}
-    </button>
+      {!props.line ? meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span> : (
+        // The control sits right after the priority label, so both stay on its line.
+        <span class="row-meta">
+          {labels > 0 && <><span id={`${ids}-label`}>{meta[0]}</span>{' · '}</>}
+          <ImportanceWords value={props.line} offer="not_pressing" markedId={`${ids}-marked`} disabled={!props.canWrite}
+            onMark={(value) => props.onMark(props.messageKey, value)} />
+          {meta.length > labels && <span id={`${ids}-rest`}> · {meta.slice(labels).join(' · ')}</span>}
+        </span>
+      )}
+      {body(m) && <span class="row-body" id={`${ids}-body`}><Markdown text={body(m)} links={false} /></span>}
+    </RowShell>
   );
 });
 

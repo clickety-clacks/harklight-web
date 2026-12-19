@@ -89,6 +89,7 @@ function toHeld(item: Item, personId: string | null): HeldMessage {
       seen: item.seen,
       ...(item.viewed !== undefined ? { viewed: item.viewed } : {}),
       progressDismissed: item.progress_dismissed === true,
+      ...(item.importance_mark ? { importanceMark: item.importance_mark } : {}),
       ...(item.next_update_due_at_ms !== undefined ? { progressDueAt: item.next_update_due_at_ms } : {}),
       ...(item.progress_updated_at_ms !== undefined ? { progressUpdatedAt: item.progress_updated_at_ms } : {}),
       ...(item.chat.closes_at_ms !== undefined ? { chatClosesAt: item.chat.closes_at_ms } : {}),
@@ -124,6 +125,11 @@ export function applyItem(s: State, model: Model, item: Item): boolean {
   const thread = s.threads.get(key);
   const held = toHeld(item, model.personId);
   s.messages.set(key, held);
+  // A mark that changes settles what a lost answer left unsaid.
+  if (prev && prev.v2?.importanceMark !== held.v2!.importanceMark && s.markWrites.get(key) === 'failed') {
+    s.markWrites = new Map(s.markWrites);
+    s.markWrites.delete(key);
+  }
   if (thread) {
     const retracted = item.terminal?.state === 'retracted';
     const availability = held.v2!.availability ?? thread.availability;

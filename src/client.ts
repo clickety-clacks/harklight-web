@@ -1,12 +1,13 @@
 // What the UI asks of the tab's connection to the Server: the client API v2
 // session (src/v2/session.ts) provides it.
 
+import type { OpenContext } from './state/importance';
 import type { State } from './state/store';
 import type { ChatSend, HeldMessage, Json } from './state/types';
 import type { FocusScreen } from './v2/focus';
 import type { NotificationOpenResult } from './v2/browserPush';
 
-export type ShowDestination = { target: 'message' | 'chat'; key: string } | { target: 'url'; url: string };
+export type ShowDestination = { target: 'message' | 'chat'; key: string; from?: 'notification' } | { target: 'url'; url: string };
 
 export interface ClientSession {
   start(): void;
@@ -28,6 +29,10 @@ export interface ClientSession {
   /** Mark items Seen (viewed) for this person on every client. Agents are
    * never told. Does nothing on a Server without it. */
   markSeen?(ms: HeldMessage[]): Promise<void>;
+  /** Mark a message not pressing or buried, or `none` to undo. */
+  setImportance?(m: HeldMessage, mark: 'not_pressing' | 'buried' | 'none', context: OpenContext): Promise<void>;
+  /** The person opened a message's own view. Sent only where the account takes it. */
+  reportOpened?(m: HeldMessage, context: OpenContext): void;
   /** Clear completed: dismiss these Progress bars. */
   dismissProgressAll?(ms: HeldMessage[]): Promise<boolean>;
   readConversation(m: HeldMessage): void;

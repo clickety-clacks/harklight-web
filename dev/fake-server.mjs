@@ -14,7 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { fixture, formFixture } from './fixture.mjs';
-import { serveV2, syncV2, v2Control, v2DropAll, v2Feeds, v2Tick } from './fake-v2.mjs';
+import { effectiveScore, serveV2, syncV2, v2Control, v2DropAll, v2Feeds, v2Tick } from './fake-v2.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -213,7 +213,9 @@ function listItemsOf(w) {
     };
     (unread.length ? active : history).push(reply);
   }
-  const order = (a, b) => b.at - a.at;
+  // With importance feedback on, waiting messages are served in score order, as the ranker's are.
+  const scoreOf = (it) => effectiveScore(w, w.messages.get(key(it.sender_id, it.message_id)));
+  const order = (a, b) => (w.importance ? scoreOf(b) - scoreOf(a) : 0) || b.at - a.at;
   const tag = (list, state) => list.sort(order).map(({ at, ...it }) => ({ ...it, free_section: { state, group: 'common' } }));
   return [...tag(active, 'active'), ...tag(history, 'history')];
 }
@@ -323,6 +325,11 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
         v2DropAll(world);
         world = createWorld(body.now ?? Date.now(), forms);
         world.uploadCap = UPLOAD_CAP;
+        return json(res, 200, { ok: true });
+      case 'clear':
+        // An empty account, for tests that place every message themselves.
+        world.messages.clear();
+        syncV2(world);
         return json(res, 200, { ok: true });
       case 'choice-notes':
         world.choiceNotes = body.on === true;

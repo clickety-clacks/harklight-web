@@ -2185,6 +2185,41 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
   text-decoration: underline;
   overflow-wrap: anywhere;
 }
+
+/* ---------- Not pressing and Buried: quiet words on their own line ---------- */
+.quiet-control {
+  position: relative;
+  z-index: 1;
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.quiet-control:disabled, .quiet-control[aria-disabled='true'] { cursor: default; }
+.row-holder, .row-holder.fyi-open { position: relative; }
+.row-hit {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.row-holder > .row-meta { align-self: flex-start; }
+.msg-mark {
+  margin: 0;
+  font-family: var(--type-message-sender-family);
+  font-size: var(--type-message-sender-size);
+  font-weight: var(--type-message-sender-weight);
+  letter-spacing: var(--type-message-sender-tracking);
+  color: var(--muted);
+}
 /* Markdown, as the app shows it: every block is a line; a message body spaces
    its lines by half the text size. Addresses in it style like other links. */
 .md-line {
