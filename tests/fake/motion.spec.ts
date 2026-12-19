@@ -728,8 +728,8 @@ test('with reduced motion an arriving agent message only fades', async ({ page }
   await expect(turn).toHaveCSS('opacity', '1');
 });
 
-async function longChat(page: Page) {
-  await openLisbon(page, 1280, 520);
+async function longChat(page: Page, height = 520) {
+  await openLisbon(page, 1280, height);
   for (let i = 0; i < 12; i++) await agentSays(page, `older line ${i} ` + 'filler '.repeat(12));
   await expect(page.locator('.turn').filter({ hasText: 'older line 11' })).toBeVisible();
   await settled(page);
@@ -813,9 +813,9 @@ test('a long and a short message arriving in one update scroll once', async ({ p
 });
 
 /** The reader is at the bottom; the list then gets shorter; a reply arrives: it is fully in view and rises, not the quiet fade. */
-async function shrinkThenReply(page: Page, shrink: () => Promise<void>) {
+async function shrinkThenReply(page: Page, shrink: () => Promise<void>, height = 520) {
   await watchArrivals(page);
-  await longChat(page);
+  await longChat(page, height);
   const known = (await rises(page)).length;
   await shrink();
   await page.waitForTimeout(200);
@@ -859,4 +859,12 @@ test('arrivals held for your own send are let go together: same distance, spacin
   const r = (await rises(page)).slice(known);
   expect(r.length).toBe(2);
   expect(r[1].dy).toBe(r[0].dy);
+});
+
+test('dragging the window shorter in quick steps keeps a reader at the bottom: the reply is in view and rises', async ({ page }) => {
+  await shrinkThenReply(page, async () => {
+    for (let h = 800; h >= 500; h -= 12) {
+      await page.setViewportSize({ width: 1280, height: h });
+    }
+  }, 800);
 });

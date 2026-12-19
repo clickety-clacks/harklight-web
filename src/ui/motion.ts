@@ -363,7 +363,8 @@ const watched = new WeakMap<HTMLElement, { at: boolean; h: number }>();
 export function followBottom(list: HTMLElement): () => void {
   const s = { at: atBottom(list), h: list.clientHeight };
   watched.set(list, s);
-  const onScroll = () => { s.at = atBottom(list); };
+  // With the height last seen: a resize the observer has not reported yet must not read as a scroll away.
+  const onScroll = () => { s.at = contentBottom(list) - list.scrollTop - s.h < 48; };
   list.addEventListener('scroll', onScroll, { passive: true });
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
     if (list.clientHeight === s.h) return;
