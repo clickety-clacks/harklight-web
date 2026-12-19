@@ -485,7 +485,7 @@ for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as 
     await expect(card.locator('.fyi-marker [aria-hidden=true]').filter({ hasText: 'Blocker' })).toBeVisible();
     await expect(card).toHaveAccessibleDescription(/Includes a blocker.*Includes Urgent/);
     await expect(card.locator('.fyi-importance .icon')).toHaveCount(2);
-    await expect(card.locator('[role=listitem]')).toHaveCount(4);
+    await expect(card.locator('.fyi-preview')).toHaveText('• Build shipped with fixes\n• Read the notes and status\n• All checks passed\n• Ready for review', { useInnerText: true });
     await expect(card.locator('strong')).toHaveText('Build shipped');
     await expect(card.locator('em')).toHaveText('fixes');
     await expect(card.locator('code')).toHaveText('status');
@@ -497,8 +497,8 @@ for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as 
     expect(preview!.y).toBeGreaterThan(marker!.y);
     const lineHeight = await card.locator('.fyi-preview').evaluate(el => parseFloat(getComputedStyle(el).lineHeight));
     expect(preview!.height).toBeLessThanOrEqual(4 * lineHeight + 1);
-    const fourthLine = await card.locator('[role=listitem]').last().boundingBox();
-    expect(fourthLine!.y + fourthLine!.height).toBeLessThanOrEqual(preview!.y + preview!.height + 1);
+    // All four lines fit inside the clamp.
+    expect(await card.locator('.fyi-preview').evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
     await page.screenshot({ path: `../evidence/digest-parity-${width}-${colorScheme}.png`, fullPage: true });
     await card.click();
     await expect(page.getByRole('heading', { name: 'FYIs', exact: true })).toBeVisible();

@@ -1,7 +1,7 @@
 {
   "name": "harklight-web",
   "private": true,
-  "version": "0.2.59",
+  "version": "0.2.60",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -15,6 +15,11 @@
   },
   "dependencies": {
     "@fontsource/fraunces": "^5.3.0",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-gfm-strikethrough": "^2.0.1",
+    "mdast-util-gfm-table": "^2.0.1",
+    "micromark-extension-gfm-strikethrough": "^2.1.0",
+    "micromark-extension-gfm-table": "^2.1.2",
     "preact": "^11.2.0"
   },
   "devDependencies": {

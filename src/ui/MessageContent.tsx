@@ -1,10 +1,11 @@
 import { useDateBoundary } from './useDateBoundary';
 import { useEffect, useState } from 'preact/hooks';
-import { body, chatTime, initials, isProcessNotice, messageType, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
+import { body, chatTime, initials, isProcessNotice, isProgress, messageType, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import type { HeldMessage } from '../state/types';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 import { linkify } from './linkify';
+import { Markdown } from './Markdown';
 
 export function MessageHeading({ message, timestamp }: {
   message: HeldMessage;
@@ -15,7 +16,7 @@ export function MessageHeading({ message, timestamp }: {
   const heading = (
     <h2 class="msg-title" tabIndex={-1}>
       <Icon name={TYPE_ICON[messageType(message.payload)]} />
-      <span>{title(message)}</span>
+      <span>{isProgress(message.payload) ? title(message) : <Markdown text={title(message)} />}</span>
     </h2>
   );
   return (
@@ -62,7 +63,7 @@ export function MessageContent(p: { message: HeldMessage; attachments: boolean; 
   const text = body(p.message);
   return (
     <>
-      {text && <p class="msg-body">{linkify(text)}</p>}
+      {text && <p class="msg-body">{isProgress(p.message.payload) ? linkify(text) : <Markdown text={text} spaced />}</p>}
       {p.message.files.length > 0 && (
         <div class="files">
           {p.message.files.map((file, i) => (
