@@ -73,7 +73,7 @@ export function morph(target: Target, from: Snap | null, kind: 'chat' | 'answer'
   if (reducedMotion()) return void fade(first, token('--hk-motion-reduced', 200));
   const start = first.getBoundingClientRect();
   if (!fresh || !start.width || !start.height) return void fade(first, token('--hk-motion-answer', 420));
-  const duration = token(kind === 'chat' ? '--hk-motion-chat' : '--hk-motion-answer', kind === 'chat' ? 850 : 440);
+  const duration = token(kind === 'chat' ? '--hk-motion-chat' : '--hk-motion-answer', kind === 'chat' ? 700 : 440);
   const easing = ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)');
   const textOf = (el: HTMLElement) => el.querySelector<HTMLElement>(kind === 'chat' ? '.turn-text' : '.an-text') ?? el;
 
@@ -364,12 +364,12 @@ export function followBottom(list: HTMLElement): () => void {
   const s = { at: atBottom(list), h: list.clientHeight };
   watched.set(list, s);
   // With the height last seen: a resize the observer has not reported yet must not read as a scroll away.
-  const onScroll = () => { s.at = contentBottom(list) - list.scrollTop - s.h < 48; };
+  const onScroll = () => { if (!gliding.has(list)) s.at = contentBottom(list) - list.scrollTop - s.h < 48; };
   list.addEventListener('scroll', onScroll, { passive: true });
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
     if (list.clientHeight === s.h) return;
     s.h = list.clientHeight;
-    if (s.at) toBottom(list);
+    if (s.at && !gliding.has(list)) toBottom(list); // a glide in progress keeps aiming at the bottom, wherever it now is
   }) : null;
   ro?.observe(list);
   return () => { list.removeEventListener('scroll', onScroll); ro?.disconnect(); watched.delete(list); };
@@ -381,6 +381,7 @@ export function followBottom(list: HTMLElement): () => void {
  * otherwise the layout is measured now, so a scroll whose event has not fired yet counts.
  */
 export function following(list: HTMLElement): boolean {
+  if (gliding.has(list)) return true; // on its way to the bottom
   const s = watched.get(list);
   if (s && list.clientHeight !== s.h) return s.at;
   return atBottom(list);
@@ -390,6 +391,96 @@ export function following(list: HTMLElement): boolean {
 export const toBottom = (list: HTMLElement) => {
   list.scrollTop = Math.max(0, contentBottom(list) - list.clientHeight);
 };
+
+const gliding = new WeakMap<HTMLElement, ((cancelled: boolean) => void)[]>();
+/** The history is gliding to the bottom now. */
+export const isGliding = (list: HTMLElement) => gliding.has(list);
+
+/** A CSS cubic-bezier() as a function of progress; linear when it cannot be read. */
+function bezier(spec: string): (t: number) => number {
+  const m = /cubic-bezier\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\)/.exec(spec);
+  if (!m) return (t) => t;
+  const [x1, y1, x2, y2] = m.slice(1).map(Number);
+  const at = (a: number, b: number, u: number) => 3 * a * (1 - u) * (1 - u) * u + 3 * b * (1 - u) * u * u + u * u * u;
+  return (x) => {
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      if (at(x1, x2, mid) < x) lo = mid;
+      else hi = mid;
+    }
+    return at(y1, y2, (lo + hi) / 2);
+  };
+}
+
+/**
+ * Scroll the list to its bottom as a glide instead of a snap. The end is read
+ * from the layout on every frame, so the list growing or shrinking meanwhile
+ * still ends at the bottom. `done` runs the moment it ends (true when the
+ * person's own scroll took over, which stops the glide at once). A glide that
+ * is already running is joined. Returns false when there is nothing to travel
+ * (the space is already there) or motion is reduced: the caller then acts now.
+ */
+export function glideBottom(list: HTMLElement, ms: number, easing: string, done?: (cancelled: boolean) => void): boolean {
+  const running = gliding.get(list);
+  if (running) {
+    if (done) running.push(done);
+    return true;
+  }
+  const end = () => Math.max(0, contentBottom(list) - list.clientHeight);
+  const from = list.scrollTop;
+  if (reducedMotion() || typeof requestAnimationFrame !== 'function' || end() - from <= 0.5) return false;
+  const callbacks: ((cancelled: boolean) => void)[] = done ? [done] : [];
+  gliding.set(list, callbacks);
+  const f = bezier(easing);
+  const t0 = performance.now();
+  let raf = 0;
+  let over = false;
+  let set = from; // where this glide last put the list: anywhere else is the person's own scroll
+  const stopKeys = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
+  // Typing in the field is not scrolling (a space or an arrow there moves the cursor, not the history).
+  const onKey = (e: KeyboardEvent) => { if (stopKeys.includes(e.key) && !(e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) finish(true); };
+  const onPerson = () => finish(true);
+  const finish = (cancelled: boolean) => {
+    if (over) return;
+    over = true;
+    cancelAnimationFrame(raf);
+    clearTimeout(guard);
+    list.removeEventListener('wheel', onPerson);
+    list.removeEventListener('touchstart', onPerson);
+    list.removeEventListener('pointerdown', onPerson);
+    document.removeEventListener('keydown', onKey);
+    gliding.delete(list);
+    if (!cancelled && list.isConnected) {
+      toBottom(list);
+      const s = watched.get(list);
+      if (s) s.at = true;
+    }
+    for (const cb of callbacks) cb(cancelled);
+  };
+  const tick = (now: number) => {
+    if (!list.isConnected) return finish(true);
+    if (Math.abs(list.scrollTop - set) > 2) return finish(true);
+    const p = Math.max(0, Math.min(1, (now - t0) / ms));
+    if (p >= 1) return finish(false);
+    list.scrollTop = from + (end() - from) * f(p);
+    set = list.scrollTop;
+    raf = requestAnimationFrame(tick);
+  };
+  list.addEventListener('wheel', onPerson, { passive: true });
+  list.addEventListener('touchstart', onPerson, { passive: true });
+  list.addEventListener('pointerdown', onPerson, { passive: true });
+  document.addEventListener('keydown', onKey);
+  const guard = setTimeout(() => finish(false), ms + 400); // a tab in the background does not run frames
+  raf = requestAnimationFrame(tick);
+  return true;
+}
+
+/** Your own send: the history glides to the bottom while the prompt flies, ending together. */
+export function followSend(list: HTMLElement): void {
+  if (!glideBottom(list, token('--hk-motion-chat', 700), ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)'))) toBottom(list);
+}
 
 /**
  * An agent message that arrives in an open chat comes on screen like a sent one,
@@ -407,26 +498,38 @@ export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
   if (typeof el.animate !== 'function') return;
   const list = el.closest<HTMLElement>('.turns');
   const go = (held: boolean) => {
+    
     if (!el.isConnected) return;
     el.style.visibility = '';
     if (place === 'fade' || !list || (held && !following(list)) || reducedMotion()) return fade(el, token('--hk-motion-reduced', 200));
-    toBottom(list); // the same place the list's own scroll takes it to, so it makes no second move
-    if (arriveDy === null) {
-      arriveDy = list.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
-      queueMicrotask(() => { arriveDy = null; });
-    }
-    const dy = arriveDy;
-    if (dy <= 0) return fade(el, token('--hk-motion-reduced', 200));
-    const duration = token('--hk-motion-chat', 850);
-    const common = { duration, fill: 'backwards' as const };
-    el.dataset.rising = '';
-    const runs = [
-      el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { ...common, easing: ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)') }),
-      el.animate([{ opacity: 0 }, { opacity: 1 }], { ...common, easing: 'ease-out' }),
-    ];
-    const end = () => { delete el.dataset.rising; };
-    void Promise.allSettled(runs.map((r) => r.finished)).then(end);
-    setTimeout(() => { runs.forEach((r) => r.cancel()); end(); }, duration + 600);
+    const rise = () => {
+      toBottom(list); // the same place the list's own scroll takes it to, so it makes no second move
+      if (arriveDy === null) {
+        arriveDy = list.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
+        queueMicrotask(() => { arriveDy = null; });
+      }
+      const dy = arriveDy;
+      if (dy <= 0) return fade(el, token('--hk-motion-reduced', 200));
+      const duration = token('--hk-motion-chat', 700);
+      const common = { duration, fill: 'backwards' as const };
+      el.dataset.rising = '';
+      const runs = [
+        el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { ...common, easing: ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)') }),
+        el.animate([{ opacity: 0 }, { opacity: 1 }], { ...common, easing: 'ease-out' }),
+      ];
+      const end = () => { delete el.dataset.rising; };
+      void Promise.allSettled(runs.map((r) => r.finished)).then(end);
+      setTimeout(() => { runs.forEach((r) => r.cancel()); end(); }, duration + 600);
+    };
+    // First the history glides up to open the space (the message keeps its place, unseen), then the message rises into it.
+    const glide = glideBottom(list, token('--hk-motion-glide', 250), ease('--hk-ease-glide', 'cubic-bezier(0.45, 0, 0.55, 1)'), (cancelled) => {
+      if (!el.isConnected) return;
+      el.style.visibility = '';
+      if (cancelled) fade(el, token('--hk-motion-reduced', 200)); // the person took over the scroll
+      else rise();
+    });
+    if (glide) el.style.visibility = 'hidden';
+    else rise();
   };
   if (!morphing()) return go(false);
   el.style.visibility = 'hidden';
