@@ -823,6 +823,7 @@ dialog[open]:not(.hk-exit)::backdrop {
   overflow-wrap: anywhere;
 }
 .turn--me {
+  padding-bottom: 10px; /* the status line's own spacing below its text: the space under the last line matches the space above the first */
   background: var(--raised);
   border: var(--line-width) solid var(--line);
 }
