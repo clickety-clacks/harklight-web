@@ -2,7 +2,7 @@
 
 /* ---------- motion: one family, tuned here ---------- */
 :root {
-  --hk-motion-chat: 550ms; /* the chat field becoming its sent bubble (laziest) */
+  --hk-motion-chat: 850ms; /* the chat field becoming its sent bubble (laziest) */
   --hk-motion-answer: 440ms; /* a chosen answer becoming the answered card */
   --hk-motion-push: 220ms; /* a screen arriving */
   --hk-motion-push-distance: 14px;
