@@ -280,6 +280,20 @@ export function Chat(p: ChatProps) {
     sendScroll.current = false;
   }, [turns.length, pending.length, p.replyTarget, targetAvailable]);
 
+  // The field fits its text however that changed: typing, a send that empties it, a restored draft.
+  // Before the send's effect below, so its glide measures the history at its final size.
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = 'auto';
+      if (el.value) el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+    };
+    fit();
+    // A narrow chat mounts before its dialog is shown, with nothing to measure yet: fit once it is, before paint.
+    if (!el.offsetHeight) queueMicrotask(fit);
+  }, [text, p.open, p.available]);
+
   // The sent message is what the field turns into: before the first paint of
   // its row it is held hidden, the field's ghost travels to it, then it shows.
   useLayoutEffect(() => {
@@ -487,12 +501,7 @@ export function Chat(p: ChatProps) {
               placeholder="Write a message…"
               aria-label="Write a message"
               value={text}
-              onInput={(e) => {
-                const el = e.currentTarget as HTMLTextAreaElement;
-                setText(el.value);
-                el.style.height = 'auto';
-                el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-              }}
+              onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
                   e.preventDefault();
