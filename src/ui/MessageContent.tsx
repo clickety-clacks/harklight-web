@@ -4,6 +4,7 @@ import { body, chatTime, initials, isProcessNotice, messageType, senderLabel, ti
 import type { HeldMessage } from '../state/types';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
+import { linkify } from './linkify';
 
 export function MessageHeading({ message, timestamp }: {
   message: HeldMessage;
@@ -61,7 +62,7 @@ export function MessageContent(p: { message: HeldMessage; attachments: boolean; 
   const text = body(p.message);
   return (
     <>
-      {text && <p class="msg-body">{text}</p>}
+      {text && <p class="msg-body">{linkify(text)}</p>}
       {p.message.files.length > 0 && (
         <div class="files">
           {p.message.files.map((file, i) => (
