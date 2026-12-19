@@ -22,6 +22,7 @@ import type { ChatSend, HeldMessage, Json } from '../state/types';
 import { selectionsOf, type Draft } from '../ui1/form';
 import { keepSubmission, ui1Doc } from '../ui1/submissions';
 import { parseUi1Limits } from '../ui1/validate';
+import type { OpenContext } from '../state/importance';
 import { ErrorLog, type ErrorDetails } from './errorLog';
 import { browserDeviceName, FocusReporter, type FocusScreen } from './focus';
 import { ApiError, call, NetworkError, newKey, seg, type ApiDeps, type Response2 } from './http';
@@ -160,6 +161,9 @@ export class V2Session {
   /** Answers resent once already after an unknown outcome (by key). */
   private autoResent = new Set<string>();
   private answerWaiting = new Set<string>();
+  /** Whether GET /v2/me has been read: until then it is not known if opens are reported. */
+  private meRead = false;
+  private heldOpens: (() => void)[] = [];
 
   constructor(private deps: V2Deps) {
     this.log = deps.log ?? new ErrorLog();
@@ -271,7 +275,7 @@ export class V2Session {
       if (!current()) return 'unavailable';
       const { item_id: id } = (response.body ?? {}) as { item_id?: unknown };
       if (typeof id !== 'string' || !id) return 'unavailable';
-      const navigate = await this.prepareShow(id, 'message', current, true);
+      const navigate = await this.prepareShow(id, 'message', current, true, 'notification');
       if (!navigate || !current()) return 'unavailable';
       navigate();
       return 'opened';
@@ -284,7 +288,7 @@ export class V2Session {
 
   /** Prepare navigation without holding the Focus PUT lock across the item read. */
   private async prepareShow(itemId: string, target: 'message' | 'chat', owns: () => boolean,
-    freshQuestion = false): Promise<(() => void) | undefined> {
+    freshQuestion = false, from?: 'notification'): Promise<(() => void) | undefined> {
     if (!owns() || !this.showNavigation || this.stopped) return;
     const generation = this.scopeGeneration;
     let key = this.model.keyFor(itemId);
@@ -306,12 +310,14 @@ export class V2Session {
     const navigate = this.showNavigation;
     if (key && navigate && owns() && !this.stopped) {
       const selected = key;
-      return () => navigate({ target, key: selected });
+      return () => navigate({ target, key: selected, ...(from ? { from } : {}) });
     }
   }
 
   /** Try now instead of waiting, for example when the network comes back. */
   nudge(foreground = false): void {
+    // The switch can be turned off while the tab is away.
+    if (foreground && !this.stopped && this.store.state.importanceFeedback) void this.readMe();
     if (foreground && this.feedFault) return this.tryAgain();
     if (foreground && !this.stopped && this.internalFaults.size > 0) this.retryAutomaticRequests();
     if (foreground && this.store.state.connection === 'inactive' && !this.pausePolling && !this.left) {
@@ -630,8 +636,11 @@ export class V2Session {
         s.progressDismissal = me.progressDismissal;
         s.personSeen = me.viewed;
         s.bulkProgressDismissal = me.bulkProgressDismissal;
+        s.importanceFeedback = me.importanceFeedback;
         s.fileLimits = { inline: me.inlineBudget, cap: me.uploadCap, ...(ui1 ? { ui1 } : {}) };
       });
+      this.meRead = true;
+      for (const report of this.heldOpens.splice(0)) report();
       return me;
     } catch {
       return null;
@@ -778,6 +787,7 @@ export class V2Session {
     this.watchLiveness(es);
     es.onopen = () => {
       if (es !== this.feed) return;
+      if (this.store.state.importanceFeedback && this.store.state.connection === 'reconnecting') void this.readMe();
       this.heard = Date.now();
       this.attempt = 0;
       this.store.update((s) => {
@@ -1126,6 +1136,54 @@ export class V2Session {
         throw e;
       }
     }
+  }
+
+  /** The person opened a message's own view. Recorded only; nothing is shown on failure. */
+  reportOpened(m: HeldMessage, context: OpenContext): void {
+    if (!this.meRead) {
+      this.heldOpens.push(() => this.reportOpened(m, context));
+      return;
+    }
+    if (!m.v2 || !this.store.state.importanceFeedback || this.stopped) return;
+    void call(this.api, `/items/${seg(m.v2.item_id)}/opened`, {
+      op: 'opened', method: 'POST', automatic: true, json: { request_revision: m.revision, context }, idempotencyKey: newKey(),
+    }).catch((e) => this.importanceFailed(e));
+  }
+
+  /** Not pressing, Buried, or `none` to undo. Shown as made until the Server answers with the item. */
+  async setImportance(m: HeldMessage, mark: 'not_pressing' | 'buried' | 'none', context: OpenContext): Promise<void> {
+    if (!m.v2 || !this.store.state.importanceFeedback || !this.canWrite(this.store.state)) return;
+    const key = keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id });
+    const w: FrozenWrite = {
+      type: 'v2', op: 'importance_mark', method: 'POST', path: `/items/${seg(m.v2.item_id)}/importance-mark`,
+      body: { mark, request_revision: m.revision, context }, key: newKey(),
+    };
+    const pending = { mark };
+    this.store.update((s) => { s.markPending = new Map(s.markPending).set(key, pending); });
+    const settle = () => this.store.update((s) => {
+      if (s.markPending.get(key) !== pending) return;
+      s.markPending = new Map(s.markPending);
+      s.markPending.delete(key);
+    });
+    await this.enqueue(key, async () => {
+      try {
+        const r = await this.write(w);
+        this.applyWrite(readWriteResult(r.body));
+      } catch (e) {
+        if (e instanceof ApiError && e.token === 'stale_request') await this.refreshItem(key);
+        this.importanceFailed(e);
+      } finally {
+        settle();
+      }
+    });
+  }
+
+  private importanceFailed(e: unknown): void {
+    if (!(e instanceof ApiError)) return;
+    if (e.status === 401) return this.ended();
+    if (e.token === 'account_paused') return this.inactive();
+    // Switched off, the routes are unknown ones: ask again what is offered.
+    if (e.status === 404) void this.readMe();
   }
 
   /** Read conversation history independently of a Seen write. */

@@ -89,6 +89,7 @@ function toHeld(item: Item, personId: string | null): HeldMessage {
       seen: item.seen,
       ...(item.viewed !== undefined ? { viewed: item.viewed } : {}),
       progressDismissed: item.progress_dismissed === true,
+      ...(item.importance_mark ? { importanceMark: item.importance_mark } : {}),
       ...(item.next_update_due_at_ms !== undefined ? { progressDueAt: item.next_update_due_at_ms } : {}),
       ...(item.progress_updated_at_ms !== undefined ? { progressUpdatedAt: item.progress_updated_at_ms } : {}),
       ...(item.chat.closes_at_ms !== undefined ? { chatClosesAt: item.chat.closes_at_ms } : {}),

@@ -85,6 +85,16 @@ function score(m) {
   return m.payload.urgency === 'now' ? 0.95 : m.payload.urgency === 'high' ? 0.75 : 0.4;
 }
 
+/** A mark applies only while the account has importance feedback, on an open message. */
+const markOf = (w, m) => (w.importance && !m.terminal ? m.mark : undefined);
+
+/** The score served: the ranker's, held down by Not pressing or up by Buried. */
+export function effectiveScore(w, m) {
+  const own = m.payload.x_rank && 'score' in m.payload.x_rank ? m.payload.x_rank.score : score(m);
+  const mark = markOf(w, m);
+  return mark === 'not_pressing' ? Math.min(own, 0.45) : mark === 'buried' ? Math.max(own, 0.8) : own;
+}
+
 /**
  * Rank from the world's placement (w.placement):
  * an item's key is its row's place, its section current or resolved, and an
@@ -100,8 +110,10 @@ function placementOf(w, m) {
   // selected ranking (the selected-ranking control) sends scores but no level.
   // Tests can set either directly with x_rank on a sent message (null omits it).
   const override = m.payload.x_rank ?? {};
-  const sc = 'score' in override ? override.score : m.payload.progress ? null : score(m);
-  const lv = 'level' in override ? override.level : w.selectedRanking || m.payload.progress ? null : levelOf(m);
+  const mark = markOf(w, m);
+  const sc = mark ? effectiveScore(w, m) : 'score' in override ? override.score : m.payload.progress ? null : score(m);
+  const lv = mark ? (mark === 'buried' ? 'high' : 'normal')
+    : 'level' in override ? override.level : w.selectedRanking || m.payload.progress ? null : levelOf(m);
   return {
     rank: {
       key: pad(at('message') + 1, 6),
@@ -270,6 +282,7 @@ function itemOf(w, m) {
       ? { acknowledged: m.seenRevision === m.revision, ...(w.viewedEnabled ? { seen: !m.shared && m.viewedRevision === m.revision } : {}) }
       : { seen: m.seenRevision === m.revision }),
     progress_dismissed: m.progressDismissed === true,
+    ...(markOf(w, m) ? { importance_mark: markOf(w, m) } : {}),
     ...(w.progressReminders && m.payload.progress !== undefined ? {
       progress_updated_at_ms: m.progressUpdatedAt ?? firstSeen.get(m),
       next_update_due_at_ms: m.progressDueAt ?? (m.progressUpdatedAt ?? firstSeen.get(m)) + 86_400_000,
@@ -462,6 +475,7 @@ export async function serveV2(req, res, url, w, ctx) {
         retention_days: 30,
       },
       features: { progress_dismissal: w.progressDismissal === true,
+        ...(w.importance ? { importance_feedback: true } : {}),
         ...(newShapes && w.viewedEnabled ? { seen: true } : {}),
         ...(w.progressReminders ? { progress_reminders: true } : {}),
         ...(w.bulkProgressDismissal ? { bulk_progress_dismissal: true } : {}), choice_notes: w.choiceNotes === true, ui1_selections: w.ui1Selections === true, server_matched_push_routing: true, priority_level_editing: true,
@@ -595,6 +609,19 @@ export async function serveV2(req, res, url, w, ctx) {
     return out;
   };
 
+  if (method === 'POST' && (sub === '/importance-mark' || sub === '/opened')) {
+    // Every attempt is kept, also while the routes are off.
+    (w.importanceRequests ??= []).push({ route: sub.slice(1), title: item.payload.title, body });
+    if (!w.importance) return fail(res, 404, 'not_found');
+    return idempotent(req, res, w, raw, () => {
+      if (body.request_revision !== item.revision) return [409, { error: 'stale_request', field: 'request_revision', retryable: false }];
+      if (sub === '/opened') return [200, { rev: v.rev }];
+      if (item.terminal || item.shared || item.payload.progress) return [400, { error: 'unsupported', retryable: false }];
+      if (body.mark === 'none') delete item.mark;
+      else item.mark = body.mark;
+      return [200, done()];
+    });
+  }
   if (method === 'POST' && sub === '/dismiss') {
     return idempotent(req, res, w, raw, () => {
       if (!w.progressDismissal || item.payload.message_type !== 'fyi' || !('progress' in item.payload)) return [400, { error: 'unsupported', retryable: false }];
@@ -934,6 +961,22 @@ export function v2Control(w, what, body) {
       const show = body.show;
       if (body.delivery !== 'sse') w.heldShow = { show, acceptedAt: Date.now() - (show.held_ms ?? 0) };
       if (body.delivery !== 'focus') for (const f of v.feeds) f.res.write(`event: show\ndata: ${JSON.stringify(show)}\n\n`);
+      return true;
+    }
+    case 'importance':
+      // The person's importance_feedback switch.
+      w.importance = body.on === true;
+      syncV2(w);
+      return true;
+    case 'importance-requests':
+      return w.importanceRequests ?? [];
+    case 'importance-mark': {
+      // The same person marks a message on another client.
+      const m = [...w.messages.values()].find((x) => x.payload?.title === body.title);
+      if (!m) return false;
+      if (body.mark === 'none') delete m.mark;
+      else m.mark = body.mark;
+      syncV2(w);
       return true;
     }
     case 'progress-dismissal':

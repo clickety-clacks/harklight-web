@@ -125,6 +125,8 @@ export interface Item {
   /** Seen: the person viewed the current request revision (features.viewed). */
   viewed?: boolean;
   progress_dismissed?: boolean;
+  /** The person's mark on an item (features.importance_feedback). */
+  importance_mark?: 'not_pressing' | 'buried';
   /** Progress: when its next update is due and when its latest was accepted (features.progress_reminders). */
   next_update_due_at_ms?: number;
   progress_updated_at_ms?: number;
@@ -479,6 +481,7 @@ export function readItem(v: unknown): Item | null {
       ? { seen: o.acknowledged, viewed: o.seen === true }
       : { seen: o.seen === true }),
     progress_dismissed: o.progress_dismissed === true,
+    ...(o.importance_mark === 'not_pressing' || o.importance_mark === 'buried' ? { importance_mark: o.importance_mark } : {}),
     ...(int(o.next_update_due_at_ms, 0) !== null ? { next_update_due_at_ms: o.next_update_due_at_ms as number } : {}),
     ...(int(o.progress_updated_at_ms, 0) !== null ? { progress_updated_at_ms: o.progress_updated_at_ms as number } : {}),
     ...(o.as === 'message' || o.as === 'knock' ? { as: o.as } : {}),
@@ -619,6 +622,8 @@ export interface Me {
   bulkProgressDismissal: boolean;
   /** The Server takes and serves a custom form answer's selections. */
   ui1Selections: boolean;
+  /** Not pressing, Buried and the open reports. */
+  importanceFeedback: boolean;
   personId: string | null;
   paused: boolean;
   /** Per-file upload cap in bytes, or null for none. */
@@ -652,6 +657,7 @@ export function readMe(v: unknown): Me | null {
     viewed: (api?.version ?? '') >= SEEN_VERSION && obj(o.features)?.seen === true,
     bulkProgressDismissal: obj(o.features)?.bulk_progress_dismissal === true && obj(o.features)?.progress_dismissal === true,
     ui1Selections: obj(o.features)?.ui1_selections === true,
+    importanceFeedback: obj(o.features)?.importance_feedback === true,
     personId: id(obj(o.principal)?.person_id),
     paused: obj(o.account)?.state === 'paused',
     uploadCap: int(cap, 0),

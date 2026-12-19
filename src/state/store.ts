@@ -63,6 +63,10 @@ export interface State {
   /** Clear completed goes in one request. */
   bulkProgressDismissal: boolean;
   dismissals: Map<string, Dismissal>;
+  /** GET /v2/me offers Not pressing and Buried, and takes open reports. */
+  importanceFeedback: boolean;
+  /** Marks and Undos on their way, by message key. */
+  markPending: Map<string, { mark: 'not_pressing' | 'buried' | 'none' }>;
   /** True while older inbox pages remain on the Server. */
   morePages: boolean;
   /** The first inbox page has arrived. */
@@ -89,6 +93,8 @@ export function initialState(): State {
     personSeen: false,
     bulkProgressDismissal: false,
     dismissals: new Map(),
+    importanceFeedback: false,
+    markPending: new Map(),
     morePages: false,
     loaded: false,
     chatAvailable: true,

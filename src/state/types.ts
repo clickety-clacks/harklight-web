@@ -101,6 +101,7 @@ export interface V2Item {
   /** When the Server accepted the Progress's latest update (ms). */
   progressUpdatedAt?: number;
   progressDismissed?: boolean;
+  importanceMark?: 'not_pressing' | 'buried';
   /** When Chat closes, and whether the Server or a refused send says it has. */
   chatClosesAt?: number;
   chatClosed?: boolean;
