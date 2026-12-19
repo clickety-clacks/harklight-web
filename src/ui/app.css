@@ -2162,3 +2162,20 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
   text-decoration: underline;
   overflow-wrap: anywhere;
 }
+/* Markdown, as the app shows it: every block is a line; a message body spaces
+   its lines by half the text size. Addresses in it style like other links. */
+.md-line {
+  display: block;
+  min-height: 1lh;
+}
+.md-line + .md-line {
+  margin-top: 0.5em;
+}
+.md-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: inherit;
+}
+.hk-morph-ghost a.auto-link {
+  color: var(--link);
+  text-decoration: underline;
+}

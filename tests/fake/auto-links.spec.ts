@@ -49,7 +49,8 @@ const CASES: [string, string[]][] = [
   ['Https://Example.COM/Path', ['Https://Example.COM/Path']],
   ['ftp://a.b/c mailto:a@b.c www.a.b a.b/c', []],
 ];
-const TEXT = CASES.map(([t]) => t).join('\n');
+// A blank line between cases: a single line break reads as a space, as in the app.
+const TEXT = CASES.map(([t]) => t).join('\n\n');
 const EXPECTED = CASES.flatMap(([, a]) => a);
 
 async function expectLinks(page: Page, scope: string) {

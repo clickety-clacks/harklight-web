@@ -1,0 +1,124 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Markdown in messages and chat shows what the iPhone and iPad app shows
+// (markdown-parity): each expected line below is the app's own output.
+
+const control = (page: Page, what: string, body: unknown = {}) =>
+  page.request.post(`/__fake/${what}`, { data: body }).then((r) => r.json());
+
+const SOURCE = [
+  '# Heading **one**', 'soft', 'break', 'hard  ', 'break', '',
+  '**bold** *italic* __bold2__ ~~struck~~ `code` snake_case_word', '',
+  '- first', '- second', '  - nested', '', '3. three', '4. four', '- [ ] todo', '',
+  '> quoted', '> still', '', '```js', 'const a = 1;', '  indented', '```', '',
+  '---', '', '| h1 | h2 |', '|----|----|', '| a | b |', '',
+  '<b>not bold</b> <script>x</script> <img src=x onerror=alert(1)>', '',
+  '![alt text](https://a.b/i.png) &amp; \\*literal\\*', '',
+  '[guide](https://a.b/c/) [mail](mailto:a@b.c) [rel](/x) [js](javascript:alert(1)) www.a.b', '',
+  '**https://a.b/c/** `https://a.b/c/` https://a.b/__init__/x https://a.b/*d*/x', '',
+  '**see https://a.b/c/** <https://a.b/z> [https://a.b/l](https://a.b/l)',
+].join('\n');
+
+const LINES = [
+  'Heading one', 'soft break hard', 'break', 'bold italic bold2 struck code snake_case_word',
+  '• first', '• second', '• nested', '3. three', '4. four', '• [ ] todo', '▏ quoted still',
+  'const a = 1;', '  indented', '⸻', 'h1', 'h2', 'a', 'b',
+  '<b>not bold</b> <script>x</script> <img src=x onerror=alert(1)>', 'alt text & *literal*',
+  'guide mail rel js www.a.b',
+  'https://a.b/c/ https://a.b/c/ https://a.b/__init__/x https://a.b/*d*/x',
+  'see https://a.b/c/ https://a.b/z https://a.b/l',
+];
+const HREFS = ['https://a.b/c/', 'mailto:a@b.c', 'https://a.b/c/', 'https://a.b/c/', 'https://a.b/__init__/x', 'https://a.b/*d*/x',
+  'https://a.b/c/', 'https://a.b/z', 'https://a.b/l'];
+
+async function expectFormatted(page: Page, scope: string, spaced: boolean) {
+  const box = page.locator(scope);
+  await expect(box.locator('a.auto-link')).toHaveCount(HREFS.length);
+  expect(await box.locator('a.auto-link').evaluateAll((as) => as.map((a) => [a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel')])))
+    .toEqual(HREFS.map((h) => [h, '_blank', 'noopener']));
+  expect(await box.evaluate((e) => (e as HTMLElement).innerText)).toBe(LINES.join('\n'));
+  await expect(box.locator('strong')).toHaveText(['Heading one', 'bold', 'bold2', 'https://a.b/c/', 'see https://a.b/c/']);
+  await expect(box.locator('em')).toHaveText(['italic']);
+  await expect(box.locator('del')).toHaveText(['struck']);
+  // A message body draws each line on its own, so a code block is one element a line there.
+  const block = spaced ? ['const a = 1;', '  indented'] : ['const a = 1;\n  indented\n'];
+  expect(await box.locator('code').evaluateAll((all) => all.map((c) => c.textContent))).toEqual(['code', ...block, 'https://a.b/c/']);
+  await expect(box.locator('b, script, img, h1, ul, ol, li, table, blockquote, pre')).toHaveCount(0);
+}
+
+async function openMessage(page: Page, width: number, message: object) {
+  await control(page, 'reset');
+  await control(page, 'send', { chat: true, message: { sender_id: 'agent:ops', message_id: 'md', title: 'A **bold** title', message_type: 'fyi', body: SOURCE, ...message } });
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('/inbox');
+}
+const openRow = (page: Page) => page.getByTestId('row').filter({ hasText: 'A bold title' }).first().click();
+async function openChat(page: Page, width: number) {
+  if (width < 1100) await page.locator('.detail').getByRole('button', { name: /^Chat/ }).first().click();
+}
+
+for (const width of [1280, 390]) {
+  test(`message body, title and row show Markdown as the app does, at ${width}px`, async ({ page }) => {
+    await openMessage(page, width, {});
+    const row = page.getByTestId('row').filter({ hasText: 'A bold title' }).first();
+    await expect(row.locator('.row-title strong')).toHaveText('bold');
+    await expect(row.locator('.row-body')).toContainText('Heading one');
+    await expect(row.locator('a')).toHaveCount(0);
+    await openRow(page);
+    await expect(page.locator('.msg-title strong')).toHaveText('bold');
+    await expectFormatted(page, '.msg-body', true);
+  });
+
+  test(`chat, sent and agent, shows Markdown as the app does, at ${width}px`, async ({ page }) => {
+    await openMessage(page, width, {});
+    await openRow(page);
+    await openChat(page, width);
+    await control(page, 'reply', { sender_id: 'agent:ops', message_id: 'md', text: SOURCE });
+    const field = page.getByRole('textbox', { name: 'Write a message' });
+    await field.fill(SOURCE);
+    await field.press('Control+Enter');
+    await expect(field).toHaveValue('');
+    await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+    await expectFormatted(page, '.turn--me .turn-text', false);
+    await expectFormatted(page, '.turn:not(.turn--me) .turn-text', false);
+  });
+
+  for (const [ends, text] of [['plain', 'Just words'], ['list', 'Then:\n\n- one\n- two'], ['heading', 'Then:\n\n## Done'], ['code', 'Then:\n\n```\nrun it\n```']]) {
+    test(`a sent bubble ending in ${ends} keeps equal space above and below, at ${width}px`, async ({ page }) => {
+      await openMessage(page, width, {});
+      await openRow(page);
+      await openChat(page, width);
+      const field = page.getByRole('textbox', { name: 'Write a message' });
+      await field.fill(text);
+      await field.press('Control+Enter');
+      await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+      await expect(page.locator('.turn--me .turn-st-text')).toHaveText('Sent');
+      const gap = await page.locator('.turn--me').evaluate((bubble) => {
+        const b = bubble.getBoundingClientRect();
+        const first = bubble.querySelector('.who')!.getBoundingClientRect();
+        const last = bubble.lastElementChild!.getBoundingClientRect();
+        return { above: first.top - b.top, below: b.bottom - last.bottom, text: bubble.querySelector('.turn-text')!.getBoundingClientRect().height };
+      });
+      console.log(`gap ${width} ${ends}: above ${gap.above} below ${gap.below} text ${gap.text}`);
+      expect(Math.abs(gap.above - gap.below)).toBeLessThanOrEqual(2.5);
+    });
+  }
+}
+
+test('a message the parser cannot take is shown as written', async ({ page }) => {
+  await openMessage(page, 390, { body: `${'>'.repeat(20000)} deep` });
+  await openRow(page);
+  await expect(page.locator('.msg-body')).toContainText('deep');
+});
+
+// So the send motion lands with no jump, the flying copy shows the bubble's words.
+test('the flying copy of a formatted send already shows the formatting', async ({ page }) => {
+  await openMessage(page, 1280, {});
+  await openRow(page);
+  const field = page.getByRole('textbox', { name: 'Write a message' });
+  await field.fill('**Bold**\n\n- item');
+  await field.press('Control+Enter');
+  await expect(page.locator('.hk-morph-ghost strong')).toHaveText('Bold');
+  await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+  await expect(page.locator('.turn--me .turn-text')).toHaveText('Bold\n• item', { useInnerText: true });
+});
