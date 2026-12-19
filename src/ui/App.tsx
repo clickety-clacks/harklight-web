@@ -7,7 +7,7 @@ import { accountAgentSetup, integratedAgentSetup, type Config } from '../config'
 import type { NotificationOpenResult } from '../v2/browserPush';
 import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession, ShowDestination } from '../client';
-import { listContext, rowImportance, shownPriority, viewImportance, type OpenContext } from '../state/importance';
+import { listContext, rowImportance, viewImportance, type OpenContext } from '../state/importance';
 import { markOf } from '../v2/model';
 import type { Priority } from '../state/message';
 import type { MarkWrite } from './QuietControl';
@@ -214,7 +214,8 @@ export function App(props: {
   /** How the person is getting to the message about to show. */
   const arriving = useRef<OpenContext | undefined>(undefined);
   /** The message last shown, and how each one was last reached. */
-  const lastOpened = useRef<string | null>(null);
+  // A reload that brings the last message back is not the person opening it.
+  const lastOpened = useRef<string | null>(restoredFyi?.selected ?? null);
   const [reached, setReached] = useState(() => new Map<string, OpenContext>());
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const message = selected ? s.messages.get(selected) : undefined;
@@ -603,17 +604,15 @@ export function App(props: {
   const markFyi = useEvent((key: string, value: MarkWrite, keys: string[], shownOrder: ListOrder) =>
     mark(key, value, listContext(s, keys, key, shownOrder)));
   const importanceRows = s.importanceFeedback ? {
-    priority: (key: string, priority: Priority) => shownPriority<Priority>(s, key, priority),
     line: (key: string, priority: Priority) => rowImportance(s, key, priority),
     onMark: markRow,
   } : undefined;
   const importanceFyi = s.importanceFeedback ? {
-    level: (key: string, level: 'urgent' | 'high' | null) => shownPriority(s, key, level),
     line: (key: string, level: string | null) => rowImportance(s, key, level),
     onMark: markFyi,
   } : undefined;
-  const viewLine = message && viewImportance(s, selected!,
-    shownPriority(s, selected!, markOf(message.v2?.level ?? null, message.v2?.score ?? null)), reached.get(selected!));
+  const viewPriority = message ? markOf(message.v2?.level ?? null, message.v2?.score ?? null) : null;
+  const viewLine = message && viewImportance(s, selected!, viewPriority, reached.get(selected!));
   const openFyiList = useEvent(openFyi);
   const openProgressPage = useEvent(openProgress);
   const closeProgressPage = useEvent(closeFyi);
@@ -822,7 +821,7 @@ export function App(props: {
       dismissControl={<DismissProgress clear={progressPage} message={message} enabled={s.progressDismissal} canWrite={canWrite} submission={s.dismissals.get(selected!)} session={session}
         onRemoved={() => document.querySelector<HTMLElement>('.detail .msg-title')?.focus()} />}
       unread={unread(selected!)}
-      importance={viewLine ? { line: viewLine, onMark: (value) => mark(selected!, value, reached.get(selected!) ?? { via: 'other' }) } : undefined}
+      importance={viewLine ? { value: viewLine, priority: viewPriority, onMark: (value) => mark(selected!, value, reached.get(selected!) ?? { via: 'other' }) } : undefined}
       chatButton={!oneWay && (!panel || !chatVisible)}
       savedHistory={oneWay && <SavedConversation thread={thread} sender={sender} replyTarget={replyTarget}
         attachments={config.flags.attachments} fileHref={fileHref} onReplyVisible={onReplyVisible} />}

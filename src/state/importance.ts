@@ -21,24 +21,12 @@ export const MARKED_LABEL: Record<ImportanceMark, string> = {
   buried: `Marked ${BURIED_LABEL.toLowerCase()}`,
 };
 
-/** Open: not answered, not closed, not Progress. */
+/** Open: not answered (an answer on its way counts), not closed, not Progress. */
 export function isWaiting(s: State, key: string): boolean {
   const m = s.messages.get(key);
-  return !!m && m.terminal === null && !inReplied(s, key) && !isProgress(m.payload);
-}
-
-/** The message's mark, with a tap still on its way taken as made. */
-export function markOn(s: State, key: string): ImportanceMark | undefined {
-  const pending = s.markPending.get(key);
-  if (pending) return pending.mark === 'none' ? undefined : pending.mark;
-  return s.messages.get(key)?.v2?.importanceMark;
-}
-
-/** The High or Urgent mark to draw, which a tap changes before the Server answers. */
-export function shownPriority<P>(s: State, key: string, priority: P): P | 'high' | null {
-  if (!s.importanceFeedback) return priority;
-  const pending = s.markPending.get(key)?.mark;
-  return pending === 'not_pressing' ? null : pending === 'buried' ? 'high' : priority;
+  const answer = s.answers.get(key);
+  return !!m && m.terminal === null && !inReplied(s, key) && !isProgress(m.payload) &&
+    !(answer?.state === 'sending' && !answer.seen);
 }
 
 /** Whether the person can mark this message at all. */
@@ -46,23 +34,31 @@ function markable(s: State, key: string): boolean {
   return s.importanceFeedback && !s.messages.get(key)?.v2?.shared && isWaiting(s, key);
 }
 
-/** What a list row's priority line carries: the mark with its Undo, the Not pressing control, or nothing. */
-export function rowImportance(s: State, key: string, priority: string | null): ImportanceMark | 'offer' | undefined {
+/** A mark with its Undo, or the control, and how the last tap on it stands. */
+export interface ImportanceLine {
+  line: ImportanceMark | 'offer';
+  write?: 'sending' | 'failed';
+}
+
+function lineFor(s: State, key: string, offered: boolean): ImportanceLine | undefined {
   if (!markable(s, key)) return;
-  const high = (priority === 'high' || priority === 'urgent') && s.messages.get(key)!.payload.alarm !== true;
-  return markOn(s, key) ?? (high ? 'offer' : undefined);
+  const line = s.messages.get(key)!.v2?.importanceMark ?? (offered ? 'offer' as const : undefined);
+  return line && { line, write: s.markWrites.get(key) };
+}
+
+/** What a list row's priority line carries, where the control is Not pressing. */
+export function rowImportance(s: State, key: string, priority: string | null): ImportanceLine | undefined {
+  const high = (priority === 'high' || priority === 'urgent') && s.messages.get(key)?.payload.alarm !== true;
+  return lineFor(s, key, high);
 }
 
 /** The same for the message's own view, where the control is Buried. */
 export function viewImportance(
   s: State, key: string, priority: string | null, context: OpenContext | undefined,
-): ImportanceMark | 'offer' | undefined {
-  if (!markable(s, key)) return;
-  const mark = markOn(s, key);
-  if (mark) return mark;
-  const buried = priority === null && s.messages.get(key)!.payload.alarm !== true &&
+): ImportanceLine | undefined {
+  const buried = priority === null && s.messages.get(key)?.payload.alarm !== true &&
     context?.via === 'list' && context.order === 'priority' && context.waiting_above >= 3;
-  return buried ? 'offer' : undefined;
+  return lineFor(s, key, buried);
 }
 
 /** The context of a message reached from a list showing `keys` in `order`. */

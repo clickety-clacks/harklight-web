@@ -8,7 +8,7 @@ import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
 import type { Dismissal } from '../state/store';
 import { answerForm, body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, seenKeepsOpen, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import { DismissProgress } from './DismissProgress';
-import type { ImportanceMark } from '../state/importance';
+import type { ImportanceLine } from '../state/importance';
 import { ImportanceWords, RowShell, type MarkWrite } from './QuietControl';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
@@ -52,8 +52,7 @@ export const InboxList = memo(function InboxList(props: {
   loaded: boolean;
   /** Not pressing: what a row's priority line carries, and the tap. */
   importance?: {
-    priority: (key: string, priority: Row['priority']) => Row['priority'];
-    line: (key: string, priority: Row['priority']) => ImportanceMark | 'offer' | undefined;
+    line: (key: string, priority: Row['priority']) => ImportanceLine | undefined;
     onMark: (key: string, mark: MarkWrite) => void;
   };
   onTab: (t: Tab) => void;
@@ -150,10 +149,9 @@ export const InboxList = memo(function InboxList(props: {
     const dismissal = isProgress(r.message.payload) ? props.dismissals.get(r.key) : undefined;
     const viewed = split ? split.viewed(r.key) : true;
     const canAck = split ? split.canAcknowledge(r.key) : false;
-    const priority = props.importance ? props.importance.priority(r.key, r.priority) : r.priority;
-    const line = props.importance?.line(r.key, priority);
+    const line = props.importance?.line(r.key, r.priority);
     const held = previous.get(r);
-    if (held && held.priority === priority && held.line === line && held.selected === selected && held.unread === unread && held.seen === seen && held.needsAnswer === needsAnswer &&
+    if (held && held.line?.line === line?.line && held.line?.write === line?.write && held.selected === selected && held.unread === unread && held.seen === seen && held.needsAnswer === needsAnswer &&
       held.submission === submission && held.dismissal === dismissal && held.viewed === viewed && held.canAck === canAck) {
       now.set(r, held);
       return held.node;
@@ -161,13 +159,13 @@ export const InboxList = memo(function InboxList(props: {
     const node = (
       <RowWithActions
         key={r.key} row={r} dateKey={dateKey} selected={selected} unread={unread} seen={seen} needsAnswer={needsAnswer}
-        priority={priority} line={line} onMark={mark}
+        line={line} onMark={mark}
         tab={props.tab} submission={submission} onOpen={openMessage} dismissal={dismissal}
         progressDismissal={props.progressDismissal} canWrite={props.canWrite} session={props.session} onDismissFocus={onDismissFocus}
         split={split ? { viewed, canAck, onView: view, onAcknowledge: acknowledge } : undefined}
       />
     );
-    now.set(r, { priority, line, selected, unread, seen, needsAnswer, submission, dismissal, viewed, canAck, node });
+    now.set(r, { line, selected, unread, seen, needsAnswer, submission, dismissal, viewed, canAck, node });
     return node;
   };
   const replyRow = (e: ReplyRow) => {
@@ -340,8 +338,7 @@ interface Drawn {
   viewed?: boolean;
   canAck?: boolean;
   quote?: string | null;
-  priority?: Row['priority'];
-  line?: ImportanceMark | 'offer';
+  line?: ImportanceLine;
 }
 
 function ListHeading(props: { title: string; note?: string }) {
@@ -357,7 +354,7 @@ function RowWithActions(props: {
   row: Row; dateKey: string; selected: boolean; unread: boolean; seen: boolean; needsAnswer: boolean; tab: Tab;
   submission: 'sending' | 'failed' | null; onOpen: (key: string) => void; dismissal: Dismissal | undefined;
   progressDismissal: boolean; canWrite: boolean; session: ClientSession; onDismissFocus: (button: HTMLButtonElement) => void;
-  priority: Row['priority']; line: ImportanceMark | 'offer' | undefined; onMark: (key: string, mark: MarkWrite) => void;
+  line: ImportanceLine | undefined; onMark: (key: string, mark: MarkWrite) => void;
   split?: { viewed: boolean; canAck: boolean; onView: (key: string) => void; onAcknowledge: (key: string) => void };
 }) {
   const r = props.row;
@@ -365,7 +362,7 @@ function RowWithActions(props: {
   return (
     <div class={split ? 'row-with-actions row-with-actions--split' : 'row-with-actions'} data-row-key={`m:${r.key}`}>
       <MessageRow
-        dateKey={props.dateKey} message={r.message} messageKey={r.key} priority={props.priority} line={props.line} onMark={props.onMark} canWrite={props.canWrite} history={r.history}
+        dateKey={props.dateKey} message={r.message} messageKey={r.key} priority={r.priority} line={props.line} onMark={props.onMark} canWrite={props.canWrite} history={r.history}
         selected={props.selected} unread={props.unread} seen={props.seen} needsAnswer={props.needsAnswer}
         tab={props.tab} submission={props.submission} onOpen={props.onOpen} ack={!!split}
         unseen={split ? !split.viewed : !props.seen && r.message.terminal === null && (answerForm(r.message.payload).kind === 'seen' || seenKeepsOpen(r.message))}
@@ -427,7 +424,7 @@ const MessageRow = memo(function MessageRow(props: {
   unseen?: boolean;
   /** The checkmark reads Acknowledged. */
   ack?: boolean;
-  line?: ImportanceMark | 'offer';
+  line?: ImportanceLine;
   onMark: (key: string, mark: MarkWrite) => void;
   canWrite: boolean;
 }) {
@@ -489,7 +486,7 @@ const MessageRow = memo(function MessageRow(props: {
           {meta.join(' · ')}
           {props.line && <>
             {meta.length > 0 && ' · '}
-            <ImportanceWords line={props.line} offer="not_pressing" disabled={!props.canWrite} onMark={(value) => props.onMark(props.messageKey, value)} />
+            <ImportanceWords value={props.line} offer="not_pressing" disabled={!props.canWrite} onMark={(value) => props.onMark(props.messageKey, value)} />
           </>}
         </span>
       )}

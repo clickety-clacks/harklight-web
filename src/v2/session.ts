@@ -1150,30 +1150,33 @@ export class V2Session {
     }).catch((e) => this.importanceFailed(e));
   }
 
-  /** Not pressing, Buried, or `none` to undo. Shown as made until the Server answers with the item. */
+  /** Not pressing, Buried, or `none` to undo. Nothing moves until the Server answers with the item. */
   async setImportance(m: HeldMessage, mark: 'not_pressing' | 'buried' | 'none', context: OpenContext): Promise<void> {
     if (!m.v2 || !this.store.state.importanceFeedback || !this.canWrite(this.store.state)) return;
     const key = keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id });
+    if (this.store.state.markWrites.get(key) === 'sending') return;
     const w: FrozenWrite = {
       type: 'v2', op: 'importance_mark', method: 'POST', path: `/items/${seg(m.v2.item_id)}/importance-mark`,
       body: { mark, request_revision: m.revision, context }, key: newKey(),
     };
-    const pending = { mark };
-    this.store.update((s) => { s.markPending = new Map(s.markPending).set(key, pending); });
-    const settle = () => this.store.update((s) => {
-      if (s.markPending.get(key) !== pending) return;
-      s.markPending = new Map(s.markPending);
-      s.markPending.delete(key);
-    });
+    const set = (s: import('../state/store').State, state?: 'sending' | 'failed') => {
+      s.markWrites = new Map(s.markWrites);
+      if (state) s.markWrites.set(key, state);
+      else s.markWrites.delete(key);
+    };
+    this.store.update((s) => set(s, 'sending'));
     await this.enqueue(key, async () => {
       try {
         const r = await this.write(w);
         this.applyWrite(readWriteResult(r.body));
+        this.store.update((s) => set(s));
       } catch (e) {
-        if (e instanceof ApiError && e.token === 'stale_request') await this.refreshItem(key);
+        if (e instanceof Ended) return;
+        // A changed message is read again; the tap is not replayed.
+        const stale = e instanceof ApiError && e.token === 'stale_request';
+        if (stale) await this.refreshItem(key);
+        this.store.update((s) => set(s, stale ? undefined : 'failed'));
         this.importanceFailed(e);
-      } finally {
-        settle();
       }
     });
   }

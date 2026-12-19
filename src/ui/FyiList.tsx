@@ -9,7 +9,7 @@ import { DigestMarkdown, withoutDigestLabel } from './DigestMarkdown';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
 import { popOut } from './motion';
-import type { ImportanceMark } from '../state/importance';
+import type { ImportanceLine } from '../state/importance';
 import { ImportanceWords, RowShell, type MarkWrite } from './QuietControl';
 import { SortButton } from './SortButton';
 import { useDateKey, useEvent } from './listHooks';
@@ -123,8 +123,7 @@ export const FyiList = memo(function FyiList(p: {
   /** `keys` is the list as shown, in `order`. */
   openMessage: (key: string, keys: string[], order: ListOrder) => void;
   importance?: {
-    line: (key: string, level: 'urgent' | 'high' | null) => ImportanceMark | 'offer' | undefined;
-    level: (key: string, level: 'urgent' | 'high' | null) => 'urgent' | 'high' | null;
+    line: (key: string, level: 'urgent' | 'high' | null) => ImportanceLine | undefined;
     onMark: (key: string, mark: MarkWrite, keys: string[], order: ListOrder) => void;
   };
   /** Seen (viewed, eye) kept apart from Acknowledged (checkmark). */
@@ -239,8 +238,7 @@ export const FyiList = memo(function FyiList(p: {
       {!items.length && !p.incomplete && <p class="fyi-empty">{p.tab === 'inbox' ? (p.split ? 'All FYIs are acknowledged' : 'All FYIs are seen') : p.split ? 'No acknowledged FYIs yet' : 'No seen FYIs yet'}</p>}
       <ul class="fyi-entries">
         {items.map(item => {
-          const shown = item.message.v2?.level === 'now' ? 'urgent' : item.message.v2?.level === 'high' ? 'high' : null;
-          const priority = p.importance ? p.importance.level(item.key, shown) : shown;
+          const priority = item.message.v2?.level === 'now' ? 'urgent' : item.message.v2?.level === 'high' ? 'high' : null;
           return <FyiRow priority={priority} line={p.importance?.line(item.key, priority)} onMark={onMark} {...item} key={item.key} messageKey={item.key} dateKey={dateKey}
           canWrite={p.canWrite} marking={marking} session={p.session} split={!!p.split} viewable={!!p.viewable}
           progressDismissal={p.progressDismissal} dismissal={p.dismissals.get(item.key)}
@@ -289,7 +287,7 @@ function ConfirmAllSeen(p: { onCancel: () => void; onConfirm: () => void; restor
 const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
   messageKey: string; dateKey: string; canWrite: boolean; marking: boolean; session: ClientSession; split: boolean; viewable: boolean;
   progressDismissal: boolean; dismissal: Dismissal | undefined;
-  priority: 'urgent' | 'high' | null; line: ImportanceMark | 'offer' | undefined; onMark: (key: string, mark: MarkWrite) => void;
+  priority: 'urgent' | 'high' | null; line: ImportanceLine | undefined; onMark: (key: string, mark: MarkWrite) => void;
   onOpen: (key: string) => void; onSeenFocus: (key: string) => void; onViewFocus: (key: string) => void; onDismissFocus: (key: string) => void;
 }) {
   const { messageKey: key, message, seen, viewed, sending, failed } = p;
@@ -319,7 +317,7 @@ const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
                 {p.priority === 'urgent' ? 'Urgent' : p.priority === 'high' ? 'High priority' : null}
                 {p.line && <>
                   {p.priority && ' · '}
-                  <ImportanceWords line={p.line} offer="not_pressing" disabled={!p.canWrite} onMark={(value) => p.onMark(key, value)} />
+                  <ImportanceWords value={p.line} offer="not_pressing" disabled={!p.canWrite} onMark={(value) => p.onMark(key, value)} />
                 </>}
               </span>
             )}

@@ -84,7 +84,7 @@ test('Not pressing is offered on High rows only, moves the message at once, and 
   expect((await lastSent(page, 'importance-mark'))!.body).toMatchObject({ mark: 'none', context: list(4, 3) });
 });
 
-test('the tap shows before the Server answers, and a refused write puts the control back', async ({ page }) => {
+test('nothing moves until the Server answers, and a refused write says so', async ({ page }) => {
   await setup(page);
   await load(page);
   let release!: () => void;
@@ -93,11 +93,46 @@ test('the tap shows before the Server answers, and a refused write puts the cont
     await held;
     await route.fulfill({ status: 400, json: { error: 'unsupported', retryable: false, request_id: 'rq_example' } });
   });
-  await row(page, A).getByRole('button', { name: 'Not pressing' }).click();
-  await expect(row(page, A).locator('.row-meta')).toHaveText('Marked not pressing · Undo');
-  await expect(row(page, A)).not.toHaveClass(/row--high/);
+  const tap = row(page, A).getByRole('button', { name: 'Not pressing' });
+  await tap.click();
+  await expect(tap).toBeDisabled();
+  await expect(row(page, A)).toHaveClass(/row--high/);
   release();
+  await expect(row(page, A).locator('.row-meta')).toHaveText('High priority · Needs an answer · Not pressing · Couldn’t save. Try again.');
+  await expect(tap).toBeEnabled();
+  await page.unroute('**/importance-mark');
+  await tap.click();
+  await expect(row(page, A).locator('.row-meta')).toHaveText('Marked not pressing · Undo');
+});
+
+test('a changed message is read again and the tap is not replayed', async ({ page }) => {
+  await setup(page);
+  await load(page);
+  await page.route('**/importance-mark', (route) =>
+    route.fulfill({ status: 409, json: { error: 'stale_request', field: 'request_revision', retryable: false, request_id: 'rq_example' } }));
+  let writes = 0;
+  page.on('request', (request) => { if (request.url().endsWith('/importance-mark')) writes++; });
+  const read = page.waitForRequest((request) => request.method() === 'GET' && request.url().endsWith(`/v2/items/${idOf(A)}`));
+  await row(page, A).getByRole('button', { name: 'Not pressing' }).click();
+  await read;
   await expect(row(page, A).locator('.row-meta')).toHaveText('High priority · Needs an answer · Not pressing');
+  expect(writes).toBe(1);
+});
+
+test('a message whose answer is on its way gets no control and no longer counts as waiting', async ({ page }) => {
+  await setup(page);
+  await load(page);
+  await control(page, 'hold-answers');
+  await openRow(page, A);
+  await page.getByRole('radio', { name: 'No comment' }).click();
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(row(page, A).locator('.quiet-control')).toHaveCount(0);
+  // Only B and C wait above D now.
+  await openRow(page, D);
+  await expect(heading(page)).toHaveText(D);
+  await expect(viewLine(page)).toHaveCount(0);
+  expect((await lastSent(page, 'opened'))!.body.context).toEqual(list(4, 2));
+  await control(page, 'release-answers');
 });
 
 test('Buried is offered past three waiting messages in Priority order, raises the message, and Undo reverses it', async ({ page }) => {
@@ -117,7 +152,7 @@ test('Buried is offered past three waiting messages in Priority order, raises th
   await expect(row(page, E).locator('.quiet-control')).toHaveCount(0);
 
   await control_(page, 'Buried').click();
-  await expect(viewLine(page)).toHaveText('Needs an answer · Marked buried · Undo');
+  await expect(viewLine(page)).toHaveText('High priority · Marked buried · Undo');
   await expect(row(page, E)).toHaveClass(/row--high/);
   await expect(row(page, E).locator('.row-meta')).toHaveText('High priority · Needs an answer · Marked buried · Undo');
   await expect.poll(() => titles(page)).toEqual([E, A, B, C, D]);
@@ -251,6 +286,24 @@ test('FYI rows that show High carry Not pressing, and opening one reports the FY
   await expect(item.locator('.row-meta')).toHaveText('Marked not pressing · Undo');
   await item.getByRole('button', { name: 'Undo' }).click();
   await expect(item.locator('.row-meta')).toHaveText('High priority · Not pressing');
+});
+
+test('a reload that brings the message back reports no open', async ({ page }) => {
+  await setup(page);
+  await send(page, 'Release notes are ready', 0.2, { message_type: 'fyi' });
+  await page.route('**/app/config.json', async (route) => {
+    const response = await route.fetch();
+    const config = await response.json();
+    await route.fulfill({ response, json: { ...config, flags: { ...config.flags, fyiInbox: true } } });
+  });
+  await page.goto('/inbox');
+  await page.getByRole('button', { name: /^Open FYIs/ }).click();
+  await page.locator('[data-fyi-key]').click({ position: { x: 80, y: 12 } });
+  await expectOpened(page, 1);
+  await page.reload();
+  await expect(heading(page)).toHaveText('Release notes are ready');
+  await expect(control_(page, 'Not pressing')).toHaveCount(2);
+  expect(await sent(page, 'opened')).toHaveLength(1);
 });
 
 test('without the feature nothing new is shown or sent', async ({ page }) => {

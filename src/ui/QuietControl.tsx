@@ -1,21 +1,27 @@
 import type { ButtonHTMLAttributes, ComponentChildren } from 'preact';
-import { BURIED_LABEL, MARKED_LABEL, type ImportanceMark } from '../state/importance';
+import { BURIED_LABEL, MARKED_LABEL, type ImportanceLine, type ImportanceMark } from '../state/importance';
 
 export type MarkWrite = ImportanceMark | 'none';
 
 /** The words on a priority or metadata line: the control, or the mark and its Undo. */
 export function ImportanceWords(p: {
-  line: ImportanceMark | 'offer';
+  value: ImportanceLine;
   /** What the control here sets. */
   offer: ImportanceMark;
   disabled: boolean;
   onMark: (mark: MarkWrite) => void;
 }) {
+  const { line, write } = p.value;
   const button = (text: string, mark: MarkWrite) => (
-    <button type="button" class="quiet-control" disabled={p.disabled} onClick={() => p.onMark(mark)}>{text}</button>
+    <button type="button" class="quiet-control" disabled={p.disabled || write === 'sending'} onClick={() => p.onMark(mark)}>{text}</button>
   );
-  if (p.line === 'offer') return button(p.offer === 'buried' ? BURIED_LABEL : 'Not pressing', p.offer);
-  return <>{MARKED_LABEL[p.line]} · {button('Undo', 'none')}</>;
+  return (
+    <>
+      {line === 'offer' ? button(p.offer === 'buried' ? BURIED_LABEL : 'Not pressing', p.offer)
+        : <>{MARKED_LABEL[line]} · {button('Undo', 'none')}</>}
+      {write === 'failed' && <span role="status"> · Couldn’t save. Try again.</span>}
+    </>
+  );
 }
 
 /**
