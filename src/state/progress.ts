@@ -28,7 +28,8 @@ export interface Bar {
   /** The latest update's words: its stage and note. */
   update: string;
   blocked: string | null;
-  plan: { steps: string[]; currentStep: string | null } | null;
+  /** doneSteps is null when the Server gives none: clients then guess from order. */
+  plan: { steps: string[]; currentStep: string | null; doneSteps: string[] | null } | null;
   finished: boolean;
   seen: boolean;
   /** When the latest update was made, for "most recently updated". */
@@ -45,6 +46,8 @@ const num = (v: Json | undefined): number =>
   v instanceof RawNumber ? Number(v.text) : typeof v === 'number' ? v : NaN;
 const isObject = (v: Json | undefined): v is JsonObject =>
   !!v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof RawNumber);
+
+const isString = (v: Json): v is string => typeof v === 'string';
 
 /** Segments as drawn: one per update, all scaled together when the bar moved backwards. */
 export function drawnSegments(progress: Json | undefined): { percent: number | null; segments: Segment[] } {
@@ -148,7 +151,8 @@ export function barOf(key: string, m: HeldMessage): Bar {
     update: updateText(progress),
     blocked: isObject(progress) && typeof progress.blocked === 'string' ? progress.blocked : null,
     plan: plan && {
-      steps: Array.isArray(plan.steps) ? plan.steps.filter((step): step is string => typeof step === 'string') : [],
+      steps: Array.isArray(plan.steps) ? plan.steps.filter(isString) : [],
+      doneSteps: Array.isArray(plan.done_steps) ? plan.done_steps.filter(isString) : null,
       currentStep: typeof plan.current_step === 'string' ? plan.current_step : null,
     },
     finished: progressFinished(m.payload) || percent === 100,

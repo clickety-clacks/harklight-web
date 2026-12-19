@@ -157,3 +157,51 @@ test('the checkmark reads Acknowledge in the FYI list, and acknowledging moves t
   await expect(page.locator('.fyi-item').filter({ hasText: 'Weekly note' })).toContainText('Acknowledged');
   await page.screenshot({ path: 'test-results/screens/fyi-acknowledged.png' });
 });
+
+test('a plan with done_steps checks exactly those steps, in any order', async ({ page }) => {
+  await setup(page);
+  const steps = ['Collect', 'Repair', 'Index', 'Verify', 'Publish'];
+  const plan = (next: Record<string, unknown>) =>
+    ({ ...progress(45, [['Fetch', 20], ['Compile', 25]], '2026-12-09T10:00:00Z'), blocked: 'Waiting for a response', plan: { steps, ...next } });
+  const revise = (next: Record<string, unknown>) => fake(page, 'revise', { title: 'Build release', message: { progress: plan(next) } });
+  const region = page.locator('.progress-detail').getByRole('region', { name: 'Plan' });
+  const rows = region.getByRole('listitem');
+  const marks = () => rows.evaluateAll((items) => items.map((li) => li.querySelector('.progress-plan-mark')?.classList.contains('progress-plan-mark--done') ? 'done' : 'open'));
+  const current = region.locator('[aria-current="step"]');
+
+  await revise({ current_step: 'Repair', done_steps: ['Verify', 'Collect'] });
+  await summary(page).click();
+  await page.getByRole('button', { name: 'Build release', exact: true }).click();
+  await expect(rows).toHaveText(['Done: Collect', 'Repair blocked', 'Index', 'Done: Verify', 'Publish']);
+  expect(await marks()).toEqual(['done', 'open', 'open', 'done', 'open']);
+  await expect(current).toHaveText('Repair blocked');
+  await page.screenshot({ path: 'test-results/screens/progress-done-steps-wide.png', animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(rows.last()).toBeInViewport();
+  await page.screenshot({ path: 'test-results/screens/progress-done-steps-phone.png', animations: 'disabled' });
+
+  // Live: the current step becomes done, so it shows as done; an unknown label adds nothing.
+  await revise({ current_step: 'Repair', done_steps: ['Repair', 'Publish', 'Not a step'] });
+  await expect(rows).toHaveText(['Collect', 'Done: Repair', 'Index', 'Verify', 'Done: Publish']);
+  expect(await marks()).toEqual(['open', 'done', 'open', 'open', 'done']);
+  await expect(region.locator('[aria-current], .progress-plan-current, .progress-plan-blocked')).toHaveCount(0);
+
+  // Present but empty: nothing is done, and there is no guess from order.
+  await revise({ current_step: 'Index', done_steps: [] });
+  await expect(rows).toHaveText(['Collect', 'Repair', 'Index blocked', 'Verify', 'Publish']);
+  expect(await marks()).toEqual(['open', 'open', 'open', 'open', 'open']);
+
+  // Repeated step labels are all done.
+  await revise({ steps: ['Build', 'Test', 'Build'], current_step: 'Test', done_steps: ['Build'] });
+  await expect(rows).toHaveText(['Done: Build', 'Test blocked', 'Done: Build']);
+
+  // A current step outside the list is still done when done_steps names it.
+  await revise({ steps: ['Collect'], current_step: 'Extra', done_steps: ['Extra'] });
+  await expect(rows).toHaveText(['Collect', 'Done: Extra']);
+  await expect(current).toHaveCount(0);
+
+  // Absent: the steps before the current one are done, as before.
+  await revise({ current_step: 'Index' });
+  await expect(rows).toHaveText(['Done: Collect', 'Done: Repair', 'Index blocked', 'Verify', 'Publish']);
+  await expect(current).toHaveText('Index blocked');
+});
