@@ -195,10 +195,12 @@ test('a plan with done_steps checks exactly those steps, in any order', async ({
   await revise({ steps: ['Build', 'Test', 'Build'], current_step: 'Test', done_steps: ['Build'] });
   await expect(rows).toHaveText(['Done: Build', 'Test blocked', 'Done: Build']);
 
-  // A current step outside the list is still done when done_steps names it.
+  // A current step outside the list is not a step: done_steps naming it is ignored.
   await revise({ steps: ['Collect'], current_step: 'Extra', done_steps: ['Extra'] });
-  await expect(rows).toHaveText(['Collect', 'Done: Extra']);
-  await expect(current).toHaveCount(0);
+  await expect(rows).toHaveText(['Collect', 'Extra blocked']);
+  expect(await marks()).toEqual(['open', 'open']);
+  await expect(current).toHaveText('Extra blocked');
+  await expect(current).toHaveClass('progress-plan-current');
 
   // Absent: the steps before the current one are done, as before.
   await revise({ current_step: 'Index' });

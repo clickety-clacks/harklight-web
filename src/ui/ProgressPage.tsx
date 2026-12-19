@@ -86,8 +86,8 @@ function currentIndex(steps: string[], currentStep: string | null): number {
 
 type Plan = NonNullable<Bar['plan']>;
 
-/** A row is done when done_steps names its label. Without done_steps, the rows
- * before the current step are done. */
+/** A step is done when done_steps names its label; the extra row is not a step.
+ * Without done_steps, the rows before the current step are done. */
 function ProgressPlan({ steps, currentStep, doneSteps, blocked }: Plan & { blocked: boolean }) {
   const current = currentIndex(steps, currentStep);
   // A current step that isn't one of the steps is shown as one extra line at the end.
@@ -99,7 +99,7 @@ function ProgressPlan({ steps, currentStep, doneSteps, blocked }: Plan & { block
       <h3>Plan</h3>
       <ol>
         {lines.map((step, index) => {
-          const done = doneSteps ? doneSteps.includes(step) : index < before;
+          const done = doneSteps ? index < steps.length && doneSteps.includes(step) : index < before;
           // A current step that is done shows as any other done row.
           const isCurrent = index === current && !done;
           return (
