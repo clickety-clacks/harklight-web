@@ -2156,3 +2156,9 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
   position: relative;
   z-index: -1;
 }
+.msg-body a.auto-link,
+.turn-text a.auto-link {
+  color: var(--link);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
