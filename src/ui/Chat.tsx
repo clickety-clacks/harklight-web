@@ -286,8 +286,13 @@ export function Chat(p: ChatProps) {
     const el = field.current;
     if (!el) return;
     const fit = () => {
+      // The composer is held at its size while the field is measured, so the history never resizes for a measurement:
+      // a list made taller for a moment has its scroll position cut back and does not get it returned.
+      const form = el.form!;
+      form.style.height = `${form.offsetHeight}px`;
       el.style.height = 'auto';
       if (el.value) el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+      form.style.height = '';
     };
     fit();
     // A narrow chat mounts before its dialog is shown, with nothing to measure yet: fit once it is, before paint.
@@ -323,7 +328,8 @@ export function Chat(p: ChatProps) {
   // A reader at the end stays there when something above changes without adding a turn (scroll anchoring is off there).
   useLayoutEffect(() => {
     const el = list.current;
-    if (el && !p.replyTarget && wasAtBottom.current && !isGliding(el) && !morphing() && ![...arrivals.current.values()].includes('rise')) toBottom(el);
+    // Not before a chat opened from a reply row has gone to its turn.
+    if (el && !(p.replyTarget && jumpedTo.current !== p.replyTarget) && wasAtBottom.current && !isGliding(el) && !morphing() && ![...arrivals.current.values()].includes('rise')) toBottom(el);
   }, [p.thread]);
   // Leaving the chat (another message, closing it) takes any flying box with it.
   useLayoutEffect(() => () => flying.current.forEach((stop) => stop()), []);

@@ -376,10 +376,11 @@ const anchoring = (list: HTMLElement, atEnd: boolean) => { list.style.overflowAn
 export function followBottom(list: HTMLElement): () => void {
   const s = { at: atBottom(list), h: list.clientHeight };
   watched.set(list, s);
-  // With the height last seen: a resize the observer has not reported yet must not read as a scroll away.
+  // With the taller of the height last seen and the height now: a resize the observer has not reported yet must not read
+  // as a scroll away, whether the list shrank, or grew and so had its scroll position cut back.
   const onScroll = () => {
     if (gliding.has(list)) return;
-    s.at = contentBottom(list) - list.scrollTop - s.h < 48;
+    s.at = contentBottom(list) - list.scrollTop - Math.max(s.h, list.clientHeight) < 48;
     anchoring(list, s.at);
   };
   anchoring(list, s.at);

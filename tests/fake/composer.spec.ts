@@ -168,3 +168,74 @@ for (const width of [1280, 390]) {
     expect(Math.abs((await top()) - at)).toBeLessThan(2);
   });
 }
+
+// The chat keeps to its end through the field growing and the window shrinking again (a phone keyboard), and the next reply is followed.
+for (const width of [1280, 390]) {
+  const reply = (page: Page, n: number) => control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: `followed ${n} ` + 'word '.repeat(20) });
+  const staysAtEnd = async (page: Page) => {
+    await page.waitForTimeout(500);
+    expect(await gapToEnd(page), 'before the reply').toBeLessThanOrEqual(1);
+    await reply(page, 1);
+    await expect(page.locator('.turns .turn').filter({ hasText: 'followed 1' })).toBeVisible();
+    await page.waitForTimeout(1200);
+    expect(await gapToEnd(page), 'after the reply').toBeLessThanOrEqual(1);
+  };
+
+  test(`${width}px: typing four lines keeps the chat at its end, and the next reply is followed`, async ({ page }) => {
+    await openChat(page, width);
+    await history(page);
+    for (let line = 1; line <= 4; line++) {
+      await field(page).pressSequentially(`line ${line}`);
+      if (line < 4) await field(page).press('Shift+Enter');
+      await page.waitForTimeout(100);
+    }
+    await staysAtEnd(page);
+  });
+
+  test(`${width}px: the window shrinking, growing and shrinking again keeps the chat at its end`, async ({ page }) => {
+    await openChat(page, width);
+    await history(page);
+    for (const height of [400, 700, 400]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(400);
+    }
+    await staysAtEnd(page);
+  });
+
+  test(`${width}px: after the window grows, a shortened draft still glides when sent`, async ({ page }) => {
+    await openChat(page, width);
+    await history(page);
+    await field(page).fill(LINES.split('\n').slice(0, 4).join('\n'));
+    await page.setViewportSize({ width, height: 500 });
+    await page.waitForTimeout(400);
+    await page.setViewportSize({ width, height: 800 });
+    await page.waitForTimeout(400);
+    await field(page).fill('short');
+    await page.waitForTimeout(400);
+    expect(await largestStep(page, () => field(page).press('Enter'))).toBeLessThan(45);
+    await expect.poll(() => gapToEnd(page)).toBeLessThanOrEqual(1);
+  });
+}
+
+for (const width of [1280, 390]) {
+  test(`${width}px: a chat opened from a reply row also stays at its end when something above grows`, async ({ page }) => {
+    await openChat(page, width);
+    for (const q of ['first question', 'second question']) {
+      await field(page).fill(q);
+      await field(page).press('Enter');
+      await expect(page.locator('.turns .turn[data-turn]').filter({ hasText: q })).toBeVisible();
+    }
+    await page.goto('/inbox');
+    for (let i = 0; i < 12; i++) await control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: `older message ${i} ` + 'filler '.repeat(12) });
+    await page.getByTestId('reply-row').filter({ hasText: 'older message 11' }).first().click();
+    await expect(page.locator('.turns .turn').filter({ hasText: 'older message 11' })).toBeVisible();
+    await page.waitForTimeout(1000);
+    expect(await gapToEnd(page)).toBeLessThanOrEqual(1);
+    const size = () => page.locator('.turns').evaluate((el) => el.scrollHeight);
+    const before = await size();
+    await control(page, 'delivery', { text: 'first question', delivery: { outcome: 'not_handed', reason: 'the agent is away and cannot take it '.repeat(6) } });
+    await expect.poll(size).toBeGreaterThan(before);
+    await page.waitForTimeout(300);
+    expect(await gapToEnd(page)).toBeLessThanOrEqual(1);
+  });
+}
