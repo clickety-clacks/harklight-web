@@ -2,7 +2,8 @@
 
 /* ---------- motion: one family, tuned here ---------- */
 :root {
-  --hk-motion-chat: 850ms; /* the chat field becoming its sent bubble (laziest) */
+  --hk-motion-chat: 700ms; /* the chat field becoming its sent bubble (laziest) */
+  --hk-motion-glide: 250ms; /* the history scrolling up to make room for an arriving message, just before it rises */
   --hk-motion-answer: 440ms; /* a chosen answer becoming the answered card */
   --hk-motion-push: 220ms; /* a screen arriving */
   --hk-motion-push-distance: 14px;
@@ -10,6 +11,7 @@
   --hk-motion-info: 220ms; /* time and delivery status appearing beside a sent message */
   --hk-motion-reduced: 200ms; /* the plain fade used with reduced motion */
   --hk-ease-morph: cubic-bezier(0.22, 1, 0.36, 1); /* gentle ease-out, no overshoot */
+  --hk-ease-glide: cubic-bezier(0.45, 0, 0.55, 1); /* smooth, even in and out */
   --hk-ease-push: cubic-bezier(0.22, 1, 0.36, 1);
   --hk-ease-pop: cubic-bezier(0.22, 1, 0.36, 1);
 }

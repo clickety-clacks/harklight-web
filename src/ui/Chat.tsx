@@ -10,7 +10,7 @@ import { formatSize } from './format';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
-import { fadeIn, morph, morphing, riseIn, snap, type Snap, following, followBottom, toBottom } from './motion';
+import { fadeIn, morph, morphing, riseIn, snap, type Snap, following, followBottom, toBottom, followSend, isGliding } from './motion';
 
 /** A pending send's status fades when it changes (Sending to Sent); its first showing rides on the bubble's own morph. */
 const shownState = new WeakMap<HTMLElement, string>();
@@ -274,13 +274,20 @@ export function Chat(p: ChatProps) {
     }
     if (!p.replyTarget) jumpedTo.current = undefined;
     // A reader who has scrolled up to older messages is not pulled down.
-    if (sendScroll.current || wasAtBottom.current) toBottom(el);
+    // A send glides the history while its prompt flies; an agent message that rises scrolls for itself, just before it moves in.
+    if (sendScroll.current) followSend(el);
+    else if (wasAtBottom.current && !isGliding(el) && ![...arrivals.current.values()].includes('rise')) toBottom(el);
     sendScroll.current = false;
   }, [turns.length, pending.length, p.replyTarget, targetAvailable]);
 
   // The sent message is what the field turns into: before the first paint of
   // its row it is held hidden, the field's ghost travels to it, then it shows.
   useLayoutEffect(() => {
+    // The glide starts with the flight, before the list reports any change in its size, so that change does not snap it.
+    if (sendScroll.current && list.current && pending.length > 0) {
+      followSend(list.current);
+      sendScroll.current = false;
+    }
     const sent = sentFrom.current;
     if (!sent) return;
     const fresh = pending.find((s) => !sent.seen.has(s.op_id));
