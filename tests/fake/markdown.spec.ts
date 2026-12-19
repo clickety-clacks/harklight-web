@@ -83,7 +83,7 @@ for (const width of [1280, 390]) {
     await expectFormatted(page, '.turn:not(.turn--me) .turn-text', false);
   });
 
-  for (const [ends, text] of [['plain', 'Just words'], ['list', 'Then:\n\n- one\n- two'], ['heading', 'Then:\n\n## Done'], ['code', 'Then:\n\n```\nrun it\n```']]) {
+  for (const [ends, text] of [['plain', 'Just words'], ['list', 'Then:\n\n- one\n- two'], ['heading', 'Then:\n\n## Done'], ['code', 'Then:\n\n```\nrun it\n```'], ['lines', 'one\ntwo\n\nthree']]) {
     test(`a sent bubble ending in ${ends} keeps equal space above and below, at ${width}px`, async ({ page }) => {
       await openMessage(page, width, {});
       await openRow(page);
@@ -157,3 +157,28 @@ for (const width of [1280, 390]) {
     expect(await page.locator('.turn--me .turn-text').evaluate((e) => (e as HTMLElement).innerText)).toBe('one\ntwo\nthree');
   });
 }
+
+// Typed text that differs from what the bubble shows, with no styled words: the
+// flying copy must still show the bubble's words, or they jump on landing.
+test('the flying copy of a multi-line send matches the bubble', async ({ page }) => {
+  await openMessage(page, 1280, {});
+  await openRow(page);
+  const field = page.getByRole('textbox', { name: 'Write a message' });
+  await field.fill('one\ntwo\n\n- three');
+  await field.press('Control+Enter');
+  await expect(page.locator('.hk-morph-ghost')).toHaveText('one\ntwo\n• three', { useInnerText: true });
+  await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+  await expect(page.locator('.turn--me .turn-text')).toHaveText('one\ntwo\n• three', { useInnerText: true });
+});
+
+test('the FYI digest card shows Markdown, with nothing to tap inside it', async ({ page }) => {
+  await control(page, 'reset');
+  await control(page, 'send', { chat: true, message: { sender_id: 'agent:news', message_id: 'd', title: 'Digest', message_type: 'fyi',
+    body: 'FYI Digest:\n## Build\n- **shipped** [notes](https://a.b/n)\nhttps://a.b/x' } });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/inbox#preview');
+  const preview = page.locator('.fyi-summary .fyi-preview');
+  await expect(preview).toHaveText('Build\n• shipped notes\nhttps://a.b/x', { useInnerText: true });
+  await expect(preview.locator('strong')).toHaveText(['Build', 'shipped']);
+  await expect(preview.locator('a')).toHaveCount(0);
+});

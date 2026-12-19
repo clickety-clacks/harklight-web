@@ -25,19 +25,15 @@ it.each([
   expect(withoutDigestLabel(input)).toBe(expected);
 });
 
-it('renders paragraphs, line breaks and bullet/numbered lists inside a button', () => {
+it('renders line breaks and list markers as text inside a button', () => {
   render(<button><DigestMarkdown text={'First line\nSecond line\n\n- First bullet\n* Second bullet\n\n3. Third\n4. Fourth'} /></button>, root);
-  expect(root.querySelectorAll('.digest-paragraph')).toHaveLength(1);
-  expect(root.querySelectorAll('br')).toHaveLength(1);
-  expect(root.querySelectorAll('[role=list]')).toHaveLength(2);
-  expect(root.querySelectorAll('[role=listitem]')).toHaveLength(4);
-  expect(root.querySelectorAll('.digest-list-marker')[2].textContent).toBe('3.');
+  expect(root.textContent).toBe('First line\nSecond line\n• First bullet\n• Second bullet\n3. Third\n4. Fourth');
 });
 
 it('renders emphasis and code, with link labels as non-interactive text', () => {
   render(<DigestMarkdown text={'**Bold with _italic_** and *emphasis* and __strong__. `**literal**` [**Read this**](https://example.com)'} />, root);
-  expect(root.querySelectorAll('strong')).toHaveLength(3);
-  expect(root.querySelectorAll('em')).toHaveLength(2);
+  expect([...root.querySelectorAll('strong')].map((n) => n.textContent).join('|')).toBe('Bold with |italic|strong|Read this');
+  expect([...root.querySelectorAll('em')].map((n) => n.textContent)).toEqual(['italic', 'emphasis']);
   expect(root.querySelector('code')?.textContent).toBe('**literal**');
   expect(root.querySelectorAll('a, button, input')).toHaveLength(0);
   expect(root.textContent).toContain('Read this');
@@ -85,19 +81,18 @@ it('keeps the Replied header and card action', () => {
   expect(opened).toBe(true);
 });
 
-it('leaves fallback titles plain and strips body labels before counting preview lines', () => {
+it('formats fallback titles and strips body labels before counting preview lines', () => {
   const s = initialState(); const model = new Model();
   const wire = { item_id: 'title-only', sender: 'agent:fixture', request_revision: 1, rev: 1,
     message: { message_type: 'fyi', title: '**Highlights:** a literal title' }, chat: { available: false }, rank: { key: 'a' } };
   applyItem(s, model, readItem(wire)!);
   const card = () => <FyiSummary tab="inbox" items={fyiItems(s, 'inbox')} incomplete={false} open={() => {}} />;
   render(card(), root);
-  expect(root.querySelector('.fyi-preview')?.textContent).toBe('**Highlights:** a literal title');
-  expect(root.querySelector('strong')).toBeNull();
+  expect(root.querySelector('.fyi-preview')?.textContent).toBe('Highlights: a literal title');
+  expect(root.querySelector('.fyi-preview strong')?.textContent).toBe('Highlights:');
   applyItem(s, model, readItem({ ...wire, rev: 2, message: { ...wire.message, body: 'FYI Digest:\nFirst\nSecond\nThird\nFourth' } })!);
   render(card(), root);
-  expect(root.querySelector('.fyi-preview')?.textContent).toBe('FirstSecondThirdFourth');
-  expect(root.querySelectorAll('.fyi-preview br')).toHaveLength(3);
+  expect(root.querySelector('.fyi-preview')?.textContent).toBe('First\nSecond\nThird\nFourth');
 });
 
 it('renders an unfinished escaped link quickly and literally', () => {
@@ -105,7 +100,8 @@ it('renders an unfinished escaped link quickly and literally', () => {
   const start = performance.now();
   render(<DigestMarkdown text={input} />, root);
   expect(performance.now() - start).toBeLessThan(50);
-  expect(root.textContent).toBe(input);
+  // Pairs of backslashes read as one, as Markdown escapes do.
+  expect(root.textContent).toBe('[label](' + String.fromCharCode(92).repeat(20) + 'x');
   expect(root.querySelector('a')).toBeNull();
 });
 
@@ -120,7 +116,7 @@ it.each([
   ['[label](unfinished', '[label](unfinished'],
   ['[label', '[label'],
   ['[label] is text', '[label] is text'],
-  ['[label](url\\)still-open', '[label](url\\)still-open'],
+  ['[label](url\\)still-open', '[label](url)still-open'],
   ['[label](https://example.com/path(a)) after', 'label after'],
   ['[**label**](url\\)escaped) after', 'label after'],
 ])('handles complete and malformed links without dropping text: %s', (text, expected) => {

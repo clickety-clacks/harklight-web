@@ -96,7 +96,7 @@ export const FyiSummary = memo(function FyiSummary({ tab, items, incomplete, ope
             {hasBlocker && <span class="fyi-marker"><Icon name="warn" /><span aria-hidden="true">Blocker</span><span class="visually-hidden">Includes a blocker.</span></span>}
             {importance && <span class="fyi-marker"><Icon name="flag-fill" /><span aria-hidden="true">{importance}</span><span class="visually-hidden">Includes {importance}.</span></span>}
           </span>}
-          <span class="fyi-preview">{summary ? <DigestMarkdown text={withoutDigestLabel(summary)} /> : title(latest)}</span>
+          <span class="fyi-preview">{summary ? <DigestMarkdown text={withoutDigestLabel(summary)} /> : <Markdown text={title(latest)} links={false} />}</span>
         </span>}
       </span>
     </button>

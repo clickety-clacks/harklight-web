@@ -87,7 +87,7 @@ export function morph(target: Target, from: Snap | null, kind: 'chat' | 'answer'
   // words do not change when it lands.
   if (kind === 'chat') {
     const shown = textOf(first);
-    if (shown.childElementCount) label.replaceChildren(...Array.from(shown.childNodes, (n) => n.cloneNode(true)));
+    if (shown.textContent !== from.text || shown.childElementCount) label.replaceChildren(...Array.from(shown.childNodes, (n) => n.cloneNode(true)));
   }
   const s = from.css;
   Object.assign(ghost.style, {
