@@ -868,3 +868,21 @@ test('dragging the window shorter in quick steps keeps a reader at the bottom: t
     }
   }, 800);
 });
+
+test('a send flies for 850 ms; typing in the field meanwhile works and the next send follows at once', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openInbox(page);
+  await openRow(page, 'Which hotel should I book for Lisbon?');
+  const field = page.getByRole('textbox', { name: 'Write a message' });
+  await field.fill('first one');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.hk-morph-ghost')).toHaveCount(1);
+  await page.keyboard.type('typed while flying', { delay: 10 });
+  await expect(field).toHaveValue('typed while flying');
+  const l = await log(page);
+  expect(l.__anims.filter((a) => a.cls.includes('hk-morph-ghost')).map((a) => a.duration)).toEqual([850]);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.turn--me', { hasText: 'typed while flying' })).toBeVisible();
+  await expect(page.locator('.hk-morph-ghost')).toHaveCount(0, { timeout: 4000 });
+  expect(await page.locator('.turn--me').evaluateAll((els) => els.map((e) => (e as HTMLElement).style.visibility).filter(Boolean))).toEqual([]);
+});

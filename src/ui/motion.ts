@@ -73,7 +73,7 @@ export function morph(target: Target, from: Snap | null, kind: 'chat' | 'answer'
   if (reducedMotion()) return void fade(first, token('--hk-motion-reduced', 200));
   const start = first.getBoundingClientRect();
   if (!fresh || !start.width || !start.height) return void fade(first, token('--hk-motion-answer', 420));
-  const duration = token(kind === 'chat' ? '--hk-motion-chat' : '--hk-motion-answer', kind === 'chat' ? 550 : 440);
+  const duration = token(kind === 'chat' ? '--hk-motion-chat' : '--hk-motion-answer', kind === 'chat' ? 850 : 440);
   const easing = ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)');
   const textOf = (el: HTMLElement) => el.querySelector<HTMLElement>(kind === 'chat' ? '.turn-text' : '.an-text') ?? el;
 
@@ -417,7 +417,7 @@ export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
     }
     const dy = arriveDy;
     if (dy <= 0) return fade(el, token('--hk-motion-reduced', 200));
-    const duration = token('--hk-motion-chat', 550);
+    const duration = token('--hk-motion-chat', 850);
     const common = { duration, fill: 'backwards' as const };
     el.dataset.rising = '';
     const runs = [
