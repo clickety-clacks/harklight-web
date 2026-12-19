@@ -71,42 +71,50 @@ export function ProgressDetail({ bar }: { bar: Bar }) {
           {note}
         </p>
       ))}
-      {bar.plan && <ProgressPlan steps={bar.plan.steps} currentStep={bar.plan.currentStep} blocked={bar.blocked !== null} />}
+      {bar.plan && <ProgressPlan {...bar.plan} blocked={bar.blocked !== null} />}
     </div>
   );
 }
 
 /** Which row is current: the first step equal to current_step, or the extra row
- * appended after the steps when it isn't one of them; -1 when there is none.
- * Steps before it are done. A future per-step flag can replace this function. */
+ * appended after the steps when it isn't one of them; -1 when there is none. */
 function currentIndex(steps: string[], currentStep: string | null): number {
   if (currentStep === null || !currentStep.trim()) return -1;
   const at = steps.indexOf(currentStep);
   return at < 0 ? steps.length : at;
 }
 
-function ProgressPlan({ steps, currentStep, blocked }: { steps: string[]; currentStep: string | null; blocked: boolean }) {
+type Plan = NonNullable<Bar['plan']>;
+
+/** A step is done when done_steps names its label; the extra row is not a step.
+ * Without done_steps, the rows before the current step are done. */
+function ProgressPlan({ steps, currentStep, doneSteps, blocked }: Plan & { blocked: boolean }) {
   const current = currentIndex(steps, currentStep);
   // A current step that isn't one of the steps is shown as one extra line at the end.
   const lines = current === steps.length && currentStep !== null ? [...steps, currentStep] : steps;
   if (!lines.length) return null;
-  const done = current < 0 || current >= steps.length ? 0 : current;
+  const before = current < 0 || current >= steps.length ? 0 : current;
   return (
     <section class="progress-plan" aria-label="Plan">
       <h3>Plan</h3>
       <ol>
-        {lines.map((step, index) => (
-          <li key={index} class={index === current ? 'progress-plan-current' : undefined} aria-current={index === current ? 'step' : undefined}>
-            <svg class={index < done ? 'progress-plan-mark progress-plan-mark--done' : 'progress-plan-mark'} viewBox="0 0 12 12" aria-hidden="true">
-              {index < done ? <path d="M2.2 6.4l2.4 2.4 5.2-5.6" /> : <circle cx="6" cy="6.2" r="3.6" />}
-            </svg>
-            <span>
-              {index < done && <span class="progress-plan-done">Done: </span>}
-              {step}
-              {blocked && index === current && <>{' '}<span class="progress-plan-blocked">blocked</span></>}
-            </span>
-          </li>
-        ))}
+        {lines.map((step, index) => {
+          const done = doneSteps ? index < steps.length && doneSteps.includes(step) : index < before;
+          // A current step that is done shows as any other done row.
+          const isCurrent = index === current && !done;
+          return (
+            <li key={index} class={isCurrent ? 'progress-plan-current' : undefined} aria-current={isCurrent ? 'step' : undefined}>
+              <svg class={done ? 'progress-plan-mark progress-plan-mark--done' : 'progress-plan-mark'} viewBox="0 0 12 12" aria-hidden="true">
+                {done ? <path d="M2.2 6.4l2.4 2.4 5.2-5.6" /> : <circle cx="6" cy="6.2" r="3.6" />}
+              </svg>
+              <span>
+                {done && <span class="progress-plan-done">Done: </span>}
+                {step}
+                {blocked && isCurrent && <>{' '}<span class="progress-plan-blocked">blocked</span></>}
+              </span>
+            </li>
+          );
+        })}
       </ol>
     </section>
   );
