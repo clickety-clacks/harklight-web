@@ -49,7 +49,7 @@ const CASES: [string, string[]][] = [
   ['Https://Example.COM/Path', ['Https://Example.COM/Path']],
   ['ftp://a.b/c mailto:a@b.c www.a.b a.b/c', []],
 ];
-// A blank line between cases: a single line break reads as a space, as in the app.
+// A blank line between cases keeps each one its own paragraph.
 const TEXT = CASES.map(([t]) => t).join('\n\n');
 const EXPECTED = CASES.flatMap(([, a]) => a);
 

@@ -20,8 +20,8 @@ const SOURCE = [
 ].join('\n');
 
 const LINES = [
-  'Heading one', 'soft break hard', 'break', 'bold italic bold2 struck code snake_case_word',
-  '• first', '• second', '• nested', '3. three', '4. four', '• [ ] todo', '▏ quoted still',
+  'Heading one', 'soft', 'break', 'hard', 'break', 'bold italic bold2 struck code snake_case_word',
+  '• first', '• second', '• nested', '3. three', '4. four', '• [ ] todo', '▏ quoted', 'still',
   'const a = 1;', '  indented', '⸻', 'h1', 'h2', 'a', 'b',
   '<b>not bold</b> <script>x</script> <img src=x onerror=alert(1)>', 'alt text & *literal*',
   'guide mail rel js www.a.b',
@@ -122,3 +122,38 @@ test('the flying copy of a formatted send already shows the formatting', async (
   await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
   await expect(page.locator('.turn--me .turn-text')).toHaveText('Bold\n• item', { useInnerText: true });
 });
+
+// Deliberately unlike the app: a single line break stays one. A blank line
+// starts a paragraph, with the body's gap and, as in the app, no empty line.
+for (const width of [1280, 390]) {
+  test(`single line breaks are kept and blank lines start paragraphs, at ${width}px`, async ({ page }) => {
+    const text = 'one\ntwo\n\nthree';
+    await openMessage(page, width, { body: text });
+    await openRow(page);
+    const body = page.locator('.msg-body');
+    expect(await body.evaluate((e) => (e as HTMLElement).innerText)).toBe('one\ntwo\nthree');
+    const tops = await body.evaluate((e) => {
+      const at = (word: string) => {
+        const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const i = n.textContent!.indexOf(word);
+          if (i < 0) continue;
+          const range = document.createRange();
+          range.setStart(n, i);
+          range.setEnd(n, i + word.length);
+          return range.getBoundingClientRect().top;
+        }
+        return NaN;
+      };
+      return [at('one'), at('two'), at('three')];
+    });
+    expect(tops[2] - tops[1]).toBeGreaterThan(tops[1] - tops[0] + 4);
+
+    await openChat(page, width);
+    const field = page.getByRole('textbox', { name: 'Write a message' });
+    await field.fill(text);
+    await field.press('Control+Enter');
+    await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+    expect(await page.locator('.turn--me .turn-text').evaluate((e) => (e as HTMLElement).innerText)).toBe('one\ntwo\nthree');
+  });
+}

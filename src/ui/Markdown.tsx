@@ -1,9 +1,9 @@
 // Markdown in messages and chat, showing what the iPhone and iPad app shows
 // (see markdown-parity). The app keeps a message as one run of text: bold,
 // italic, strikethrough, code and links are styled, headings are only bold, and
-// blocks are lines with written-out markers ("• ", "1. ", "▏ ", "⸻"). A single
-// line break reads as a space. Everything here becomes text nodes; HTML stays
-// literal.
+// blocks are lines with written-out markers ("• ", "1. ", "▏ ", "⸻"). One
+// deliberate difference: a single line break stays a line break here (see
+// KEEP_LINE_BREAKS). Everything here becomes text nodes; HTML stays literal.
 import type { ComponentChildren } from 'preact';
 import { useMemo } from 'preact/hooks';
 import { fromMarkdown } from 'mdast-util-from-markdown';
@@ -17,7 +17,11 @@ type Root = ReturnType<typeof fromMarkdown>;
 type Node = Root | Root['children'][number] | Extract<Root['children'][number], { type: 'list' }>['children'][number]
   | Extract<Root['children'][number], { type: 'table' }>['children'][number]['children'][number]
   | Extract<Root['children'][number], { type: 'paragraph' }>['children'][number];
-interface Style { strong?: boolean; em?: boolean; del?: boolean; code?: boolean; href?: string; inLink?: boolean }
+/** The app reads a single line break as a space; the web keeps it, by product
+ * choice. Set to false for exact parity with the app. */
+const KEEP_LINE_BREAKS = true;
+
+interface Style { soft?: boolean; strong?: boolean; em?: boolean; del?: boolean; code?: boolean; href?: string; inLink?: boolean }
 interface Run extends Style { text: string }
 
 /** Web addresses are set aside while parsing, so `_` and `*` inside them stay
@@ -74,7 +78,7 @@ function parseRuns(source: string): Run[] {
   const push = (value: string, style: Style = {}) => {
     if (!value) return;
     const last = runs[runs.length - 1];
-    if (last && (['strong', 'em', 'del', 'code', 'href', 'inLink'] as const).every((k) => last[k] === style[k])) last.text += value;
+    if (last && (['soft', 'strong', 'em', 'del', 'code', 'href', 'inLink'] as const).every((k) => last[k] === style[k])) last.text += value;
     else runs.push({ ...style, text: value });
   };
   // The lists and quotes around the current line, outermost first. A list
@@ -114,7 +118,13 @@ function parseRuns(source: string): Run[] {
         if (block.has(node)) startLine();
         push(restore(node.value), style);
         return;
-      case 'text': push(restore(node.value).replace(/[ \t]*\n[ \t]*/g, ' '), style); return;
+      case 'text':
+        restore(node.value).split(/[ \t]*\n[ \t]*/).forEach((part, i) => {
+          // A kept line break is marked, so a message body adds no gap at it.
+          if (i) push(KEEP_LINE_BREAKS ? '\n' : ' ', KEEP_LINE_BREAKS ? { ...style, soft: true } : style);
+          push(part, style);
+        });
+        return;
       case 'inlineCode': push(restore(node.value).replace(/\n/g, ' '), { ...style, code: true }); return;
       case 'break': push('\n', style); return;
       case 'strong': return children({ ...style, strong: true });
@@ -182,6 +192,7 @@ function inline(runs: Run[], links: boolean): ComponentChildren[] {
 function lines(runs: Run[]): Run[][] {
   const out: Run[][] = [[]];
   for (const run of runs) {
+    if (run.soft) { out[out.length - 1].push(run); continue; }
     run.text.split('\n').forEach((text, i) => {
       if (i) out.push([]);
       if (text) out[out.length - 1].push({ ...run, text });
