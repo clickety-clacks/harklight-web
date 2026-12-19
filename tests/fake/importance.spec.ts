@@ -307,6 +307,28 @@ test('a reload that brings the message back reports no open', async ({ page }) =
   expect(await sent(page, 'opened')).toHaveLength(1);
 });
 
+test('a buried FYI shows the High mark on its row when the Server serves a score and no level', async ({ page }) => {
+  await setup(page);
+  await control(page, 'selected-ranking');
+  for (const [title, score] of [['Note one', 0.65], ['Note two', 0.55], ['Note three', 0.45], ['Note four', 0.2]] as const) {
+    await send(page, title, score, { message_type: 'fyi' });
+  }
+  await page.route('**/app/config.json', async (route) => {
+    const response = await route.fetch();
+    const config = await response.json();
+    await route.fulfill({ response, json: { ...config, flags: { ...config.flags, fyiInbox: true } } });
+  });
+  await page.goto('/inbox');
+  await page.getByRole('button', { name: /^Open FYIs/ }).click();
+  const item = page.locator('.fyi-item').filter({ hasText: 'Note four' });
+  await item.locator('[data-fyi-key]').click({ position: { x: 80, y: 12 } });
+  await control_(page, 'Buried').click();
+  await expect(item.locator('.row-meta')).toHaveText('High priority · Marked buried · Undo');
+  await expect(page.locator('.fyi-item .row-title .t').first()).toHaveText('Note four');
+  await viewLine(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(item.locator('.row-meta')).toHaveCount(0);
+});
+
 test('without the feature nothing new is shown or sent', async ({ page }) => {
   await setup(page, false);
   const requests: string[] = [];

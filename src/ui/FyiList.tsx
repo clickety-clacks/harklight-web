@@ -4,7 +4,7 @@ import type { ClientSession } from '../client';
 import { fyiTab, type ListOrder, type Tab } from '../state/inbox';
 import { body, fyiSeen, personSeen, friendlyTime, initials, isProcessNotice, messageType, postedAt, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import type { Dismissal, State } from '../state/store';
-import { compareCodePoints } from '../v2/model';
+import { compareCodePoints, markOf } from '../v2/model';
 import { DigestMarkdown, withoutDigestLabel } from './DigestMarkdown';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
@@ -238,7 +238,9 @@ export const FyiList = memo(function FyiList(p: {
       {!items.length && !p.incomplete && <p class="fyi-empty">{p.tab === 'inbox' ? (p.split ? 'All FYIs are acknowledged' : 'All FYIs are seen') : p.split ? 'No acknowledged FYIs yet' : 'No seen FYIs yet'}</p>}
       <ul class="fyi-entries">
         {items.map(item => {
-          const priority = item.message.v2?.level === 'now' ? 'urgent' : item.message.v2?.level === 'high' ? 'high' : null;
+          // Buried carries the High mark, which a ranked Server serves as a score alone.
+          const buried = item.message.v2?.importanceMark === 'buried' ? markOf(null, item.message.v2.score) : null;
+          const priority = item.message.v2?.level === 'now' ? 'urgent' : item.message.v2?.level === 'high' ? 'high' : buried;
           return <FyiRow priority={priority} line={p.importance?.line(item.key, priority)} onMark={onMark} {...item} key={item.key} messageKey={item.key} dateKey={dateKey}
           canWrite={p.canWrite} marking={marking} session={p.session} split={!!p.split} viewable={!!p.viewable}
           progressDismissal={p.progressDismissal} dismissal={p.dismissals.get(item.key)}

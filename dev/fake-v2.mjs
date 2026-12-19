@@ -112,8 +112,9 @@ function placementOf(w, m) {
   const override = m.payload.x_rank ?? {};
   const mark = markOf(w, m);
   const sc = mark ? effectiveScore(w, m) : 'score' in override ? override.score : m.payload.progress ? null : score(m);
-  const lv = mark ? (mark === 'buried' ? 'high' : 'normal')
-    : 'level' in override ? override.level : w.selectedRanking || m.payload.progress ? null : levelOf(m);
+  // A mark changes a served level; it adds none where there is none.
+  const served = 'level' in override ? override.level : w.selectedRanking || m.payload.progress ? null : levelOf(m);
+  const lv = served === null || !mark ? served : mark === 'buried' ? 'high' : 'normal';
   return {
     rank: {
       key: pad(at('message') + 1, 6),
