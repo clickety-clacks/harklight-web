@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ClientSession } from '../client';
+import { AGENT_EXIT_REASON, retractedOnAgentExit } from '../state/message';
 import { waitingQuestions } from '../state/questions';
 import type { LocalAnswer, State, Store } from '../state/store';
 import type { HeldMessage, WireFile } from '../state/types';
@@ -200,15 +201,18 @@ function QuestionCard(p: {
   const latest = useRef(p);
   latest.current = p;
   const register = useCallback((handle: QuestionEditorHandle | null) => latest.current.register(handle), []);
-  const message = p.record.message;
+  const current = p.state.messages.get(p.record.key);
+  const exited = current && current.revision === p.record.message.revision && retractedOnAgentExit(current);
+  const message = exited ? current : p.record.message;
+  const exitRefusal = p.local?.reason === AGENT_EXIT_REASON;
   const failed = p.local?.state === 'failed' || p.local?.state === 'inactive';
   return <article class="questions-card">
-    {p.readOnly && <p class="msg-note" role="status">This question changed or closed. Your earlier draft is kept below and will not be sent.</p>}
+    {p.readOnly && !exited && !exitRefusal && <p class="msg-note" role="status">This question changed or closed. Your earlier draft is kept below and will not be sent.</p>}
     {!p.readOnly && (failed || p.local?.state === 'refused') && <p class="msg-note msg-note--bad" role="status">Could not send this answer. Your draft is kept.</p>}
     {p.record.error && <p class="msg-note msg-note--bad" role="alert">{p.record.error}</p>}
     {failed && !p.readOnly && <button type="button" class="tool" disabled={p.busy} onClick={p.onEdit}>Edit answer</button>}
     <Detail key={p.record.editorVersion} message={message} questionEditor={{ memory: p.record.memory, register, locked: p.busy, readOnly: p.readOnly }}
-      position={null} local={p.readOnly && p.local?.state !== 'failed' && p.local?.state !== 'sending' ? undefined : p.local}
+      position={null} local={p.readOnly && !exitRefusal && p.local?.state !== 'failed' && p.local?.state !== 'sending' ? undefined : p.local}
       unread={false} phone={p.phone} attachments={p.attachments}
       answerForms={p.answerForms} choiceNotes={p.state.choiceNotes} ui1Notes={p.state.ui1Selections}
       ui1Limits={p.ui1Limits} imageUrl={p.imageUrl} canAct={p.canWrite && !p.readOnly}

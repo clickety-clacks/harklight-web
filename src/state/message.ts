@@ -12,6 +12,14 @@ export type MessageType = 'request' | 'info' | 'done' | 'warn' | 'error' | 'unkn
 /** The words shown in place of anything this build does not recognise. */
 export const UPDATE_PLACEHOLDER_TEXT = "Can't show this message. Please update Harklight.";
 
+export const AGENT_EXIT_REASON = 'asking_agent_exited';
+export const AGENT_EXIT_RETRACTED = 'Retracted — asking agent exited.';
+export const AGENT_EXIT_REFUSAL = "The asking agent exited, so this conversation can't receive new replies.";
+
+export function retractedOnAgentExit(m: HeldMessage | undefined): boolean {
+  return m?.terminal?.retracted === true && m.terminal.retractionCause === AGENT_EXIT_REASON;
+}
+
 export interface Choice {
   id: string;
   label: string;
@@ -330,7 +338,7 @@ export function canReplyToChat(m: HeldMessage | undefined): boolean {
 
 /** Where a person starts or retries a send: also closed once the close time has passed. A send already under way is the Server's to refuse. */
 export function canStartChatSend(m: HeldMessage | undefined): boolean {
-  return canReplyToChat(m) && !chatTimedOut(m);
+  return canReplyToChat(m) && !chatTimedOut(m) && !retractedOnAgentExit(m);
 }
 
 export function senderLabel(m: { sender_id: string; payload: JsonObject }): string {

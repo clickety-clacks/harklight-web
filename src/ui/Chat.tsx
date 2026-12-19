@@ -1,6 +1,6 @@
 import { linkify } from './linkify';
 import { useDateBoundary } from './useDateBoundary';
-import { chatTime, chatTimedOut, viaSuffix } from '../state/message';
+import { AGENT_EXIT_REASON, AGENT_EXIT_REFUSAL, chatTime, chatTimedOut, viaSuffix } from '../state/message';
 import { isIncomingReply, isOwnTurn } from '../v2/model';
 import type { Ref } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -189,7 +189,10 @@ function useReplyReadPosition(
   }, [content, scrollRoot, turns, onReplyVisible]);
 }
 
-export function SavedConversation(p: Pick<ChatProps, 'thread' | 'replyTarget' | 'sender' | 'attachments' | 'fileHref' | 'onReplyVisible'>) {
+export function SavedConversation(p: Pick<ChatProps, 'thread' | 'replyTarget' | 'sender' | 'attachments' | 'fileHref' | 'onReplyVisible'> & {
+  draft?: ChatDraft;
+  unsent?: ChatSend[];
+}) {
   useDateBoundary();
   const content = useRef<HTMLElement>(null);
   const target = useRef<HTMLDivElement>(null);
@@ -200,7 +203,8 @@ export function SavedConversation(p: Pick<ChatProps, 'thread' | 'replyTarget' | 
     if (targetAvailable) target.current?.scrollIntoView({ block: 'nearest' });
   }, [p.replyTarget, targetAvailable]);
   useReplyReadPosition(content, p.thread, p.onReplyVisible);
-  if (!shown.length) return null;
+  const unsent = p.unsent?.filter((send) => !(send.lookalike && send.state === 'sending')) ?? [];
+  if (!shown.length && !unsent.length && !p.draft) return null;
 
   return (
     <section ref={content} aria-label="Conversation history">
@@ -210,7 +214,25 @@ export function SavedConversation(p: Pick<ChatProps, 'thread' | 'replyTarget' | 
           availability={p.thread?.availability ?? null} attachments={p.attachments}
           fileHref={p.fileHref} turnRef={turn.id === p.replyTarget ? target : undefined} />
       ))}
+      {unsent.map((send) => (
+        <UnsentChat key={send.op_id} draft={send} fileHref={p.fileHref}
+          status={send.state === 'sending' ? 'Sending' : send.reason === AGENT_EXIT_REASON ? AGENT_EXIT_REFUSAL : undefined} />
+      ))}
+      {p.draft && <UnsentChat draft={p.draft} fileHref={p.fileHref} />}
     </section>
+  );
+}
+
+function UnsentChat(p: { draft: ChatDraft; status?: string; fileHref: ChatProps['fileHref'] }) {
+  return (
+    <div class="turn turn--me" role="group" aria-label="Unsent Chat message">
+      <span class="who">Unsent Chat message</span>
+      <span class="turn-text">{p.draft.text}</span>
+      {p.draft.files.map((f) => (
+        <FileRow key={f.id} file={{ name: f.name, size: f.size }} download={false} fileHref={p.fileHref} />
+      ))}
+      {p.status && <span class="turn-st" role="status">{p.status}</span>}
+    </div>
   );
 }
 

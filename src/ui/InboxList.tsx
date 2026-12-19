@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'preact/h
 import type { ClientSession } from '../client';
 import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
 import type { Dismissal } from '../state/store';
-import { answerForm, body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, seenKeepsOpen, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
+import { AGENT_EXIT_RETRACTED, answerForm, body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, retractedOnAgentExit, seenKeepsOpen, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
@@ -430,7 +430,7 @@ const MessageRow = memo(function MessageRow(props: {
   else if (props.priority === 'urgent') meta.push('Urgent');
   if (props.priority === 'high') meta.push('High priority');
   if (props.priority && props.needsAnswer) meta.push('Needs an answer');
-  if (m.terminal?.retracted) meta.push('Retracted');
+  if (m.terminal?.retracted) meta.push(retractedOnAgentExit(m) ? AGENT_EXIT_RETRACTED : 'Retracted');
   else if (m.terminal?.state === 'expired') meta.push('Expired');
   else if (m.terminal?.state === 'cleared') meta.push('Cleared');
   return (

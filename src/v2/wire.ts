@@ -94,6 +94,7 @@ export interface Terminal {
   speaker?: Speaker;
   state: TerminalState;
   at_ms: number;
+  retraction_cause?: string;
   answer?: Answer;
   /** By any client of this person. */
   by_this_person?: boolean;
@@ -393,6 +394,7 @@ export function readTerminal(v: unknown): Terminal | null {
   return {
     state: o.state as TerminalState,
     at_ms: int(o.at_ms, 0) ?? 0,
+    ...(o.state === 'retracted' && typeof o.retraction_cause === 'string' ? { retraction_cause: o.retraction_cause } : {}),
     ...(answer ? { answer } : {}),
     ...(selections ? { selections } : {}),
     by_this_person: o.by_this_person === true,
