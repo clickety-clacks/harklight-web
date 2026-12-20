@@ -31,7 +31,7 @@ interface StackFile {
   root: string;
   /** Present on a Hosted stack. */
   hosted?: { site_url: string; mail_url: string };
-  servers: Record<string, { web_url: string; people: Record<string, { identities: Record<string, Identity> }> }>;
+  servers: Record<string, { version: string; web_url: string; state_dir: string; settings?: Record<string, string>; people: Record<string, { identities: Record<string, Identity> }> }>;
 }
 
 export const readStack = (): StackFile => JSON.parse(readFileSync(setting('HARKLIGHT_E2E_STACK'), 'utf8'));
@@ -54,6 +54,21 @@ async function webListening(): Promise<void> {
       socket.on('error', () => done(false));
     }), { timeout: 60_000 })
     .toBe(true);
+}
+
+/** Run an existing disposable stack with extra Server settings for one journey. */
+export async function withServerEnvironment(env: Record<string, string>, run: () => Promise<void>) {
+  const tool = setting('HARKLIGHT_E2E_STACK_TOOL');
+  const flags = ['--root', readStack().root, '--server', SERVER];
+  await stack('stop');
+  try {
+    await exec(tool, ['start', ...flags], { env: { ...process.env, ...env } });
+    await webListening();
+    await run();
+  } finally {
+    await stack('stop');
+    await stack('start');
+  }
 }
 
 export interface Sent {
@@ -295,3 +310,16 @@ export const test = base.extend<{ world: World }>({
   },
 });
 export { expect };
+
+export function leaveOutIf(condition: boolean, reason: string) {
+  if (condition) test.info().annotations.push({ type: 'inapplicable', description: reason });
+  test.skip(condition, reason);
+}
+
+export function requireServerRelease(minimumPatch: number, feature: string) {
+  const version = readStack().servers[process.env.HARKLIGHT_E2E_SERVER ?? 'main'].version;
+  const release = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  const [, major, minor, patch] = release?.map(Number) ?? [];
+  leaveOutIf(!!release && major === 0 && (minor < 2 || (minor === 2 && patch < minimumPatch)),
+    `Server ${version} predates ${feature} (0.2.${minimumPatch}).`);
+}
