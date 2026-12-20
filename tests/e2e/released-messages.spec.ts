@@ -1,19 +1,11 @@
-import type { Page } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { API_VERSION } from '../../src/v2/version';
-import { expect, leaveOutIf, requireServerRelease, test } from './support/stack';
-
-async function requireFeature(page: Page, feature: string) {
-  const response = await page.request.get('/v2/me');
-  expect(response.ok()).toBe(true);
-  const { features } = await response.json();
-  leaveOutIf(!features?.[feature], `Server does not advertise ${feature}.`);
-}
+import { expect, requireServerRelease, test } from './support/stack';
 
 test('a later Progress step can be checked off while earlier steps remain open', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+  requireServerRelease(75, 'explicit Progress plan checkmarks');
   const agent = await world.agent();
   await world.signIn(page);
-  await requireFeature(page, 'progress_plan_done_steps');
   const sent = await agent.send({ type: 'progress', title: 'Release preparation', progress: { percent: 30, stage: 'Assemble' } });
   const update = (plan: object) => agent.lines('progress', '--session', sent.session, '--request', sent.messageId,
     '--progress-plan-json', JSON.stringify(plan));
@@ -62,9 +54,9 @@ test('http and https addresses in a request and both sides of Chat are links', {
 
 test('the checkmark on an unfinished group jumps to the remaining question', { tag: ['@answer'] }, async ({ page, world }) => {
   await page.setViewportSize({ width: 900, height: 360 });
+  requireServerRelease(52, 'grouped choices');
   const agent = await world.agent();
   await world.signIn(page);
-  await requireFeature(page, 'choice_groups');
   const sent = await agent.send({
     title: 'Plan the visit',
     body: 'Choose a day and a place so we can confirm the reservation.',

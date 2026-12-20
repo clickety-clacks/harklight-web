@@ -31,7 +31,7 @@ interface StackFile {
   root: string;
   /** Present on a Hosted stack. */
   hosted?: { site_url: string; mail_url: string };
-  servers: Record<string, { version: string; web_url: string; state_dir: string; people: Record<string, { identities: Record<string, Identity> }> }>;
+  servers: Record<string, { version: string; web_url: string; state_dir: string; settings?: Record<string, string>; people: Record<string, { identities: Record<string, Identity> }> }>;
 }
 
 export const readStack = (): StackFile => JSON.parse(readFileSync(setting('HARKLIGHT_E2E_STACK'), 'utf8'));
