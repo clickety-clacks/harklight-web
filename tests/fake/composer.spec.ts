@@ -239,3 +239,54 @@ for (const width of [1280, 390]) {
     expect(await gapToEnd(page)).toBeLessThanOrEqual(1);
   });
 }
+
+// Text rewraps when the width or orientation changes (a phone turned, a window narrowed).
+for (const [name, from, to] of [
+  ['rotating to landscape', { width: 390, height: 844 }, { width: 844, height: 390 }],
+  ['rotating to portrait', { width: 844, height: 390 }, { width: 390, height: 844 }],
+  ['narrowing', { width: 470, height: 800 }, { width: 360, height: 800 }],
+  ['widening', { width: 360, height: 800 }, { width: 470, height: 800 }],
+] as const) {
+  const long = async (page: Page) => {
+    await openChat(page, from.width);
+    await page.setViewportSize(from);
+    for (let i = 0; i < 20; i++) await control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: `older message ${i} ` + 'filler '.repeat(25) });
+    await expect(page.locator('.turns .turn').filter({ hasText: 'older message 19' })).toBeVisible();
+    await page.waitForTimeout(1000);
+  };
+
+  test(`${name}: a reader at the newest message stays there and the next reply is followed`, async ({ page }) => {
+    await long(page);
+    await page.setViewportSize(to);
+    await page.waitForTimeout(500);
+    const after = await gapToEnd(page);
+    await control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: 'followed after turning ' + 'word '.repeat(20) });
+    await expect(page.locator('.turns .turn').filter({ hasText: 'followed after turning' })).toBeVisible();
+    await page.waitForTimeout(1200);
+    const replied = await gapToEnd(page);
+    console.log('GAP', name, after, replied);
+    expect(after, 'after the change').toBeLessThanOrEqual(1);
+    expect(replied, 'after the reply').toBeLessThanOrEqual(1);
+  });
+
+  test(`${name}: a reader scrolled up stays on the same message`, async ({ page }) => {
+    await long(page);
+    await page.locator('.turns').hover();
+    await page.mouse.wheel(0, -1200);
+    await page.waitForTimeout(500);
+    // The first message that starts in view, and how far down the history it starts.
+    const reading = await page.locator('.turns').evaluate((list) => {
+      const top = list.getBoundingClientRect().top;
+      const turn = [...list.querySelectorAll('.turn')].find((t) => t.getBoundingClientRect().top >= top)!;
+      return { text: turn.textContent!.match(/older message \d+ /)![0], at: turn.getBoundingClientRect().top - top };
+    });
+    const now = () => page.locator('.turns .turn').filter({ hasText: reading.text }).evaluate((el) => el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top);
+    await page.setViewportSize(to);
+    await page.waitForTimeout(500);
+    const moved = Math.round((await now()) - reading.at);
+    console.log('MOVED', name, moved, 'gap', await gapToEnd(page));
+    // The message being read, or the end of the one above it, is still at the top of the view.
+    expect(Math.abs(moved)).toBeLessThan(60);
+    expect(await gapToEnd(page)).toBeGreaterThan(100);
+  });
+}

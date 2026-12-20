@@ -359,7 +359,13 @@ function contentBottom(list: HTMLElement): number {
 /** The reader is at the bottom of the list, measured from the layout now. */
 export const atBottom = (list: HTMLElement) => contentBottom(list) - list.scrollTop - list.clientHeight < 48;
 
-const watched = new WeakMap<HTMLElement, { at: boolean; h: number }>();
+/** `read`: for a reader who has scrolled up, the turn at the top of the view and how far into it that is, as a share of its height. */
+const watched = new WeakMap<HTMLElement, { at: boolean; w: number; h: number; read?: { el: HTMLElement; into: number } }>();
+
+function reading(list: HTMLElement) {
+  const el = ([...list.children] as HTMLElement[]).find((c) => c.offsetTop + c.offsetHeight > list.scrollTop);
+  return el && { el, into: (list.scrollTop - el.offsetTop) / el.offsetHeight };
+}
 
 /**
  * The browser's scroll anchoring is off while the reader is at the end: after the list has grown taller (the keyboard
@@ -369,26 +375,34 @@ const watched = new WeakMap<HTMLElement, { at: boolean; h: number }>();
 const anchoring = (list: HTMLElement, atEnd: boolean) => { list.style.overflowAnchor = atEnd ? 'none' : ''; };
 
 /**
- * Keep a reader who is at the bottom at the bottom when the list itself changes
- * height (the field growing, the window or keyboard resizing), as the page always
- * did; only the reader's own scroll away takes them off the bottom.
+ * Keep the reader's place when the list itself changes size. At the bottom they
+ * stay at the bottom (the field growing, the window or keyboard resizing, the
+ * phone turning); only their own scroll away takes them off it. Scrolled up,
+ * a change of width rewraps the text, so the turn they were reading is put back
+ * at the top of the view (the browser's scroll anchoring does not cover that).
  */
 export function followBottom(list: HTMLElement): () => void {
-  const s = { at: atBottom(list), h: list.clientHeight };
+  const s: NonNullable<ReturnType<typeof watched.get>> = { at: atBottom(list), w: list.clientWidth, h: list.clientHeight };
   watched.set(list, s);
   // With the taller of the height last seen and the height now: a resize the observer has not reported yet must not read
-  // as a scroll away, whether the list shrank, or grew and so had its scroll position cut back.
+  // as a scroll away, whether the list shrank, or grew and so had its scroll position cut back. A scroll in a frame where
+  // the width changed is the rewrapped layout's, not the reader's.
   const onScroll = () => {
-    if (gliding.has(list)) return;
+    if (gliding.has(list) || list.clientWidth !== s.w) return;
     s.at = contentBottom(list) - list.scrollTop - Math.max(s.h, list.clientHeight) < 48;
     anchoring(list, s.at);
+    s.read = s.at ? undefined : reading(list);
   };
   anchoring(list, s.at);
   list.addEventListener('scroll', onScroll, { passive: true });
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
-    if (list.clientHeight === s.h) return;
+    const rewrapped = list.clientWidth !== s.w;
+    if (!rewrapped && list.clientHeight === s.h) return;
+    s.w = list.clientWidth;
     s.h = list.clientHeight;
-    if (s.at && !gliding.has(list)) toBottom(list); // a glide in progress keeps aiming at the bottom, wherever it now is
+    if (gliding.has(list)) return; // a glide in progress keeps aiming at the bottom, wherever it now is
+    if (s.at) toBottom(list);
+    else if (rewrapped && s.read?.el.isConnected) list.scrollTop = s.read.el.offsetTop + s.read.into * s.read.el.offsetHeight;
   }) : null;
   ro?.observe(list);
   return () => { list.removeEventListener('scroll', onScroll); ro?.disconnect(); watched.delete(list); };
@@ -402,7 +416,7 @@ export function followBottom(list: HTMLElement): () => void {
 export function following(list: HTMLElement): boolean {
   if (gliding.has(list)) return true; // on its way to the bottom
   const s = watched.get(list);
-  if (s && list.clientHeight !== s.h) return s.at;
+  if (s && (list.clientHeight !== s.h || list.clientWidth !== s.w)) return s.at;
   return contentBottom(list) - list.scrollTop - list.clientHeight < 48;
 }
 
