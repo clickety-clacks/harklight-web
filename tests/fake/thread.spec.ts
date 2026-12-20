@@ -25,7 +25,8 @@ async function fixture(page: Page) {
         item.created_at_ms = 1800000000000 - i * 60000;
         if (asks[i] !== undefined) item.ask = asks[i];
         if (i === 1) { item.seen = true; }
-        if (i === 3) item.viewed = true;
+        if (i === 3) { item.acknowledged = false; item.seen = true; }
+        if (i === 4) { item.message.message_type = 'fyi'; item.acknowledged = false; item.seen = true; }
         if (i === 2) item.terminal = { state: 'answered', answer: { kind: 'reply', text: 'Region selected' } };
       }
     }
@@ -65,7 +66,8 @@ for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark'] as 
     await expect(thread.locator('.thread-request')).toHaveText(['Review the release', 'Choose a region', 'Review the release', 'Review the release']);
     await expect(thread).not.toContainText('Other sender result');
     await expect(thread.getByRole('button', { name: /Other request result/ })).toContainText('Answered · Region selected');
-    await expect(thread.getByRole('button', { name: /Repeated request result/ })).toContainText('Needs an answer');
+    await expect(thread.getByRole('button', { name: /Repeated request result/ }).locator('small')).toHaveText('Needs an answer');
+    await expect(thread.getByRole('button', { name: /Without a request/ }).locator('small')).toHaveText('FYI');
     await thread.getByRole('button', { name: /Oldest result/ }).click();
     await expect(page.getByRole('heading', { name: 'Oldest result', exact: true })).toBeVisible();
     if (width === 390) await page.goBack();
