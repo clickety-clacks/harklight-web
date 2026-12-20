@@ -302,6 +302,7 @@ function itemOf(w, m) {
     created_at_ms: firstSeen.get(m),
     // The fake's effective thread is the message's own thread, when it has one.
     ...(typeof m.payload.thread === 'string' ? { thread: m.payload.thread } : {}),
+    ...(typeof m.payload.ask === 'string' ? { ask: m.payload.ask } : {}),
     ...(m.session_handle ? { availability: { state: m.availability ?? 'listening' } } : {}),
     terminal,
     ...(m.shared ? { shared: m.shared } : {}),

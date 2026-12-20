@@ -272,3 +272,34 @@ test('wide Inbox scroll survives a thread round trip through narrow layout', asy
   expect(await page.locator('.rows').evaluate(el => el.scrollTop)).toBe(top);
   await expect(page.getByRole('heading', { name: 'Scroll result 3!', exact: true })).toBeVisible();
 });
+
+for (const width of [390, 1280]) for (const ask of [undefined, 'One recorded request']) {
+  test(`live thread prepend preserves the focused member and Enter at ${width}, ask ${ask !== undefined}`, async ({ page }) => {
+    await page.request.post('/__fake/reset');
+    await page.setViewportSize({ width, height: 844 });
+    const send = (title: string) => page.request.post('/__fake/send', { data: { message: {
+      sender_id: 'sender:keyboard', message_id: title, title, thread: 'Keyboard thread',
+      ...(ask !== undefined ? { ask } : {}),
+    } } });
+    await send('First');
+    await send('Second');
+    await page.goto('/inbox');
+    await row(page, 'First').click();
+    if (width === 390) await page.goBack();
+    const thread = page.getByRole('complementary', { name: 'Thread', exact: true });
+    const second = thread.getByRole('button', { name: /^Second/ });
+    await second.focus();
+    const original = await second.elementHandle();
+    const top = await thread.evaluate(el => el.scrollTop);
+    const order = await thread.locator('.thread-subject').allTextContents();
+    await send('Third');
+    await expect(thread.locator('.thread-subject')).toHaveText(['Third', ...order]);
+    if (ask !== undefined) await expect(thread.locator('.thread-request')).toHaveText([ask]);
+    expect(await original!.evaluate(el => el.isConnected && document.activeElement === el)).toBe(true);
+    expect(await thread.evaluate(el => el.scrollTop)).toBe(top);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Second', exact: true })).toBeVisible();
+    if (width === 390) await page.goBack();
+    await expect(thread.locator('[aria-current=true]')).toContainText('Second');
+  });
+}

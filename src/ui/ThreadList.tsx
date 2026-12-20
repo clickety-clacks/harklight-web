@@ -53,7 +53,8 @@ export function ThreadList(p: { scope: ThreadScope; active: boolean; focusMember
   }
   return <aside ref={list} class="thread-list" aria-label="Thread">
     <header><button type="button" class="btn" onClick={p.back}>‹ Inbox</button><h2>{p.scope.name}</h2><small>Thread · {members.length} messages</small></header>
-    <ol class="thread-timeline">{groups.map((group, i) => <li class="thread-exchange" key={i}>
+    {/* The oldest member anchors each group while newer rows are prepended. */}
+    <ol class="thread-timeline">{groups.map(group => <li class="thread-exchange" key={group.members.at(-1)![0]}>
       {group.ask !== undefined && <blockquote class="thread-request">{group.ask}</blockquote>}
       <ol class={group.ask !== undefined ? 'thread-results' : 'thread-unasked'}>{group.members.map(([key, m]) => <li key={key}>
         <button type="button" class="thread-member" aria-current={p.selected === key ? 'true' : undefined} onClick={() => p.open(key)}>
