@@ -10,7 +10,7 @@ import { formatSize } from './format';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
-import { fadeIn, morph, morphing, riseIn, snap, type Snap, following, followBottom, toBottom, followSend, isGliding } from './motion';
+import { fadeIn, morph, morphing, riseIn, snap, type Snap, following, followBottom, toBottom, followSend, isGliding, stopped } from './motion';
 
 /** A pending send's status fades when it changes (Sending to Sent); its first showing rides on the bubble's own morph. */
 const shownState = new WeakMap<HTMLElement, string>();
@@ -88,8 +88,9 @@ function TurnCaption({ caption }: { caption: Caption | null }) {
   if (!caption) return null;
   return (
     <span ref={el} class={caption.bad ? 'turn-st turn-st--bad' : 'turn-st'}>
-      {(caption.ok || caption.bad) && <Icon name={caption.ok ? 'check' : 'warn'} />}
       <span class="turn-st-text">{caption.text}</span>
+      {/* After the words, so they do not move when it comes or goes. */}
+      {(caption.ok || caption.bad) && <Icon name={caption.ok ? 'check' : 'warn'} />}
     </span>
   );
 }
@@ -329,7 +330,7 @@ export function Chat(p: ChatProps) {
   useLayoutEffect(() => {
     const el = list.current;
     // Not before a chat opened from a reply row has gone to its turn.
-    if (el && !(p.replyTarget && jumpedTo.current !== p.replyTarget) && wasAtBottom.current && !isGliding(el) && !morphing() && ![...arrivals.current.values()].includes('rise')) toBottom(el);
+    if (el && !(p.replyTarget && jumpedTo.current !== p.replyTarget) && (wasAtBottom.current || stopped(el)) && !isGliding(el) && !morphing() && ![...arrivals.current.values()].includes('rise')) toBottom(el);
   }, [p.thread]);
   // Leaving the chat (another message, closing it) takes any flying box with it.
   useLayoutEffect(() => () => flying.current.forEach((stop) => stop()), []);
@@ -339,6 +340,10 @@ export function Chat(p: ChatProps) {
   const availability = p.message.v2?.availability ?? p.thread?.availability ?? null;
   const closed = p.message.v2?.shared?.chat_writable === false || chatTimedOut(p.message);
   const away = availability === 'not_listening' || availability === 'gone';
+  // Once shown, the note keeps its room while this chat is open: nothing moves when the agent is back.
+  const noteFor = `${p.message.sender_id}\u0000${p.message.message_id}`;
+  const noted = useRef<string | undefined>(undefined);
+  if (away) noted.current = noteFor;
   const shown = turns.filter(isShownTurn);
   const empty = shown.length === 0 && pending.length === 0;
   if (prior.current && [...prior.current.ops].some((o) => !pending.some((s) => s.op_id === o))) {
@@ -456,8 +461,8 @@ export function Chat(p: ChatProps) {
           {error}
         </p>
       )}
-      {away && (
-        <p class="chat-note" data-testid="chat-away">
+      {(away || noted.current === noteFor) && (
+        <p class="chat-note" data-testid={away ? 'chat-away' : undefined} style={away ? undefined : { visibility: 'hidden' }}>
           {p.sender} isn't listening right now. What you send is kept and delivered when it's back.
         </p>
       )}

@@ -162,3 +162,54 @@ for (const state of ['gone', 'unsupported']) {
     await expect(unserved).toHaveText('Delivered');
   });
 }
+
+test('a status change moves nothing: the words keep their place when the check comes, and the empty chat when the note goes', async ({ page }) => {
+  const empty = page.locator('.chat-empty');
+  const place = (l: Locator) => l.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.height]; });
+  // A chat nothing has been said in yet.
+  await control(page, 'send', { message: { sender_id: 'agent:x', message_id: 'quiet', title: 'Nothing said yet' } });
+  await openRow(page, 'Nothing said yet');
+  await expect(empty).toBeVisible();
+  await control(page, 'availability', { title: 'Nothing said yet', state: 'not_listening' });
+  await expect(page.getByTestId('chat-away')).toBeVisible();
+  const before = await place(empty);
+  await control(page, 'availability', { title: 'Nothing said yet', state: 'listening' });
+  await expect(page.getByTestId('chat-away')).toHaveCount(0);
+  await expect(page.locator('.chat-note')).toBeHidden();
+  expect(await place(empty)).toEqual(before);
+
+  await openRow(page, TITLE);
+  const c = await sendChat(page, TEXT);
+  await page.waitForTimeout(800);
+  const words = c.locator('.turn-st-text');
+  await expect(words).toHaveText('Sent');
+  const sent = (await place(words)).slice(0, 2);
+  await set(page, { delivered: true });
+  await expect(c).toHaveText('Sending…');
+  expect((await place(words)).slice(0, 2)).toEqual(sent);
+  await set(page, { agent_seen: true });
+  await expect(c).toHaveText('Delivered');
+  await expect(c.locator('svg')).toBeVisible();
+  expect((await place(words)).slice(0, 2)).toEqual(sent);
+  // 4 px between the words and the check after them.
+  const between = await c.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector('.turn-st-text')!);
+    return el.querySelector('svg')!.getBoundingClientRect().left - range.getBoundingClientRect().right;
+  });
+  expect(Math.round(between)).toBe(4);
+
+  // A failed send's mark stays before its words, with the same space.
+  await page.route(/\/v2\/items\/[^/]+\/replies$/, (route) => route.fulfill({ status: 422, json: {} }));
+  await page.getByRole('textbox', { name: 'Write a message' }).fill('this one fails');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  const failed = caption(page, 'this one fails');
+  await expect(failed).toContainText('Not sent.');
+  const after = await failed.evaluate((el) => {
+    const text = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent!.includes('Not sent.'))!;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    return range.getBoundingClientRect().left - el.querySelector('svg')!.getBoundingClientRect().right;
+  });
+  expect(Math.round(after)).toBe(4);
+});

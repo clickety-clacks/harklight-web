@@ -867,6 +867,10 @@ dialog[open]:not(.hk-exit)::backdrop {
   margin-right: 4px;
   vertical-align: -2px; /* centred on the capitals */
 }
+/* A settled turn's mark follows its words, so its space is before it. */
+.turn-st .turn-st-text + svg.icon {
+  margin: 0 0 0 4px;
+}
 .turn-st .link-btn {
   margin-left: 4px;
 }

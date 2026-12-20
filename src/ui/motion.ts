@@ -106,7 +106,8 @@ export function morph(target: Target, from: Snap | null, kind: 'chat' | 'answer'
   };
   hold(first); // before the first paint: the caller runs in a layout effect
   active++;
-  (first.closest('dialog') ?? document.body).append(ghost);
+  // An answer's box goes inside the message, so its theme variables (the type's colours) apply to what it says.
+  ((kind === 'answer' ? first.closest('.detail') : null) ?? first.closest('dialog') ?? document.body).append(ghost);
 
   // Where the ghost must end up: the target's rect and look, with its text
   // landing exactly where the real text is.
@@ -127,6 +128,48 @@ export function morph(target: Target, from: Snap | null, kind: 'chat' | 'answer'
       padding: `${Math.max(0, t.top - r.top - bw)}px ${Math.max(0, r.right - t.right - bw)}px ${Math.max(0, r.bottom - t.bottom - bw)}px ${Math.max(0, t.left - r.left - bw)}px`,
     };
   };
+  // A written, grouped or form answer: the card says something else than the box it grows out of. The box changes to
+  // the card's words and check on the way, so nothing is swapped when it lands.
+  const said = kind === 'answer' ? first.querySelector<HTMLElement>('.an-text') : null;
+  const words = document.createElement('div');
+  let shownSaid = '';
+  // The card may still be filling in (a form's pictures and picks come after its "Answered"): the copy follows it.
+  const say = (el: HTMLElement | null) => {
+    const now = el?.querySelector<HTMLElement>('.an-text');
+    if (!now) return;
+    const width = `${now.getBoundingClientRect().width}px`;
+    if (now.innerHTML === shownSaid && words.style.width === width) return;
+    shownSaid = now.innerHTML;
+    const copy = copyOf(now);
+    Object.assign(copy.style, { margin: '0', font: getComputedStyle(now).font });
+    words.style.width = width;
+    words.replaceChildren(copy);
+  };
+  if (said) {
+    const card = first.getBoundingClientRect();
+    words.style.gridArea = '1 / 1';
+    say(first);
+    ghost.style.display = 'grid';
+    ghost.style.alignContent = 'start';
+    ghost.style.justifyContent = 'start';
+    label.style.gridArea = '1 / 1';
+    ghost.append(words);
+    const fading = { duration: duration * 0.55, easing: 'linear', fill: 'both' as const };
+    label.animate([{ opacity: 1 }, { opacity: 0 }], fading);
+    words.animate([{ opacity: 0 }, { opacity: 1 }], fading);
+    const check = first.querySelector<HTMLElement>('.an-check');
+    if (check) {
+      const c = check.getBoundingClientRect();
+      const bw = parseFloat(getComputedStyle(first).borderTopWidth) || 0;
+      const tick = copyOf(check);
+      Object.assign(tick.style, { position: 'absolute', margin: '0', left: `${c.left - card.left - bw}px`, top: `${c.top - card.top - bw}px` });
+      // Its colour comes from the message's type, which the box outside the message does not have.
+      const icon = tick.querySelector<SVGElement>('svg');
+      if (icon) icon.style.color = getComputedStyle(check.querySelector('svg')!).color;
+      ghost.append(tick);
+      tick.animate([{ opacity: 0 }, { opacity: 1 }], fading);
+    }
+  }
   const first_ = frames()!;
   run = ghost.animate([{}, first_], { duration, easing, fill: 'forwards' });
   last = JSON.stringify(first_);
@@ -138,6 +181,7 @@ export function morph(target: Target, from: Snap | null, kind: 'chat' | 'answer'
     let el = find();
     if (el && el !== cur) hold(el);
     el = cur;
+    if (said) say(el);
     const f = frames();
     if (f) {
       const key = JSON.stringify(f);
@@ -184,6 +228,8 @@ export interface AnswerSnap {
   rect: DOMRect;
   label: DOMRect | null;
   mark: DOMRect | null;
+  /** Padding and border together, side by side, as the option had them where it was. */
+  inset: number[];
   others: { node: HTMLElement; rect: DOMRect }[];
 }
 
@@ -210,7 +256,9 @@ export function snapAnswer(chosen: HTMLElement | null | undefined): AnswerSnap |
   const others = [...group.children]
     .filter((n): n is HTMLElement => n instanceof HTMLElement && n !== mine)
     .map((n) => ({ node: copyOf(n), rect: n.getBoundingClientRect() }));
+  const cs = getComputedStyle(chosen);
   return {
+    inset: ['Top', 'Right', 'Bottom', 'Left'].map((side) => parseFloat(cs[`padding${side}` as 'paddingTop']) + parseFloat(cs[`border${side}Width` as 'borderTopWidth'])),
     at: Date.now(),
     box: copyOf(chosen),
     rect,
@@ -246,14 +294,12 @@ export function morphAnswer(card: HTMLElement, a: AnswerSnap): (() => void) | un
   const label = box.querySelector<HTMLElement>('.choice-text');
   const oldMark = box.querySelector<HTMLElement>('.spinner, .mark');
   if (!label || !oldMark) return void fade(card, token('--hk-motion-answer', 440));
-  const bw = parseFloat(getComputedStyle(box).borderTopWidth) || 0;
   const mark = a.mark;
   const tick = check.cloneNode(true) as HTMLElement;
   tick.removeAttribute('role');
   Object.assign(tick.style, {
     position: 'absolute', margin: '0', opacity: '0',
-    left: `${mark.left + mark.width / 2 - 9 - a.rect.left - bw}px`, top: `${mark.top + mark.height / 2 - 9 - a.rect.top - bw}px`,
-  });
+  }); // placed below, once the copy is in the page and its border can be read
   box.append(tick);
   layer.append(box);
   const others = a.others.map(({ node, rect }) => {
@@ -265,6 +311,12 @@ export function morphAnswer(card: HTMLElement, a: AnswerSnap): (() => void) | un
   active++;
   // Inside the message, so its theme variables (the type's colours) apply to the copies.
   (card.closest('.detail') ?? card.closest('dialog') ?? document.body).append(layer);
+  // Out of its frame the copy can take a border the option did not have (an option with a note): the padding
+  // gives that back, so its label and mark start, and land, exactly where they are measured from.
+  const own = getComputedStyle(box);
+  const border = parseFloat(own.borderTopWidth) || 0;
+  Object.assign(tick.style, { left: `${mark.left + mark.width / 2 - 9 - a.rect.left - border}px`, top: `${mark.top + mark.height / 2 - 9 - a.rect.top - border}px` });
+  box.style.padding = a.inset.map((v, i) => `${v - (parseFloat(own[`border${['Top', 'Right', 'Bottom', 'Left'][i]}Width` as 'borderTopWidth']) || 0)}px`).join(' ');
 
   // Where each moving part ends up, from the card as it is now.
   const end = () => {
@@ -359,8 +411,35 @@ function contentBottom(list: HTMLElement): number {
 /** The reader is at the bottom of the list, measured from the layout now. */
 export const atBottom = (list: HTMLElement) => contentBottom(list) - list.scrollTop - list.clientHeight < 48;
 
-/** `read`: for a reader who has scrolled up, the turn at the top of the view and how far into it that is, as a share of its height. */
-const watched = new WeakMap<HTMLElement, { at: boolean; w: number; h: number; read?: { el: HTMLElement; into: number } }>();
+/** `top`: the first agent message that arrived since the reader last scrolled or sent: the history does not pass its top. `read`: for a reader who has scrolled up, the turn at the top of the view and how far into it that is, as a share of its height. */
+const watched = new WeakMap<HTMLElement, { at: boolean; w: number; h: number; top?: HTMLElement; read?: { el: HTMLElement; into: number } }>();
+
+/** The space between turns: what shows above a message whose top is at the top of the view. */
+const GAP = 8;
+
+/**
+ * Where the history goes when it goes to its end: the end, or sooner the top of an arrived message that does not fit,
+ * so it is read from its start. A message held back until the person's own has landed is not there yet.
+ */
+function restingPlace(list: HTMLElement): number {
+  const end = Math.max(0, contentBottom(list) - list.clientHeight);
+  const top = watched.get(list)?.top;
+  if (!top?.isConnected) return end;
+  const at = Math.max(0, top.offsetTop - GAP);
+  if (at >= end) return end;
+  // Not shown yet, and it will not fit: stop where the person's own message ends, above it.
+  if (heldGo.length) return Math.min(end, Math.max(0, top.offsetTop - GAP + parseFloat(getComputedStyle(list).paddingBottom || '0') - list.clientHeight));
+  return at;
+}
+
+/** Part of an arrived message is still below the view, which stays where it is. */
+function cutOff(list: HTMLElement): boolean {
+  const top = watched.get(list)?.top;
+  return !!top?.isConnected && !heldGo.length && top.offsetTop - GAP < contentBottom(list) - list.clientHeight - 2;
+}
+
+/** The history does not pass the top of an arrived message. */
+export const stopped = (list: HTMLElement) => !!watched.get(list)?.top?.isConnected;
 
 function reading(list: HTMLElement) {
   const el = ([...list.children] as HTMLElement[]).find((c) => c.offsetTop + c.offsetHeight > list.scrollTop);
@@ -389,9 +468,11 @@ export function followBottom(list: HTMLElement): () => void {
   // the width changed is the rewrapped layout's, not the reader's.
   const onScroll = () => {
     if (gliding.has(list) || (s.w && list.clientWidth !== s.w)) return; // no width yet: the dialog is not shown
-    s.at = contentBottom(list) - list.scrollTop - Math.max(s.h, list.clientHeight) < 48;
-    anchoring(list, s.at);
-    s.read = s.at ? undefined : reading(list);
+    // The reader moved: it is theirs now. (A list still where this code put it has not been moved, whatever has been added under it since.)
+    if (s.top && !unmoved(list) && Math.abs(list.scrollTop - restingPlace(list)) > 2) s.top = undefined;
+    s.at = !cutOff(list) && contentBottom(list) - list.scrollTop - Math.max(s.h, list.clientHeight) < 48;
+    anchoring(list, s.at || !!s.top);
+    s.read = s.at || s.top ? undefined : reading(list);
   };
   anchoring(list, s.at);
   list.addEventListener('scroll', onScroll, { passive: true });
@@ -401,7 +482,7 @@ export function followBottom(list: HTMLElement): () => void {
     s.w = list.clientWidth;
     s.h = list.clientHeight;
     if (gliding.has(list)) return; // a glide in progress keeps aiming at the bottom, wherever it now is
-    if (s.at) toBottom(list);
+    if (s.at || s.top) toBottom(list);
     else if (rewrapped && s.read?.el.isConnected) list.scrollTop = s.read.el.offsetTop + s.read.into * s.read.el.offsetHeight;
   }) : null;
   ro?.observe(list);
@@ -417,12 +498,12 @@ export function following(list: HTMLElement): boolean {
   if (gliding.has(list)) return true; // on its way to the bottom
   const s = watched.get(list);
   if (s && (list.clientHeight !== s.h || list.clientWidth !== s.w)) return s.at;
-  return contentBottom(list) - list.scrollTop - list.clientHeight < 48;
+  return !cutOff(list) && contentBottom(list) - list.scrollTop - list.clientHeight < 48;
 }
 
-/** Show the end of the list, as the layout has it. */
+/** Show the end of the list, as the layout has it, or the top of an arrived message that does not fit. */
 export const toBottom = (list: HTMLElement) => {
-  list.scrollTop = Math.max(0, contentBottom(list) - list.clientHeight);
+  list.scrollTop = restingPlace(list);
   put.set(list, list.scrollTop);
 };
 
@@ -471,10 +552,10 @@ type Waiter = { cb: Reached; reach: number };
 export function glideBottom(list: HTMLElement, ms: number, easing: string, done?: Reached): boolean {
   const running = gliding.get(list);
   if (running) {
-    if (done) running.push({ cb: done, reach: Math.max(0, contentBottom(list) - list.clientHeight) });
+    if (done) running.push({ cb: done, reach: restingPlace(list) });
     return true;
   }
-  const end = () => Math.max(0, contentBottom(list) - list.clientHeight);
+  const end = () => restingPlace(list);
   let from = list.scrollTop;
   let to = end();
   if (reducedMotion() || typeof requestAnimationFrame !== 'function' || to - from <= 0.5) return false;
@@ -512,7 +593,7 @@ export function glideBottom(list: HTMLElement, ms: number, easing: string, done?
     if (!cancelled && list.isConnected) {
       toBottom(list);
       const s = watched.get(list);
-      if (s) s.at = true;
+      if (s) s.at = !cutOff(list);
       anchoring(list, true);
     }
     for (const w of waiters.splice(0)) w.cb(cancelled, true);
@@ -567,6 +648,8 @@ export function glideBottom(list: HTMLElement, ms: number, easing: string, done?
 
 /** Your own send: the history glides to the bottom while the prompt flies, ending together. */
 export function followSend(list: HTMLElement): void {
+  const s = watched.get(list);
+  if (s) s.top = undefined; // your own message goes to the end
   if (!glideBottom(list, token('--hk-motion-chat', 700), ease('--hk-ease-morph', 'cubic-bezier(0.22, 1, 0.36, 1)'))) toBottom(list);
 }
 
@@ -588,6 +671,9 @@ export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
     if (place === 'rise' && list) toBottom(list); // no motion at all: the reader at the bottom still follows
     return;
   }
+  // The first to arrive since the reader last scrolled or sent is the one not to pass, however far apart they come.
+  const s = list && watched.get(list);
+  if (s && place === 'rise' && !s.top?.isConnected) s.top = el;
   const go = (held: boolean) => {
     
     if (!el.isConnected) return;
@@ -599,7 +685,8 @@ export function riseIn(el: HTMLElement, place: 'rise' | 'fade' = 'rise'): void {
       return fade(el, token('--hk-motion-reduced', 200));
     }
     const rise = (over = true) => {
-      if (over) toBottom(list); // the same place the list's own scroll takes it to, so it makes no second move (a glide still going on to more that arrived carries on itself)
+      // The same place the list's own scroll takes it to, so it makes no second move (a glide still going on to more that arrived carries on itself).
+      if (over) toBottom(list);
       if (arriveDy === null) {
         arriveDy = list.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
         queueMicrotask(() => { arriveDy = null; });
