@@ -10,7 +10,7 @@ import { formatSize } from './format';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
-import { fadeIn, morph, morphing, riseIn, snap, type Snap, following, followBottom, toBottom, followSend, isGliding } from './motion';
+import { fadeIn, morph, morphing, riseIn, snap, type Snap, following, followBottom, toBottom, followSend, isGliding, stopped } from './motion';
 
 /** A pending send's status fades when it changes (Sending to Sent); its first showing rides on the bubble's own morph. */
 const shownState = new WeakMap<HTMLElement, string>();
@@ -329,7 +329,7 @@ export function Chat(p: ChatProps) {
   useLayoutEffect(() => {
     const el = list.current;
     // Not before a chat opened from a reply row has gone to its turn.
-    if (el && !(p.replyTarget && jumpedTo.current !== p.replyTarget) && wasAtBottom.current && !isGliding(el) && !morphing() && ![...arrivals.current.values()].includes('rise')) toBottom(el);
+    if (el && !(p.replyTarget && jumpedTo.current !== p.replyTarget) && (wasAtBottom.current || stopped(el)) && !isGliding(el) && !morphing() && ![...arrivals.current.values()].includes('rise')) toBottom(el);
   }, [p.thread]);
   // Leaving the chat (another message, closing it) takes any flying box with it.
   useLayoutEffect(() => () => flying.current.forEach((stop) => stop()), []);

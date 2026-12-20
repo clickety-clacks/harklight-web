@@ -25,6 +25,8 @@ for (const width of [1280, 390]) {
       await openChat(page, width);
       for (let i = 0; i < 8; i++) await control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: `older message ${i} ` + 'filler '.repeat(20) });
       await expect(page.locator('.turns .turn').filter({ hasText: 'older message 7' })).toBeVisible();
+      await page.waitForTimeout(1000);
+      await readOn(page);
       await expect.poll(() => gapToEnd(page)).toBeLessThanOrEqual(1);
       const oneLine = await height(page);
       await field(page).fill(LINES);
@@ -112,6 +114,12 @@ async function history(page: Page) {
   for (let i = 0; i < 12; i++) await control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: `older message ${i} ` + 'filler '.repeat(12) });
   await expect(page.locator('.turns .turn').filter({ hasText: 'older message 11' })).toBeVisible();
   await page.waitForTimeout(1000);
+  await readOn(page);
+}
+/** Replies that arrive as one run leave the chat holding at the first not yet seen: read on to the end. */
+async function readOn(page: Page) {
+  await page.locator('.turns').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await page.waitForTimeout(200);
 }
 
 for (const [width, low, high] of [[390, 400, 700], [1280, 600, 800]] as const) {
@@ -253,6 +261,7 @@ for (const [name, from, to] of [
     for (let i = 0; i < 20; i++) await control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: `older message ${i} ` + 'filler '.repeat(25) });
     await expect(page.locator('.turns .turn').filter({ hasText: 'older message 19' })).toBeVisible();
     await page.waitForTimeout(1000);
+    await readOn(page);
   };
 
   test(`${name}: a reader at the newest message stays there and the next reply is followed`, async ({ page }) => {
@@ -307,3 +316,83 @@ test('at 390px a long reply opened from its row opens at its start', async ({ pa
   expect(from.taller).toBeGreaterThan(0);
   expect(Math.abs(from.top)).toBeLessThan(30);
 });
+
+// An agent message that arrives for a reader at the end: the history goes no further than its top.
+const topIn = (page: Page, text: string) => page.locator('.turns .turn').filter({ hasText: text }).evaluate((el) => el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top);
+const at = (page: Page) => page.locator('.turns').evaluate((el) => el.scrollTop);
+const says = (page: Page, text: string) => control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text });
+for (const [width, height] of [[1280, 800], [390, 700]] as const) {
+  const TALL = 'tall reply ' + 'word '.repeat(width === 390 ? 250 : 500);
+
+  test(`${width}px: a reply taller than the chat stops with its top at the top, and stays there`, async ({ page }) => {
+    await openChat(page, width);
+    await page.setViewportSize({ width, height });
+    await history(page);
+    const step = await largestStep(page, () => says(page, TALL));
+    expect(step).toBeLessThan(height / 3); // a glide, not a snap
+    const stays = async (what: string) => {
+      await page.waitForTimeout(600);
+      const top = await topIn(page, 'tall reply');
+      expect(top, what).toBeGreaterThanOrEqual(0);
+      expect(top, what).toBeLessThan(14);
+    };
+    await stays('after arriving');
+    expect(await gapToEnd(page)).toBeGreaterThan(100);
+    // More messages, a status change, the field growing, the keyboard and a turned phone leave it at its top.
+    await says(page, 'another one ' + 'word '.repeat(30));
+    await stays('after another message');
+    await field(page).fill(LINES);
+    await stays('while typing several lines');
+    await field(page).fill('');
+    await page.setViewportSize({ width, height: 420 });
+    await stays('with the keyboard open');
+    await page.setViewportSize({ width, height });
+    await stays('with the keyboard closed');
+    if (width === 390) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await stays('turned');
+      await page.setViewportSize({ width, height });
+      await stays('turned back');
+    }
+    // Your own message still goes to the end.
+    await field(page).fill('thank you');
+    await field(page).press('Enter');
+    await expect.poll(() => gapToEnd(page)).toBeLessThanOrEqual(1);
+    await says(page, 'and followed again');
+    await expect(page.locator('.turns .turn').filter({ hasText: 'and followed again' })).toBeVisible();
+    await expect.poll(() => gapToEnd(page)).toBeLessThanOrEqual(1);
+  });
+
+  test(`${width}px: scrolling to the end of a tall reply follows the next one; a reader scrolled up is left alone`, async ({ page }) => {
+    await openChat(page, width);
+    await page.setViewportSize({ width, height });
+    await history(page);
+    await says(page, TALL);
+    await page.waitForTimeout(1500);
+    await page.locator('.turns').hover();
+    await page.mouse.wheel(0, 20000);
+    await page.waitForTimeout(500);
+    await says(page, 'short and followed');
+    await page.waitForTimeout(1500);
+    expect(await gapToEnd(page)).toBeLessThanOrEqual(1);
+    await page.mouse.wheel(0, -900);
+    await page.waitForTimeout(500);
+    const before = await at(page);
+    await says(page, 'another tall ' + 'word '.repeat(300));
+    await page.waitForTimeout(1500);
+    expect(await at(page)).toBe(before);
+  });
+
+  test(`${width}px: a run of replies stops at the first one's top once they no longer fit`, async ({ page }) => {
+    await openChat(page, width);
+    await page.setViewportSize({ width, height });
+    await history(page);
+    const n = width === 390 ? 60 : 110;
+    for (const name of ['first of run', 'second of run', 'third of run', 'fourth of run']) await says(page, `${name} ` + 'word '.repeat(n));
+    await page.waitForTimeout(2500);
+    expect(await gapToEnd(page)).toBeGreaterThan(50);
+    const tops = await Promise.all(['first of run', 'second of run', 'third of run'].map((t) => topIn(page, t)));
+    // One of them is at the top of the view, and the history did not go past the first that could not be shown whole.
+    expect(tops.some((t) => t >= 0 && t < 14)).toBe(true);
+  });
+}

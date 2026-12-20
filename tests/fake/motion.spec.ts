@@ -672,6 +672,8 @@ test('a long chat in a short window scrolls once: earlier messages do not jump w
   for (let i = 0; i < 12; i++) await agentSays(page, `older line ${i} ` + 'filler '.repeat(12));
   await expect(page.locator('.turn').filter({ hasText: 'older line 11' })).toBeVisible();
   await settled(page);
+  await page.locator('.turns').evaluate((el) => { el.scrollTop = el.scrollHeight; }); // read on: a run arriving holds at its first
+  await settled(page);
   await page.evaluate(() => {
     const w = window as unknown as { __tops: number[] };
     w.__tops = [];
@@ -729,10 +731,14 @@ test('with reduced motion an arriving agent message only fades', async ({ page }
   await expect(turn).toHaveCSS('opacity', '1');
 });
 
-async function longChat(page: Page, height = 520, width = 1280) {
+async function longChat(page: Page, height = 520, width = 1280, lines = 12) {
   await openLisbon(page, width, height);
-  for (let i = 0; i < 12; i++) await agentSays(page, `older line ${i} ` + 'filler '.repeat(12));
-  await expect(page.locator('.turn').filter({ hasText: 'older line 11' })).toBeVisible();
+  for (let i = 0; i < lines; i++) await agentSays(page, `older line ${i} ` + 'filler '.repeat(12));
+  await expect(page.locator('.turn').filter({ hasText: `older line ${lines - 1}` })).toBeVisible();
+  await settled(page);
+  // They arrived as one run, so the chat may be holding at the first not yet seen: once its own glide is over, read on to the end.
+  await page.waitForTimeout(1000);
+  await page.locator('.turns').evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await settled(page);
 }
 const gapBelow = (page: Page, text: string) =>
@@ -1025,7 +1031,7 @@ test('Reduce Motion: a reader at the bottom still follows every reply', async ({
   await inView(page, 'reduced reply 13');
 });
 
-test('a tall reply held behind your own send, with room to spare, ends in view', async ({ page }) => {
+test('a reply taller than the chat, held behind your own send, ends at its top', async ({ page }) => {
   await openLisbon(page, 1280, 800);
   await send(page, 'mine with room');
   await page.waitForTimeout(150);
@@ -1033,7 +1039,10 @@ test('a tall reply held behind your own send, with room to spare, ends in view',
   await expect(page.locator('.turn').filter({ hasText: 'Tall reply.' })).toHaveCount(1);
   await page.waitForTimeout(2500);
   await settled(page);
-  await inView(page, 'Tall reply.');
+  const fromTop = await page.locator('.turn').filter({ hasText: 'Tall reply.' }).evaluate((el) => el.getBoundingClientRect().top - el.closest('.turns')!.getBoundingClientRect().top);
+  expect(fromTop).toBeGreaterThanOrEqual(0);
+  expect(fromTop).toBeLessThan(16);
+  await expect(page.locator('.turn').filter({ hasText: 'Tall reply.' })).toHaveCSS('opacity', '1');
 });
 
 test('a reply after two sends 400 ms apart ends in view and the next reply still follows', async ({ page }) => {
@@ -1187,7 +1196,8 @@ async function repliesInARow(page: Page, n: number, gap: number, width = 1280) {
   // Frames are driven by the test's clock, one every 16 ms of page time: a busy machine runs them later, never unevenly.
   await page.clock.install();
   await watchArrivals(page);
-  await longChat(page, 520, width);
+  // Tall enough for the whole run to fit: one that does not stops at its first reply's top (composer.spec).
+  await longChat(page, 1500, width, 30);
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await page.clock.runFor(1000);
   await sampleScroll(page);
@@ -1226,6 +1236,38 @@ for (const [n, gap] of [[2, 200], [5, 180], [6, 180], [10, 100]] as const) {
       expect(r.worstDrop).toBeGreaterThan(0.25);
       expect(r.firstRiseWait).toBeLessThan(500); // the first reply is not held back by the ones after it
       await inView(page, `row ${n - 1}`);
+    });
+  }
+}
+
+// An answer's flying box against the card it becomes: nothing is left to move or change when it lands.
+for (const width of [1280, 390]) {
+  for (const [kind, choose] of [['an option with a note', 'Yes'], ['a written reply', 'Other']] as const) {
+    test(`at ${width}px ${kind} lands with its words and check exactly where the card has them`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await control(page, 'choice-notes', { on: true });
+      await control(page, 'send', { chat: false, message: { sender_id: 'agent:ops', message_id: 'land', title: 'Land the answer', message_type: 'request', body: 'One question.',
+        answer_ui: { schema: 'attention-client.actions/1', actions: [{ id: 'yes', kind: 'value', label: 'Yes', value: 'yes' }] } } });
+      await openInbox(page);
+      await openRow(page, 'Land the answer');
+      await page.getByRole('radio', { name: choose, exact: true }).click();
+      if (choose === 'Other') await page.locator('.rc-pane').fill('Please take calls in the booths, not at the desks.');
+      await page.waitForTimeout(400);
+      await page.getByRole('button', { name: 'Send answer' }).click();
+      await page.waitForSelector('.hk-morph-ghost, .hk-morph-layer', { state: 'attached' });
+      const at = await page.evaluate(async () => {
+        const moving = document.getAnimations().filter((a) => a.effect!.getComputedTiming().endTime !== Infinity);
+        moving.forEach((a) => { a.pause(); a.currentTime = (a.effect!.getComputedTiming().endTime as number) - 0.01; });
+        const box = (sel: string) => { const r = document.querySelector(sel)!.getBoundingClientRect(); return [r.x, r.y]; };
+        const flying = document.querySelector('.hk-ans-box') ? ['.hk-ans-box .choice-text', '.hk-ans-box .an-check'] : ['.hk-morph-ghost .an-text', '.hk-morph-ghost .an-check'];
+        const words = document.querySelector(flying[0])!;
+        return { words: box(flying[0]), check: box(flying[1]), cardWords: box('.answered .an-text'), cardCheck: box('.answered .an-check'), says: words.textContent, cardSays: document.querySelector('.answered .an-text')!.textContent };
+      });
+      expect(at.says).toBe(at.cardSays);
+      for (const i of [0, 1]) {
+        expect(Math.abs(at.words[i] - at.cardWords[i])).toBeLessThan(0.5);
+        expect(Math.abs(at.check[i] - at.cardCheck[i])).toBeLessThan(0.5);
+      }
     });
   }
 }
