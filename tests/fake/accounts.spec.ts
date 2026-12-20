@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 // Several Hosted accounts signed in at once (the severalAccounts flag), against
 // the fake Server's two people. Dana holds the usual sample messages; Mara
@@ -202,6 +202,81 @@ test('adding another account preserves the first account’s unsent chat draft',
   await expect(page.getByText('hotel-notes.txt')).toBeVisible();
   await page.getByRole('button', { name: 'Send message' }).click();
   await expect(page.locator('.turn--me[data-turn]').filter({ hasText: 'Still working on this' })).toContainText('hotel-notes.txt');
+});
+
+test('Add works again after Back restores Settings from the back-forward cache', async ({ baseURL }) => {
+  const browser = await chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] });
+  try {
+    const page = await browser.newPage({ baseURL });
+    await page.addInitScript(() => {
+      window.addEventListener('pageshow', (event) => {
+        document.documentElement.dataset.restored = String(event.persisted);
+      });
+    });
+    await signInFirst(page);
+    await openSettings(page);
+    const add = page.getByRole('link', { name: 'Sign in to another account' });
+    await add.click();
+    await expect(page).toHaveURL(/\/account\/sign-in\?add=1$/);
+    await page.evaluate(() => history.back());
+    await expect(page.locator('html')).toHaveAttribute('data-restored', 'true');
+    await add.click();
+    await expect(page).toHaveURL(/\/account\/sign-in\?add=1$/);
+  } finally {
+    await browser.close();
+  }
+});
+
+const savedDraftAccounts = (page: Page) => page.evaluate(() => new Promise<IDBValidKey[]>((resolve, reject) => {
+  const open = indexedDB.open('harklight.add-account-drafts');
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const db = open.result;
+    const tx = db.transaction('accounts', 'readonly');
+    const keys = tx.objectStore('accounts').getAllKeys();
+    tx.oncomplete = () => { db.close(); resolve(keys.result); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
+  };
+}));
+
+async function abandonAddWithDraft(page: Page) {
+  await row(page, DANA).click();
+  await compose(page).fill('Draft in a tab about to close');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'abandoned.txt', mimeType: 'text/plain', buffer: Buffer.from('Picked file'),
+  });
+  await openSettings(page);
+  await page.getByRole('link', { name: 'Sign in to another account' }).click();
+  await expect(page).toHaveURL(/\/account\/sign-in\?add=1$/);
+  expect(await savedDraftAccounts(page)).toEqual(['dana']);
+  await page.close();
+}
+
+test('opening an account in a fresh tab clears its abandoned draft and file', async ({ page, context }) => {
+  await signInFirst(page);
+  await abandonAddWithDraft(page);
+  const next = await context.newPage();
+  await next.goto('/inbox?account=dana');
+  await row(next, DANA).click();
+  await expect(compose(next)).toHaveValue('');
+  await expect(next.getByText('abandoned.txt')).toHaveCount(0);
+  expect(await savedDraftAccounts(next)).toEqual([]);
+});
+
+test('signing out of a connected account clears its abandoned draft', async ({ page, context }) => {
+  await signInFirst(page);
+  await addSecond(page);
+  const other = await context.newPage();
+  await other.goto('/inbox?account=dana');
+  await abandonAddWithDraft(other);
+  await openSettings(page);
+  expect(await savedDraftAccounts(page)).toEqual(['dana']);
+  const northwind = account(page, 'Northwind');
+  await northwind.getByRole('button', { name: 'Actions for Northwind' }).click();
+  await northwind.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
+  await expect(row(page, MARA)).toBeVisible();
+  expect(await savedDraftAccounts(page)).toEqual([]);
 });
 
 test('what arrives while another account is open is there on switching back', async ({ page }) => {

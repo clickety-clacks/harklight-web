@@ -250,10 +250,14 @@ export class Accounts {
     write(tab, ADDING, JSON.stringify((this.list ?? []).map((a) => a.id)));
   }
 
+  cancelAdding(): void {
+    write(tab, ADDING, null);
+  }
+
   /** Back from signing in: an account added just now asks for its name. */
   nameAdded(): void {
     const before = parsed(read(tab, ADDING));
-    write(tab, ADDING, null);
+    this.cancelAdding();
     if (Array.isArray(before) && this.current && !before.includes(this.current)) this.askName(this.current, true);
   }
 

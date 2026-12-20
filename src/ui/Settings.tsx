@@ -166,8 +166,13 @@ export function Settings(props: {
         {...(several && accounts && asking !== true ? signOutText(accounts, asking) : {})}
         onCancel={() => setAsking(null)}
         onSubmit={() => {
-          if (asking !== true) accounts?.rename(asking, '');
-          if (asking === true || asking === account) return props.onSignOut();
+          if (asking !== true) {
+            accounts?.rename(asking, '');
+            return Promise.resolve(props.accountSwitch?.clearDraft(asking)).then(() => {
+              if (asking === account) return props.onSignOut();
+            });
+          }
+          return props.onSignOut();
         }} />}
     </div>
   );

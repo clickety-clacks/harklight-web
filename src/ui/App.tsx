@@ -131,6 +131,7 @@ export interface AccountSwitch {
   accounts: Accounts;
   switchTo: (id: string) => void;
   addAccount: (path: string) => Promise<void>;
+  clearDraft: (id: string) => Promise<void>;
 }
 
 /** The app for one account. Null: the site holds one, and nothing names it. */

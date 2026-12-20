@@ -4,7 +4,7 @@ import './ui/theme.css';
 import './ui/app.css';
 import { render } from 'preact';
 import { accountConfig, accountFetch, accountInAddress, Accounts, withAccount } from './accounts';
-import { holdAddAccountDrafts, takeAddAccountDrafts } from './addAccountDrafts';
+import { clearAddAccountDraft, holdAddAccountDrafts, takeAddAccountDrafts } from './addAccountDrafts';
 import { applyPreview, loadConfig, type Config } from './config';
 import { V2Session, type EventSourceLike } from './v2/session';
 import { registerEveryAccount, takeNotificationIntent, updatePushWorker } from './v2/browserPush';
@@ -89,11 +89,6 @@ async function main() {
 
   const accounts = new Accounts(`${config.apiPath}/browser-accounts`);
   const listed = accounts.refresh();
-  const memories = await takeAddAccountDrafts() ?? new Map<string, Opened['memory']>();
-  window.addEventListener('pageshow', (event) => {
-    // Back may restore this document with its original drafts still in memory.
-    if (event.persisted) void takeAddAccountDrafts();
-  });
   let opening = named;
   if (!opening) {
     await listed;
@@ -105,12 +100,21 @@ async function main() {
     }
     history.replaceState(history.state, '', withAccount(location.pathname + location.search, opening));
   }
+  const memories = await takeAddAccountDrafts(opening);
+  window.addEventListener('pageshow', (event) => {
+    // Back may restore this document with its original drafts still in memory.
+    if (event.persisted) {
+      accounts.cancelAdding();
+      void takeAddAccountDrafts();
+    }
+  });
 
   const opened = new Map<string, Opened>();
   const show = (id: string) => {
     if (shown?.account === id) return;
     if (shown) {
       shown.session.pause();
+      void clearAddAccountDraft(id);
       // Opened once: coming back to this account does not open it again.
       notificationIntent = null;
     }
@@ -136,6 +140,8 @@ async function main() {
         await holdAddAccountDrafts(memories);
       } catch {
         // Storage can be disabled. Signing in is still possible.
+      } finally {
+        adding = false;
       }
       accounts.adding();
       location.assign(path);
@@ -144,6 +150,11 @@ async function main() {
       explicitSignIn = false;
       history.pushState({ selected: null, tab: 'inbox' }, '', withAccount('/inbox', id));
       show(id);
+    },
+    clearDraft: (id) => {
+      memories.delete(id);
+      opened.delete(id);
+      return clearAddAccountDraft(id);
     },
   };
   const title = () => {
