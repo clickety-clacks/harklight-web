@@ -36,6 +36,16 @@ export async function readPushAvailability(apiPath: string): Promise<PushAvailab
   return readBinding(response);
 }
 
+/** Fetches a newer worker for a browser that already has one. Left alone, the
+ * browser checks only when a push arrives, and shows that push with the old one. */
+export async function updatePushWorker(): Promise<void> {
+  try {
+    await (await navigator.serviceWorker?.getRegistration('/app/'))?.update();
+  } catch {
+    // The browser's own check still applies.
+  }
+}
+
 export async function preparePushRegistration(): Promise<ServiceWorkerRegistration> {
   const registration = await navigator.serviceWorker.register('/app/push-worker.js', { scope: '/app/' });
   if (registration.active?.state === 'activated') return registration;
