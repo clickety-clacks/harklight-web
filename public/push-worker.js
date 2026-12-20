@@ -1,13 +1,15 @@
+const text = (value, fallback) => typeof value === 'string' && value ? value : fallback;
+
 self.addEventListener('push', event => {
-  let intent;
+  let message;
   try {
-    const message = event.data?.json();
-    if (typeof message?.intent_id === 'string' && message.intent_id) intent = message.intent_id;
+    message = event.data?.json();
   } catch {
     // An unreadable payload still displays a generic notification.
   }
-  event.waitUntil(self.registration.showNotification('Harklight', {
-    body: 'An agent has a question.',
+  const intent = typeof message?.intent_id === 'string' && message.intent_id ? message.intent_id : undefined;
+  event.waitUntil(self.registration.showNotification(text(message?.title, 'Harklight'), {
+    body: text(message?.body, 'You have a new message.'),
     data: { intent },
   }));
 });

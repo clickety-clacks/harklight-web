@@ -5,7 +5,7 @@ import './ui/app.css';
 import { render } from 'preact';
 import { applyPreview, loadConfig } from './config';
 import { V2Session, type EventSourceLike } from './v2/session';
-import { takeNotificationIntent } from './v2/browserPush';
+import { takeNotificationIntent, updatePushWorker } from './v2/browserPush';
 import { Store } from './state/store';
 import { App, NotYet } from './ui/App';
 import { setProgressPage } from './state/inbox';
@@ -28,6 +28,7 @@ async function main() {
     return;
   }
   setProgressPage(!!config.flags.progressSeen);
+  if (config.flags.browserPush) void updatePushWorker();
   const store = new Store();
   const notificationIntent = config.flags.browserPush ? takeNotificationIntent() : null;
   let explicitSignIn = !!notificationIntent;
