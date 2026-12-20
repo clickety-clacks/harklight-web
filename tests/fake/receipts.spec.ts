@@ -162,3 +162,33 @@ for (const state of ['gone', 'unsupported']) {
     await expect(unserved).toHaveText('Delivered');
   });
 }
+
+test('a status change moves nothing: the words keep their place when the check comes, and the empty chat when the note goes', async ({ page }) => {
+  const empty = page.locator('.chat-empty');
+  const place = (l: Locator) => l.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.height]; });
+  // A chat nothing has been said in yet.
+  await control(page, 'send', { message: { sender_id: 'agent:x', message_id: 'quiet', title: 'Nothing said yet' } });
+  await openRow(page, 'Nothing said yet');
+  await expect(empty).toBeVisible();
+  await control(page, 'availability', { title: 'Nothing said yet', state: 'not_listening' });
+  await expect(page.getByTestId('chat-away')).toBeVisible();
+  const before = await place(empty);
+  await control(page, 'availability', { title: 'Nothing said yet', state: 'listening' });
+  await expect(page.getByTestId('chat-away')).toHaveCount(0);
+  await expect(page.locator('.chat-note')).toBeHidden();
+  expect(await place(empty)).toEqual(before);
+
+  await openRow(page, TITLE);
+  const c = await sendChat(page, TEXT);
+  await page.waitForTimeout(800);
+  const words = c.locator('.turn-st-text');
+  await expect(words).toHaveText('Sent');
+  const sent = (await place(words)).slice(0, 2);
+  await set(page, { delivered: true });
+  await expect(c).toHaveText('Sending…');
+  expect((await place(words)).slice(0, 2)).toEqual(sent);
+  await set(page, { agent_seen: true });
+  await expect(c).toHaveText('Delivered');
+  await expect(c.locator('svg')).toBeVisible();
+  expect((await place(words)).slice(0, 2)).toEqual(sent);
+});

@@ -395,4 +395,42 @@ for (const [width, height] of [[1280, 800], [390, 700]] as const) {
     // One of them is at the top of the view, and the history did not go past the first that could not be shown whole.
     expect(tops.some((t) => t >= 0 && t < 14)).toBe(true);
   });
+
+  for (const apart of [300, 1200]) {
+    test(`${width}px: replies ${apart} ms apart do not push the first one's top out of view`, async ({ page }) => {
+      await openChat(page, width);
+      await page.setViewportSize({ width, height });
+      await history(page);
+      const n = width === 390 ? 45 : 90;
+      for (const name of ['first apart', 'second apart', 'third apart', 'fourth apart']) {
+        await says(page, `${name} ` + 'word '.repeat(n));
+        await page.waitForTimeout(apart);
+      }
+      await page.waitForTimeout(1500);
+      const top = await topIn(page, 'first apart');
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(top).toBeLessThan(14);
+      expect(await gapToEnd(page)).toBeGreaterThan(50);
+    });
+  }
+
+  for (const after of [50, 400]) {
+    test(`${width}px: a short reply ${after} ms into your send stays in view as the field grows and the keyboard opens`, async ({ page }) => {
+      await openChat(page, width);
+      await page.setViewportSize({ width, height });
+      await history(page);
+      await field(page).fill('mine');
+      await field(page).press('Enter');
+      await page.waitForTimeout(after);
+      await says(page, 'quick answer');
+      await page.waitForTimeout(2000);
+      await expect.poll(() => gapToEnd(page)).toBeLessThanOrEqual(1);
+      await field(page).fill(LINES);
+      await expect.poll(() => gapToEnd(page)).toBeLessThanOrEqual(1);
+      await field(page).fill('');
+      await page.waitForTimeout(300);
+      await page.setViewportSize({ width, height: 420 });
+      await expect.poll(() => gapToEnd(page)).toBeLessThanOrEqual(1);
+    });
+  }
 }

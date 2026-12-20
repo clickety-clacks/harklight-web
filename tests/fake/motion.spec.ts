@@ -1020,15 +1020,25 @@ const send = async (page: Page, text: string) => {
   await page.getByRole('textbox', { name: 'Write a message' }).fill(text);
   await page.keyboard.press('Enter');
 };
+const topOf = (page: Page, text: string) => page.locator('.turns .turn').filter({ hasText: text }).first().evaluate((el) => el.getBoundingClientRect().top - el.closest('.turns')!.getBoundingClientRect().top);
 const inView = async (page: Page, text: string) => expect(await gapBelow(page, text)).toBeLessThanOrEqual(1);
 
-test('Reduce Motion: a reader at the bottom still follows every reply', async ({ page }) => {
+test('Reduce Motion: a reader at the bottom follows replies until the first of the run would leave the top', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await longChat(page);
   for (let i = 0; i < 14; i++) await agentSays(page, `reduced reply ${i} ` + 'filler '.repeat(8));
   await expect(page.locator('.turn').filter({ hasText: 'reduced reply 13' })).toHaveCount(1);
   await page.waitForTimeout(600);
-  await inView(page, 'reduced reply 13');
+  const top = await topOf(page, 'reduced reply 0');
+  expect(top).toBeGreaterThanOrEqual(0);
+  expect(top).toBeLessThan(16);
+  // Read on to the end, and the next is followed.
+  await page.locator('.turns').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await page.waitForTimeout(300);
+  await agentSays(page, 'reduced and followed');
+  await expect(page.locator('.turn').filter({ hasText: 'reduced and followed' })).toHaveCount(1);
+  await page.waitForTimeout(600);
+  await inView(page, 'reduced and followed');
 });
 
 test('a reply taller than the chat, held behind your own send, ends at its top', async ({ page }) => {
@@ -1045,7 +1055,7 @@ test('a reply taller than the chat, held behind your own send, ends at its top',
   await expect(page.locator('.turn').filter({ hasText: 'Tall reply.' })).toHaveCSS('opacity', '1');
 });
 
-test('a reply after two sends 400 ms apart ends in view and the next reply still follows', async ({ page }) => {
+test('a reply after two sends 400 ms apart ends in view, and a later one does not push its top away', async ({ page }) => {
   await openLisbon(page, 1280, 700);
   await send(page, 'first of mine');
   await page.waitForTimeout(400);
@@ -1055,10 +1065,10 @@ test('a reply after two sends 400 ms apart ends in view and the next reply still
   await page.waitForTimeout(3000);
   await settled(page);
   await inView(page, 'Held reply.');
-  await agentSays(page, 'And a later one that must follow.');
+  await agentSays(page, 'And a later one. ' + 'More and more words here. '.repeat(8));
   await page.waitForTimeout(1500);
   await settled(page);
-  await inView(page, 'And a later one that must follow.');
+  expect(await topOf(page, 'Held reply.')).toBeGreaterThanOrEqual(0);
 });
 
 test('the history never takes a step when the bottom moves during a glide: a reply 250 ms into a send', async ({ page }) => {
@@ -1268,6 +1278,46 @@ for (const width of [1280, 390]) {
         expect(Math.abs(at.words[i] - at.cardWords[i])).toBeLessThan(0.5);
         expect(Math.abs(at.check[i] - at.cardCheck[i])).toBeLessThan(0.5);
       }
+    });
+  }
+}
+
+// Grouped and form answers: the card holds more than the picked words, so the whole of it comes in on the way.
+for (const width of [1280, 390]) {
+  for (const kind of ['a grouped answer', 'a picture form answer'] as const) {
+    test(`at ${width}px ${kind} lands as the card has it`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await control(page, 'reset');
+      const grouped = kind === 'a grouped answer';
+      if (grouped) await control(page, 'send', { message: { sender_id: 'agent:ops', message_id: 'group', title: 'Plan the day', message_type: 'request', answer_ui: { schema: 'attention-client.choice-groups/1', groups: [
+        { id: 'day', question: 'Which day?', actions: [{ id: 'tue', label: 'Tuesday', kind: 'value', value: 'tue' }, { id: 'thu', label: 'Thursday', kind: 'value', value: 'thu' }] },
+        { id: 'place', question: 'Where?', actions: [{ id: 'office', label: 'Office', kind: 'value', value: 'office' }, { id: 'park', label: 'Park', kind: 'value', value: 'park' }] },
+      ] } } });
+      await openInbox(page);
+      await openRow(page, grouped ? 'Plan the day' : 'Which cover for the November issue?');
+      if (grouped) {
+        await page.getByRole('radio', { name: 'Tuesday' }).click();
+        await page.getByRole('radio', { name: 'Park' }).click();
+      } else await page.getByRole('radio', { name: /Use cover B/ }).click();
+      await page.waitForTimeout(400);
+      await page.getByRole('button', { name: grouped ? 'Send answer' : 'Send', exact: true }).click();
+      await page.waitForSelector('.hk-morph-ghost', { state: 'attached' });
+      await expect(page.locator('.answered')).toContainText(grouped ? 'Park' : 'Use cover B');
+      const boxes = () => page.evaluate(() => {
+        const box = (e: Element) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); };
+        const of = (root: string) => [...document.querySelectorAll(`${root} .an-text, ${root} .an-text *, ${root} .an-check`)].map((e) => [e.tagName, box(e)]);
+        const sorted = (v: unknown[]) => v.map((x) => JSON.stringify(x)).sort();
+        return { flying: sorted(of('.hk-morph-ghost')), card: sorted(of('.answered')) };
+      });
+      const at = await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.getAnimations().filter((a) => a.effect!.getComputedTiming().endTime !== Infinity).forEach((a) => { a.pause(); a.currentTime = (a.effect!.getComputedTiming().endTime as number) - 0.01; });
+        done();
+      })))).then(boxes);
+      expect(at.flying).toEqual(at.card);
+      await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+      const landed = (await boxes()).card;
+      await page.waitForTimeout(800);
+      expect((await boxes()).card).toEqual(landed);
     });
   }
 }

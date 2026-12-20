@@ -405,7 +405,8 @@ export function Detail(p: DetailProps) {
           {answered && (
             <AnsweredCard
               from={from}
-              fromAnswer={fromAnswer}
+              // The option-to-card morph is for one picked option; grouped and form answers say more than that.
+              fromAnswer={form.kind === 'choices' ? fromAnswer : undefined}
               by={m.terminal?.speaker?.display_name}
               note={m.terminal?.outcome?.note ?? kept?.note}
               text={noComment ? 'No comment' : (answeredText(m, kept?.label ?? null) ?? 'Answered')}
