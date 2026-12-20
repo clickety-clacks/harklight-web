@@ -25,6 +25,9 @@ export interface Flags {
   browserPush?: boolean;
   /** Answer entered drafts from ranked waiting questions with one Send. */
   waitingQuestions?: boolean;
+  /** Several Hosted accounts signed in at once, with a switcher in Settings.
+   * Needs the Server's and Hosted's parts. A self-hosted Server never turns it on. */
+  severalAccounts?: boolean;
 }
 
 export interface Config {
@@ -35,6 +38,8 @@ export interface Config {
   /** Server page to open when the sign-in has ended, so the Server's own
    * redirect to hosted sign-in applies (A-3). */
   sessionEndedPath: string;
+  /** Hosted sign-in that keeps the accounts already signed in. */
+  addAccountPath: string;
   /** Hosted account page for plan and billing (E-1). Each link below may be
    * empty: a deployment without that page (a self-hosted Server has no
    * hosted account page) hides the row that leads to it. */
@@ -64,6 +69,7 @@ export const DEFAULT_CONFIG: Config = {
   apiPath: '/v2',
   signOutPath: '/sign-out',
   sessionEndedPath: '/devices',
+  addAccountPath: '/account/sign-in?add=1',
   accountUrl: '/account/',
   billingUrl: '/account/billing',
   componentsPath: '/components',
@@ -71,7 +77,7 @@ export const DEFAULT_CONFIG: Config = {
   devicesPath: '/connections',
   accountInfoPath: '/api/profile',
   webSettingsPath: '/account/web-settings.json',
-  flags: { webClient: false, attachments: false, answerForms: false, fyiInbox: true, progressSeen: false, browserPush: false, waitingQuestions: false },
+  flags: { webClient: false, attachments: false, answerForms: false, fyiInbox: true, progressSeen: false, browserPush: false, waitingQuestions: false, severalAccounts: false },
 };
 
 export function mergeConfig(base: Config, override: unknown): Config {
@@ -148,13 +154,16 @@ export function httpsUrl(url: unknown): url is string {
   }
 }
 
+/** An address without its query: the account a page is for is named there. */
+const pathOf = (url: string) => url.split('?')[0];
+
 export function integratedAgentSetup(config: Config): boolean {
-  return config.componentsPath === '/connect-agent' && sameOriginPath(config.connectAgentContentPath);
+  return pathOf(config.componentsPath) === '/connect-agent' && sameOriginPath(config.connectAgentContentPath);
 }
 
 /** Agent setup is a hosted account page (such as /account/agents): it opens
  * in the same tab, and the first-agent prompt records its outcome there. */
 export function accountAgentSetup(config: Config): boolean {
   return !!config.accountUrl && sameOriginPath(config.accountUrl) && sameOriginPath(config.componentsPath) &&
-    config.componentsPath.startsWith(config.accountUrl);
+    pathOf(config.componentsPath).startsWith(pathOf(config.accountUrl));
 }

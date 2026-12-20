@@ -1,7 +1,7 @@
 import { AnswerRadioGroup } from './AnswerRadioGroup';
 import type { Ui1Limits } from '../ui1/validate';
 import type { ComponentChildren } from 'preact';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { morph, morphAnswer, snap, snapAnswer, type AnswerSnap, type Snap } from './motion';
 import {
   answerForm,
@@ -21,6 +21,7 @@ import { keyOf, type HeldMessage, type Json, type WireFile } from '../state/type
 import { compose, emptyDraft, summarize, terminalScene, type Draft } from '../ui1/form';
 import { Scene, SubmittedAnswer } from '../ui1/Ui1Form';
 import { submittedDraft } from '../ui1/submissions';
+import { AccountContext } from '../accounts';
 import { NoteField, noteCardClass } from './choiceNote';
 import { Markdown, visibleText } from './Markdown';
 import { MessageContent, MessageHeading } from './MessageContent';
@@ -160,9 +161,10 @@ export function Detail(p: DetailProps) {
   // with its pictures. Without it the card says Answered; a form's raw result
   // is never shown as the answer.
   const noComment = m.terminal?.state === 'no_comment' || !!kept?.noComment;
+  const account = useContext(AccountContext);
   const submitted =
     form.kind === 'ui1' && answered && !noComment
-      ? (submittedDraft(m, form.doc) ?? (kept?.control === 'form' && kept.draft ? (kept.draft as Draft) : null))
+      ? (submittedDraft(m, form.doc, account) ?? (kept?.control === 'form' && kept.draft ? (kept.draft as Draft) : null))
       : null;
   const shared = m.v2?.shared;
   const canRespond = !shared || shared.answer_policy === null || shared.can_answer;

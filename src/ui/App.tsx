@@ -3,6 +3,7 @@ import heronNavy from '../brand/heron-navy.svg?no-inline';
 import heronMist from '../brand/heron-mist.svg?no-inline';
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { AccountContext, withAccount, type Accounts } from '../accounts';
 import { accountAgentSetup, integratedAgentSetup, type Config } from '../config';
 import type { NotificationOpenResult } from '../v2/browserPush';
 import { ConnectAgentPage } from './ConnectAgentPage';
@@ -28,6 +29,7 @@ import { useEvent } from './listHooks';
 import { InboxList } from './InboxList';
 import { fetchWebSettings, Settings } from './Settings';
 import { FirstAgentDialog } from './FirstAgentDialog';
+import { NameAccountDialog } from './NameAccountDialog';
 import { popOut, pushIn } from './motion';
 
 export type Layout = 'wide' | 'medium' | 'phone';
@@ -99,28 +101,62 @@ function pageFromPath(path: string): Page {
 
 const FIRST_AGENT_SUPPRESSED_KEY = 'harklight.firstAgentPromptSuppressed';
 
-function firstAgentSuppressed(): boolean {
+const firstAgentKey = (account: string | null) => account ? `${FIRST_AGENT_SUPPRESSED_KEY}.${account}` : FIRST_AGENT_SUPPRESSED_KEY;
+
+function firstAgentSuppressed(account: string | null): boolean {
   try {
-    return sessionStorage.getItem(FIRST_AGENT_SUPPRESSED_KEY) === '1';
+    return sessionStorage.getItem(firstAgentKey(account)) === '1';
   } catch {
     return false;
   }
 }
 
-function suppressFirstAgent() {
+function suppressFirstAgent(account: string | null) {
   try {
-    sessionStorage.setItem(FIRST_AGENT_SUPPRESSED_KEY, '1');
+    sessionStorage.setItem(firstAgentKey(account), '1');
   } catch {
     // Without storage the prompt stays away until this page is reloaded.
   }
 }
 
-export function App(props: {
+/** What the person has typed and not sent, kept while the tab shows another account. */
+export interface AppMemory {
+  drafts: Map<string, ChatDraft>;
+  questions: QuestionsMemory | null;
+}
+export const appMemory = (): AppMemory => ({ drafts: new Map(), questions: null });
+
+/** Where the site holds several accounts: the list, and how to show another one. */
+export interface AccountSwitch {
+  accounts: Accounts;
+  switchTo: (id: string) => void;
+  addAccount: (path: string) => Promise<void>;
+  clearDraft: (id: string) => Promise<void>;
+}
+
+/** The app for one account. Null: the site holds one, and nothing names it. */
+export function App(props: AppProps) {
+  return <AccountContext.Provider value={props.account ?? null}>
+    <AccountApp {...props} />
+    {props.accountSwitch && <NameAccountDialog accounts={props.accountSwitch.accounts} />}
+  </AccountContext.Provider>;
+}
+
+interface AppProps {
   config: Config; store: Store; session: ClientSession;
   notificationIntent?: string | null;
   onNotificationSettled?: (needsSignIn: boolean) => void;
-}) {
+  account?: string | null;
+  accountSwitch?: AccountSwitch;
+  memory?: AppMemory;
+}
+
+function AccountApp(props: AppProps) {
   const { config, store, session } = props;
+  const account = props.account ?? null;
+  const [memory] = useState(() => props.memory ?? appMemory());
+  /** The address of this page, without what a page before it added. */
+  const here = () => withAccount(location.pathname, account);
   const s = useStore(store);
   const layout = useLayout();
   const [page, setPage] = useState<Page>(() => pageFromPath(location.pathname));
@@ -132,10 +168,10 @@ export function App(props: {
   const accountConnect = accountAgentSetup(config);
   // Once the prompt is acted on it stays away for this browser session, even
   // across a reload, in case the account could not record the action.
-  const [firstAgentDismissed, setFirstAgentDismissedState] = useState(() => firstAgentSuppressed());
+  const [firstAgentDismissed, setFirstAgentDismissedState] = useState(() => firstAgentSuppressed(account));
   const setFirstAgentDismissed = useCallback((value: true) => {
     setFirstAgentDismissedState(value);
-    suppressFirstAgent();
+    suppressFirstAgent(account);
   }, []);
   const firstAgentSettings = config.accountUrl && config.componentsPath ? config.webSettingsPath : null;
   useEffect(() => {
@@ -153,7 +189,7 @@ export function App(props: {
     setFirstAgentDismissed(true);
     if (!(integratedConnect || accountConnect) || !firstAgentCsrf || recordedFirstAgentActions.current.has(action)) return;
     recordedFirstAgentActions.current.add(action);
-    void fetch('/account/first-agent-prompt', {
+    void fetch(withAccount('/account/first-agent-prompt', account), {
       method: 'POST',
       credentials: 'same-origin',
       keepalive: true,
@@ -172,7 +208,7 @@ export function App(props: {
   const [showProgress, setShowProgress] = useState(!!restoredFyi?.progress);
   const [showQuestions, setShowQuestions] = useState(() => !!config.flags.waitingQuestions && !!(history.state as HistoryPane | null)?.questions);
   const questionDrafts = useRef<QuestionsMemory | null>(null);
-  if (config.flags.waitingQuestions && !questionDrafts.current) questionDrafts.current = questionsMemory();
+  if (config.flags.waitingQuestions && !questionDrafts.current) questionDrafts.current = memory.questions ??= questionsMemory();
   const questionsFocus = useRef(false);
   useLayoutEffect(() => {
     if (!showQuestions && questionsFocus.current) {
@@ -201,7 +237,7 @@ export function App(props: {
   const [panelClosed, setPanelClosed] = useState(false);
   const panel = layout === 'wide';
   /** Unsent chat text and files per message, kept while its chat is closed. */
-  const drafts = useRef(new Map<string, ChatDraft>());
+  const drafts = useRef(memory.drafts);
   /** Close the chat. If opening it was a history step, step back, so the
    * browser's Back and the close control agree; otherwise just close it. */
   const closeChat = () => {
@@ -312,7 +348,7 @@ export function App(props: {
     const progressBack = p === 'inbox' && progress && sel
       ? chat ? previous?.progressBack && previous.progressBack + 1 : 1
       : undefined;
-    history.pushState({ selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget, shown, ...(progress ? { progress, progressBack } : {}) }, '', `${base}/${p}`);
+    history.pushState({ selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget, shown, ...(progress ? { progress, progressBack } : {}) }, '', withAccount(`${base}/${p}`, account));
     setPage(p);
     setShowQuestions(false);
     setShowFyi(fyi);
@@ -427,7 +463,7 @@ export function App(props: {
     setShown(false);
     if (showFyi) return;
     fyiMemory.current = { order: 'priority', opener: null };
-    history.pushState({ fyi: true, opened: true, tab }, '', location.pathname);
+    history.pushState({ fyi: true, opened: true, tab }, '', here());
     setSelected(null);
     setShowProgress(false);
     setShowFyi(true);
@@ -437,7 +473,7 @@ export function App(props: {
     session.opened?.();
     setShown(false);
     if (showProgress && !selected) return;
-    history.pushState({ progress: true, opened: true, tab }, '', location.pathname);
+    history.pushState({ progress: true, opened: true, tab }, '', here());
     setSelected(null);
     setShowFyi(false);
     setShowProgress(true);
@@ -458,7 +494,7 @@ export function App(props: {
     // Switching tabs brings a message back; the person did not open it.
     lastOpened.current = sel;
     const state = { selected: sel, chat: false, viaReply: reply, ...(fyi ? { fyi: true } : {}), tab: to };
-    history.replaceState(state, '', location.pathname);
+    history.replaceState(state, '', here());
     setShowFyi(fyi);
     setSelected(sel);
     setChatWanted(false);
@@ -473,7 +509,7 @@ export function App(props: {
       closingTab.current = tab;
       return history.back();
     }
-    history.replaceState({ selected: null, tab }, '', location.pathname);
+    history.replaceState({ selected: null, tab }, '', here());
     restoreFyiFocus.current = true;
     setShowFyi(false);
     setShowProgress(false);
@@ -662,7 +698,7 @@ export function App(props: {
     }
     // Progress belongs to Inbox: switching tabs leaves it.
     if (showProgress) {
-      history.replaceState({ selected: null, tab: t }, '', location.pathname);
+      history.replaceState({ selected: null, tab: t }, '', here());
       setShowProgress(false);
       setSelected(null);
       setChatWanted(false);
@@ -672,7 +708,7 @@ export function App(props: {
     }
     setTab(t);
     if (phone || !groupFyi) {
-      history.replaceState({ ...(history.state as object | null), tab: t }, '', location.pathname);
+      history.replaceState({ ...(history.state as object | null), tab: t }, '', here());
       if (!phone) setSelected(null);
     } else switchPane(t);
   });
@@ -719,7 +755,7 @@ export function App(props: {
       history.back();
       return;
     }
-    history.replaceState({ selected: null, chat: false, tab: 'inbox' }, '', `${base}/inbox`);
+    history.replaceState({ selected: null, chat: false, tab: 'inbox' }, '', withAccount(`${base}/inbox`, account));
     setPage('inbox');
     setTab('inbox');
     setShowFyi(false);
@@ -760,6 +796,8 @@ export function App(props: {
         connection={s.connection}
         onBack={() => showFyi || showProgress ? history.back() : go('inbox', selected, false)}
         onSignOut={() => session.stop()}
+        account={account}
+        accountSwitch={props.accountSwitch}
         onConnectAgent={openAgentSetup}
       />
       {showUrlNotice}

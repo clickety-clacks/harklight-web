@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useContext, useEffect, useState } from 'preact/hooks';
 import { Icon } from './Icon';
+import { AccountContext, withAccount } from '../accounts';
 import { httpsUrl, sameOriginPath } from '../config';
 
 interface SetupLink {
@@ -40,6 +41,7 @@ export function ConnectAgentPage({ contentPath, sessionEndedPath, onReady, onBac
   onReady: () => void;
   onBack: (event: MouseEvent) => void;
 }) {
+  const account = useContext(AccountContext);
   const [setup, setSetup] = useState<Setup | null | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   const [copyStatus, setCopyStatus] = useState('');
@@ -73,7 +75,7 @@ export function ConnectAgentPage({ contentPath, sessionEndedPath, onReady, onBac
   return (
     <div class="page">
       <header class="page-head">
-        <a class="icon-btn" href="/inbox" onClick={onBack} aria-label="Back to inbox"><Icon name="back" /></a>
+        <a class="icon-btn" href={withAccount('/inbox', account)} onClick={onBack} aria-label="Back to inbox"><Icon name="back" /></a>
         <h1 class="page-title">Connect an agent</h1>
       </header>
       <main class="page-main agent-setup">
@@ -97,7 +99,7 @@ export function ConnectAgentPage({ contentPath, sessionEndedPath, onReady, onBac
               <li>Open the link and sign in.</li>
               <li>Check the connection name, then choose <strong>Connect</strong>.</li>
             </ol>
-            <a class="btn" href={setup.devices_url}>Open Connections</a>
+            <a class="btn" href={withAccount(setup.devices_url, account)}>Open Connections</a>
           </section>
           {(setup.skills.length > 0 || setup.setup_links.length > 0) && <section class="group">
             <h2 class="group-title">Agent guides</h2>

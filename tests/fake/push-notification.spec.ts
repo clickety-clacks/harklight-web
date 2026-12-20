@@ -63,7 +63,7 @@ for (const [name, data, expected] of [
 test('clicking a delivered notification opens its message', async ({ page }) => {
   const { push, shown } = await installedWorker(page);
   await page.route('**/v2/browser-push/intents/fixture-intent', route => route.fulfill({ json: { item_id: itemId } }));
-  await push(JSON.stringify({ intent_id: 'fixture-intent', title: 'Research agent', body: title }));
+  await push(JSON.stringify({ intent_id: 'fixture-intent', title: 'Research agent', body: title, person_id: 'fixture-person' }));
   await expect.poll(async () => (await shown()).length).toBe(1);
   // A script cannot press a system notification or open a window from a made-up
   // click, so the worker is handed the click and asked which address it opens.
@@ -76,6 +76,8 @@ test('clicking a delivered notification opens its message', async ({ page }) => 
     scope.dispatchEvent(new scope.NotificationEvent('notificationclick', { notification }));
     return opened;
   });
+  // It names the account the notification is for.
+  expect(new URL(address).search).toBe('?account=fixture-person&notification=fixture-intent');
   await page.goto(address);
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
 });

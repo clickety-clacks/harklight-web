@@ -6,10 +6,14 @@ import { popOut } from './motion';
 // lands on the hosted signed-out page.
 export function SignOutDialog({
   action,
+  title = 'Sign out of Harklight?',
+  text = 'You will stop getting messages in this browser. Your iPhone stays signed in.',
   onCancel,
   onSubmit,
 }: {
   action: string;
+  title?: string;
+  text?: string;
   onCancel: () => void;
   /** Called before the form posts. A pending focus report can briefly delay it. */
   onSubmit: () => void | Promise<void>;
@@ -35,9 +39,9 @@ export function SignOutDialog({
       }}
     >
       <h2 id="signout-title" class="dialog-title">
-        Sign out of Harklight?
+        {title}
       </h2>
-      <p class="dialog-text">You will stop getting messages in this browser. Your iPhone stays signed in.</p>
+      <p class="dialog-text">{text}</p>
       <form method="post" action={action} onSubmit={(e) => {
         if (submitting.current) {
           e.preventDefault();

@@ -20,12 +20,13 @@ the Web product owner.
 | `progressSeen` | The Progress page and its main-list entry, and Seen (the person viewed it; eye) kept apart from Acknowledged (the checkmark action agents are told about). Off keeps Progress in the FYI lists and today's single Seen. | Web client delivery owner | `wi_8e4984df` | off | on | The Server's Seen contract is live on hosted and self-hosted, and the browser checks pass with the flag on. Delete the flag and the off path. |
 | `browserPush` | Lets signed-in people opt in to browser notifications for questions. | Web client delivery owner | `wi_2553af73-5bd1-49c2-b1b1-29f34b977907` | off | on | Server support and browser delivery are verified, and the rollout is accepted. |
 | `waitingQuestions` | One page of ranked waiting questions with one Send for entered answers. | Web client delivery owner | `wi_22073c92-ac96-45c9-bba4-706d986852c3` | off | off | Mixed-agent browser and real isolated Server proof passes and the coordinated public launch enables it. Delete the flag and off path after acceptance. |
+| `severalAccounts` | Several Hosted accounts signed in at once: the Accounts section in Settings, each tab on its own account, one notification switch for all. Off shows one account and names none. | Web client delivery owner | `wi_63476ce7-bb5a-433c-a8b8-196391b2ec42` | off | off | The Server's and Hosted's parts are live, the live checks pass with two accounts, and the rollout is accepted. Never turn it on before the Server keeps one notification registration per person and address, or on a self-hosted site. Delete the flag and off path. |
 
 ## The `#preview` tester switch
 
 Opening the site with `#preview` enables the web client, custom answer forms,
 attachments and the FYI Inbox in that browser. `#preview-off` restores the
-deployment configuration. The `browserPush` and `waitingQuestions` flags are set by deployment
+deployment configuration. The `browserPush`, `waitingQuestions` and `severalAccounts` flags are set by deployment
 configuration, independently of preview.
 
 - Owner: the web client delivery owner (`wi_cf6ed278`).

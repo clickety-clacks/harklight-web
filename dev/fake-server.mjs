@@ -14,6 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { fixture, formFixture } from './fixture.mjs';
+import { FakeAccounts } from './fake-accounts.mjs';
 import { effectiveScore, serveV2, syncV2, v2Control, v2DropAll, v2Feeds, v2Tick } from './fake-v2.mjs';
 
 const args = process.argv.slice(2);
@@ -243,16 +244,18 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
   const forms = flags.includes('answer-forms');
   let world = createWorld(Date.now(), forms);
   world.uploadCap = UPLOAD_CAP;
+  // Several accounts in one browser, once a test asks for them: `world` is the first.
+  let accounts = null;
   // What the v2 door changes in the world.
-  const v2ctx = {
+  const v2ctxFor = (world) => ({
     personTurn: (k, text, files) => personTurn(world, k, text, files),
     terminate: (k, extra) => terminate(world, k, extra),
     readTo: (k, seq) => {
       world.readPositions.set(k, seq);
       pushConv(world, k, { kind: 'read_position', event_id: `read:${world.convSeq + 1}`, read_through_conversation_seq: seq });
     },
-  };
-  const v2Timer = setInterval(() => v2Tick(world), 50);
+  });
+  const v2Timer = setInterval(() => (accounts ? [...accounts.people.values()].forEach((a) => v2Tick(a.world)) : v2Tick(world)), 50);
   let webClient = !flags.includes('customer-off');
   let attachments = flags.includes('attachments');
   let progressSeen = flags.includes('progress-seen');
@@ -270,9 +273,22 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
       if (p.startsWith('/__fake/')) return control(req, res, p.slice(8));
       if (p === '/app/config.json')
         return json(res, 200, {
-          accountInfoPath: '/__fake/me',
-          flags: { webClient, attachments, answerForms: flags.includes('answer-forms'), fyiInbox: flags.includes('fyi-inbox'), progressSeen },
+          accountInfoPath: accounts ? '/api/profile' : '/__fake/me',
+          flags: { webClient, attachments, answerForms: flags.includes('answer-forms'), fyiInbox: flags.includes('fyi-inbox'), progressSeen,
+            ...(accounts ? { severalAccounts: accounts.on, browserPush: accounts.browserPush } : {}) },
         });
+      let answering = world;
+      if (accounts) {
+        if (p.startsWith('/v2') || p.startsWith('/api/') || p === '/sign-out' || p.startsWith('/account/') || p === '/connections')
+          accounts.requests.push({ method: req.method, path: p, account: req.headers['harklight-account'] ?? url.searchParams.get('account') });
+        if (await accounts.serve(req, res, url)) return;
+        const session = accounts.session(req, url);
+        if (p.startsWith('/v2') || p === '/api/profile') {
+          if (!session) return json(res, 401, { error: 'unauthorized', retryable: false });
+          answering = accounts.people.get(session.person).world;
+        }
+        if (p === '/api/profile') return json(res, 200, { display_name: answering.displayName });
+      }
       if (p === '/sign-out' && req.method === 'POST') {
         const body = (await readBody(req)).toString();
         if (body !== 'confirm=sign_out') return json(res, 403, { error: 'Sign out refused' });
@@ -285,7 +301,7 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         return res.end(`<!doctype html><title>${p}</title><p>Stand-in for ${p}</p>`);
       }
-      if (p === '/v2' || p.startsWith('/v2/')) return serveV2(req, res, url, world, v2ctx);
+      if (p === '/v2' || p.startsWith('/v2/')) return serveV2(req, res, url, answering, v2ctxFor(answering));
       const page = p === '/' || p === '/inbox' || p === '/settings' || p === '/connect-agent';
       if (viteServer) {
         if (page) req.url = '/app/';
@@ -308,6 +324,17 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
 
   async function control(req, res, what) {
     const body = req.method === 'POST' ? JSON.parse((await readBody(req)).toString() || '{}') : {};
+    const first = world;
+    // A test can act on another account's world by naming it.
+    if (accounts && body.account) world = accounts.people.get(body.account).world;
+    try {
+      return await act(req, res, what, body);
+    } finally {
+      if (accounts && body.account) world = first;
+    }
+  }
+
+  async function act(req, res, what, body) {
     switch (what) {
       case 'web-client':
         webClient = body.on !== false;
@@ -322,10 +349,31 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
         webClient = !flags.includes('customer-off');
         attachments = flags.includes('attachments');
         progressSeen = flags.includes('progress-seen');
+        for (const a of accounts?.people.values() ?? []) v2DropAll(a.world);
+        accounts = null;
         v2DropAll(world);
         world = createWorld(body.now ?? Date.now(), forms);
         world.uploadCap = UPLOAD_CAP;
         return json(res, 200, { ok: true });
+      case 'accounts': {
+        // Two people who can sign in; nobody is signed in yet. `on` is the website's flag.
+        accounts = new FakeAccounts();
+        accounts.on = body.on !== false;
+        accounts.browserPush = body.push === true;
+        accounts.addPerson('dana', world, 'dana@northwind.example');
+        const other = createWorld(Date.now(), forms);
+        other.displayName = 'Mara Lindt';
+        other.messages.clear();
+        for (const title of body.titles ?? ['Approve the press kit?', 'Which photo leads?', 'Pay the invoice?'])
+          addMessage(other, { sender_id: 'agent:studio', message_id: title, title, created_at: Date.now(), message_type: 'request', answer_ui: { schema: 'attention-client.actions/1', actions: [{ id: 'yes', label: 'Yes', kind: 'value', value: 'yes' }] } });
+        syncV2(other);
+        accounts.addPerson('mara', other, 'mara@gmail.com');
+        return json(res, 200, { ok: true });
+      }
+      case 'accounts-state':
+        return json(res, 200, { requests: accounts.requests, pushes: accounts.pushes.map((x) => x.person).sort() });
+      case 'notify':
+        return json(res, 200, accounts.notify(body.person, body.title));
       case 'clear':
         // An empty account, for tests that place every message themselves.
         world.messages.clear();

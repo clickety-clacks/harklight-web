@@ -2231,3 +2231,103 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
   color: var(--link);
   text-decoration: underline;
 }
+
+/* ---------- Settings › Accounts ---------- */
+
+.grow.account {
+  padding: 0;
+}
+.account-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.account-open:disabled {
+  cursor: default;
+}
+.account-open:not(:disabled):hover .account-name-l {
+  text-decoration: underline;
+}
+.account-open > svg.icon {
+  color: var(--muted);
+}
+.account-open .grow-l {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.account-open .pill {
+  flex: none;
+  margin-left: auto;
+}
+.account-status {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.account-menu {
+  position: relative;
+  flex: none;
+  color: var(--muted);
+}
+.account-actions {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 5;
+  min-width: 230px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--panel-edge);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--dialog-shadow);
+}
+.account-actions > * {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.account-actions > :hover {
+  background: var(--hover);
+}
+.account-actions svg.icon {
+  width: 16px;
+  height: 16px;
+}
+.account-name {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  text-align: left;
+}
+.account-name input {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 16px;
+}
