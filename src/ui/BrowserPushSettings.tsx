@@ -48,7 +48,6 @@ export function BrowserPushSettings({ apiPath, accounts = [null] }: { apiPath: s
   }, [apiPath, supported, everyone]);
 
   async function refreshAfterStaleSession() {
-    setBindings(null);
     try {
       const availability = await read();
       if (registration) setSubscription(await registration.pushManager.getSubscription());
@@ -67,10 +66,27 @@ export function BrowserPushSettings({ apiPath, accounts = [null] }: { apiPath: s
       // Subscribe first, on the click path, without awaiting unrelated preparation.
       const local = subscription ?? await subscribeBrowser(registration, key);
       setSubscription(local);
-      setBindings(await Promise.all(bindings.map((b, i) => enableBrowserPush(apiPath, accounts[i], b.session_guard!, local))));
-    } catch (error) {
-      if (error instanceof StalePushSession) await refreshAfterStaleSession();
-      else setMessage(Notification.permission === 'denied'
+      const results = await Promise.allSettled(
+        bindings.map((b, i) => enableBrowserPush(apiPath, accounts[i], b.session_guard!, local)),
+      );
+      // Keep successful registrations even when another account fails. A
+      // failed response may also have followed a write that reached the Server.
+      const updated = results.map((result, i) => result.status === 'fulfilled' ? result.value : bindings[i]);
+      setBindings(updated);
+      if (results.some((result) => result.status === 'rejected' && result.reason instanceof StalePushSession)) {
+        await refreshAfterStaleSession();
+        return;
+      }
+      if (results.some((result) => result.status === 'rejected')) {
+        if (accounts.length > 1) {
+          setBindings(await Promise.all(results.map((result, i) => result.status === 'fulfilled'
+            ? result.value
+            : readPushAvailability(apiPath, accounts[i]).catch(() => updated[i]))));
+        }
+        setMessage('Could not enable notifications. Try again.');
+      }
+    } catch {
+      setMessage(Notification.permission === 'denied'
         ? 'Notifications are blocked in your browser settings.'
         : 'Could not enable notifications. Try again.');
     } finally {
@@ -104,7 +120,9 @@ export function BrowserPushSettings({ apiPath, accounts = [null] }: { apiPath: s
     : bindings?.some((b) => !b.supported) ? 'Unavailable on this server'
     : permission === 'denied' ? 'Blocked in browser settings'
     : !bindings ? (message ? 'Unavailable' : 'Checking…')
-    : enabled ? accounts.length > 1 ? 'On for every account' : 'On' : bound ? 'Needs browser permission or setup' : 'Off';
+    : enabled ? accounts.length > 1 ? 'On for every account' : 'On'
+    : bound && subscription && accounts.length > 1 ? 'On for some accounts'
+    : bound ? 'Needs browser permission or setup' : 'Off';
 
   return (
     <section class="group" aria-labelledby="g-notifications">

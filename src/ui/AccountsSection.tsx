@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { useAccounts, withAccount } from '../accounts';
+import { useAccounts } from '../accounts';
 import type { Config } from '../config';
 import type { AccountSwitch } from './App';
 import { Icon } from './Icon';
@@ -11,7 +11,7 @@ export function AccountsSection({ config, current, accountSwitch, onSignOut }: {
   accountSwitch: AccountSwitch;
   onSignOut: (id: string) => void;
 }) {
-  const { accounts, switchTo } = accountSwitch;
+  const { accounts, switchTo, addAccount } = accountSwitch;
   useAccounts(accounts);
   const [menu, setMenu] = useState<string | null>(null);
   // How many messages wait in each changes while the person is elsewhere.
@@ -43,18 +43,17 @@ export function AccountsSection({ config, current, accountSwitch, onSignOut }: {
             <AccountMenu name={name} open={menu === id} setOpen={(to) => setMenu(to ? id : null)}>
               <button type="button" onClick={() => { setMenu(null); accounts.askName(id); }}>Rename</button>
               {config.signOutPath && <button type="button" onClick={() => { setMenu(null); onSignOut(id); }}>Sign out</button>}
-              {config.accountUrl && (
-                <a href={withAccount(`${config.accountUrl.split('?')[0]}delete`, id)} target="_blank" rel="noopener" onClick={() => setMenu(null)}>
-                  Delete Hosted Account <Icon name="ext" />
-                </a>
-              )}
             </AccountMenu>
           </div>
         );
       })}
       {/* Only once the list has been read: that read is what keeps this account signed in. */}
       {accounts.list && config.addAccountPath && (
-        <a class="grow" href={config.addAccountPath} onClick={() => accounts.adding()}>
+        <a class="grow" href={config.addAccountPath} onClick={(event) => {
+          if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          void addAccount(config.addAccountPath);
+        }}>
           <Icon name="plus" />
           <span class="grow-l">Sign in to another account</span>
           <span class="grow-v"><Icon name="chev" /></span>

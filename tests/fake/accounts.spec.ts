@@ -87,8 +87,9 @@ test('adding an account keeps the first signed in, names it, and shows what wait
   await expect(account(page, 'Studio')).toContainText('Connected');
   await expect(account(page, 'Studio')).not.toContainText('waiting');
 
-  await account(page, 'Studio').getByRole('button', { name: 'Actions for Studio' }).click();
-  await expect(page.getByRole('link', { name: 'Delete Hosted Account' })).toHaveAttribute('href', '/account/delete?account=mara');
+  const studio = account(page, 'Studio');
+  await studio.getByRole('button', { name: 'Actions for Studio' }).click();
+  await expect(studio.locator('.account-actions').locator('button, a')).toHaveText(['Rename', 'Sign out']);
   await page.getByRole('button', { name: 'Rename' }).click();
   const rename = page.getByRole('dialog', { name: 'Rename account' });
   await rename.getByLabel('Account name').fill('Press');
@@ -182,6 +183,25 @@ test('unsent text and a send under way stay with their account across a switch',
   await switchTo(page, 'Northwind');
   await row(page, DANA).click();
   await expect(page.getByText('Sent by Dana')).toHaveCount(1);
+});
+
+test('adding another account preserves the first account’s unsent chat draft', async ({ page }) => {
+  await signInFirst(page);
+  await row(page, DANA).click();
+  await compose(page).fill('Still working on this');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'hotel-notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Hotel notes'),
+  });
+  await addSecond(page);
+  await row(page, MARA).click();
+  await expect(compose(page)).toHaveValue('');
+  await expect(page.getByText('hotel-notes.txt')).toHaveCount(0);
+  await switchTo(page, 'Northwind');
+  await row(page, DANA).click();
+  await expect(compose(page)).toHaveValue('Still working on this');
+  await expect(page.getByText('hotel-notes.txt')).toBeVisible();
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.locator('.turn--me[data-turn]').filter({ hasText: 'Still working on this' })).toContainText('hotel-notes.txt');
 });
 
 test('what arrives while another account is open is there on switching back', async ({ page }) => {
@@ -290,6 +310,31 @@ test('one notification switch covers every account, through adding and signing o
   await settings.getByRole('button', { name: 'Enable notifications' }).click();
   await expect(settings.getByRole('status')).toHaveText('On for every account');
   expect(await registered(page)).toEqual(['dana', 'mara']);
+});
+
+test('a partial notification enable stays visible and can be disabled without reopening Settings', async ({ page, context }) => {
+  await act(page, 'accounts', { push: true });
+  await allowPush(context);
+  await signInFirst(page);
+  await addSecond(page);
+  await page.route('**/v2/browser-push/subscription', async (route) => {
+    const request = route.request();
+    if (request.method() === 'PUT' && request.headers()['harklight-account'] === 'mara') {
+      await route.fulfill({ status: 503 });
+    } else {
+      await route.continue();
+    }
+  });
+  await openSettings(page);
+  const settings = page.getByRole('region', { name: 'Notifications' });
+  await settings.getByRole('button', { name: 'Enable notifications' }).click();
+  await expect(settings.getByText('Could not enable notifications. Try again.')).toBeVisible();
+  await expect(settings.getByText('On for some accounts')).toBeVisible();
+  expect(await registered(page)).toEqual(['dana']);
+  await settings.getByRole('button', { name: 'Disable notifications' }).click();
+  await expect(settings.getByRole('status')).toHaveText('Off');
+  expect(await registered(page)).toEqual([]);
+  expect(await subscribed(page)).toBe(false);
 });
 
 test('a notification for the account that is not open opens that account at that message', async ({ page }) => {

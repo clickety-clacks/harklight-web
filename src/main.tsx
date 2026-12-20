@@ -4,6 +4,7 @@ import './ui/theme.css';
 import './ui/app.css';
 import { render } from 'preact';
 import { accountConfig, accountFetch, accountInAddress, Accounts, withAccount } from './accounts';
+import { holdAddAccountDrafts, takeAddAccountDrafts } from './addAccountDrafts';
 import { applyPreview, loadConfig, type Config } from './config';
 import { V2Session, type EventSourceLike } from './v2/session';
 import { registerEveryAccount, takeNotificationIntent, updatePushWorker } from './v2/browserPush';
@@ -88,6 +89,11 @@ async function main() {
 
   const accounts = new Accounts(`${config.apiPath}/browser-accounts`);
   const listed = accounts.refresh();
+  const memories = await takeAddAccountDrafts() ?? new Map<string, Opened['memory']>();
+  window.addEventListener('pageshow', (event) => {
+    // Back may restore this document with its original drafts still in memory.
+    if (event.persisted) void takeAddAccountDrafts();
+  });
   let opening = named;
   if (!opening) {
     await listed;
@@ -112,12 +118,28 @@ async function main() {
     const now = shown = held ?? openAccount(config, id, onSessionEnded);
     opened.set(id, now);
     if (held) held.session.resume();
-    else now.session.start();
+    else {
+      now.memory = memories.get(id) ?? now.memory;
+      memories.set(id, now.memory);
+      now.session.start();
+    }
     accounts.open(id);
     draw(now, accountSwitch);
   };
+  let adding = false;
   const accountSwitch: AccountSwitch = {
     accounts,
+    addAccount: async (path) => {
+      if (adding) return;
+      adding = true;
+      try {
+        await holdAddAccountDrafts(memories);
+      } catch {
+        // Storage can be disabled. Signing in is still possible.
+      }
+      accounts.adding();
+      location.assign(path);
+    },
     switchTo: (id) => {
       explicitSignIn = false;
       history.pushState({ selected: null, tab: 'inbox' }, '', withAccount('/inbox', id));
