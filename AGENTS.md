@@ -6,6 +6,12 @@ open a message, answer or reply (including choices and Seen), chat with files,
 live updates, settings and sign out. It talks to Harklight Server using the
 Web release's supported client protocol.
 
+## Design
+
+For the web client, follow the [Harklight design system](https://github.com/clickety-clacks/harklight-app/blob/main/docs/design-system.md#tuftian-design-in-harklight).
+Information architecture and visual decisions should be Tuftian. Group related
+content and use type, spacing and alignment to make relationships clear.
+
 ## How this project ships
 
 `main` is the only long-lived branch. Every change lands on it through a pull
