@@ -196,18 +196,24 @@ test('every open is reported with how the person got there', async ({ page }) =>
 
 test('in Posted order the open says so and Buried is not offered', async ({ page }) => {
   await setup(page);
+  // The fake stamps a message when it is first read, so messages read together
+  // can share a time or not. Read after each send, a millisecond apart or more.
+  await control(page, 'clear');
+  for (const [title, score] of [[C, 0.6], [D, 0.5], [A, 0.76], [B, 0.72], [E, 0.3]] as const) {
+    await send(page, title, score);
+    await page.request.get('/v2/inbox');
+    await page.waitForTimeout(5);
+  }
   await load(page);
   await page.getByRole('button', { name: 'Sort: Priority' }).click();
   await expect(page.getByRole('button', { name: 'Sort: Posted' })).toBeVisible();
   await expect(control_(page, 'Not pressing')).toHaveCount(2);
   // A message with three or more above it in this order, and no High mark.
-  const shown = await titles(page);
-  const title = shown.slice(3).find((t) => t !== A && t !== B)!;
-  await openRow(page, title);
-  await expect(heading(page)).toHaveText(title);
+  await expect.poll(() => titles(page)).toEqual([E, B, A, D, C]);
+  await openRow(page, D);
+  await expect(heading(page)).toHaveText(D);
   await expectOpened(page, 1);
-  const at = shown.indexOf(title);
-  expect((await lastSent(page, 'opened'))!.body.context).toEqual(list(at + 1, at, 'posted'));
+  expect((await lastSent(page, 'opened'))!.body.context).toEqual(list(4, 3, 'posted'));
   await expect(viewLine(page)).toHaveCount(0);
 });
 
