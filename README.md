@@ -12,7 +12,7 @@ client API v2 (protocol 0.2) on the same origin (`fetch` reads and writes, and o
 It holds no credentials of its own.
 
 With the `inlineFiles` flag on and a Server that offers it, a Markdown image or
-link to `attachment:N` on a line of its own shows that revision's or Chat
+link to `attachment:N` that is a paragraph of its own shows that revision's or Chat
 entry's Nth file in that place: supported pictures are drawn, other files are
 download cards. The chat composer's Place button adds one for a picked file.
 

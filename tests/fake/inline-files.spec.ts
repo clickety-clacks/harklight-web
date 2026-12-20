@@ -8,7 +8,7 @@ const files = [
   { name: 'plan.pdf', fixtureBytesBase64: 'cGxhbgo=' },
   { name: 'spare.txt', fixtureBytesBase64: 'c3BhcmUK' },
 ];
-const body = 'Before the chart.\n\n![The chart](attachment:1)\n\nBetween.\n[The plan](attachment:2)\n\nSee [inline](attachment:1) too.\n\n![Gone](attachment:9)\n\nAfter.';
+const body = 'Before the chart.\n\n![The chart](attachment:1)\n\nBetween.\n\n[The plan](attachment:2)\n\nNot placed:\n![same line](attachment:2)\n\nSee [inline](attachment:1) too.\n\n![Gone](attachment:9)\n\nAfter.';
 
 async function send(page: Page) {
   await control(page, 'send', {
@@ -37,7 +37,7 @@ test('on: files stand where the message places them, the rest stay listed', asyn
   await expect(picture).toBeVisible();
   expect(await picture.evaluate((el: HTMLImageElement) => el.src.startsWith('blob:') && el.naturalWidth)).toBe(1);
   // In order: text, picture, text, document card, text, fallback, text, the unplaced file.
-  await expect(detail).toHaveText(/Before the chart\..*chart\.png.*Between\..*plan\.pdf.*See inline too\..*Gone \(attachment not available\).*After\..*spare\.txt/s);
+  await expect(detail).toHaveText(/Before the chart\..*chart\.png.*Between\..*plan\.pdf.*Not placed:.*same line.*See inline too\..*Gone \(attachment not available\).*After\..*spare\.txt/s);
   await expect(detail.locator('.file')).toHaveCount(3);
   await expect(detail.locator('.files .file')).toHaveText(/spare\.txt/);
   await expect(detail.locator('a[href^="attachment:"]')).toHaveCount(0);

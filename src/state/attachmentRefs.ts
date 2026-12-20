@@ -1,6 +1,6 @@
 // The attachment:N convention: a Markdown image or link whose destination is
 // attachment:N names the Nth file (from one) of the same message revision or
-// Chat entry. One that stands alone on its line is drawn where it stands.
+// Chat entry. One that is a paragraph of its own is drawn where it stands.
 
 import { fromMarkdown } from 'mdast-util-from-markdown';
 
@@ -15,7 +15,7 @@ const REF = /^attachment:([1-9][0-9]*)$/;
 const words = (node: Child): string =>
   'value' in node ? node.value : node.type === 'image' ? node.alt ?? '' : 'children' in node ? (node.children as Child[]).map(words).join('') : '';
 
-/** The text cut at its stand-alone references. */
+/** The text cut at the references that are paragraphs of their own. */
 export function placedParts(source: string): Part[] {
   const text = source.replace(/\r\n?/g, '\n');
   if (!text.includes('](attachment:')) return [{ kind: 'text', text }];
@@ -28,18 +28,14 @@ export function placedParts(source: string): Part[] {
   // Only a top-level paragraph: a reference in code, a list or a quote is text.
   for (const block of fromMarkdown(text).children) {
     if (block.type !== 'paragraph') continue;
-    for (const node of block.children) {
-      if (node.type !== 'image' && node.type !== 'link') continue;
-      const ref = REF.exec(node.url);
-      if (!ref) continue;
-      const from = node.position!.start.offset!;
-      const to = node.position!.end.offset!;
-      const end = text.indexOf('\n', to);
-      if (text.slice(text.lastIndexOf('\n', from - 1) + 1, from).trim() || text.slice(to, end < 0 ? text.length : end).trim()) continue;
-      addText(from);
-      parts.push({ kind: 'file', index: Number(ref[1]), label: node.type === 'image' ? node.alt ?? '' : words(node) });
-      done = to;
-    }
+    // The whole paragraph is the one reference.
+    const [node, ...rest] = block.children;
+    if (rest.length || (node.type !== 'image' && node.type !== 'link')) continue;
+    const ref = REF.exec(node.url);
+    if (!ref) continue;
+    addText(block.position!.start.offset!);
+    parts.push({ kind: 'file', index: Number(ref[1]), label: node.type === 'image' ? node.alt ?? '' : words(node) });
+    done = block.position!.end.offset!;
   }
   addText(text.length);
   return parts;
