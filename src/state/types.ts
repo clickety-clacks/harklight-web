@@ -92,6 +92,8 @@ export interface V2Item {
   /** Inbox order: ascending by code point (UTF-8 byte order). */
   rankKey: string;
   createdAt?: number;
+  thread?: string;
+  ask?: string;
   score: number | null;
   seen: boolean;
   /** The person viewed this item (Seen); absent from a Server without it. */

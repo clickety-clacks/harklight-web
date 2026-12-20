@@ -1,3 +1,4 @@
+import { ThreadList, threadMembers, type ThreadScope } from './ThreadList';
 import { DownloadBytes } from './FileRow';
 import { InlineFiles } from './PlacedBody';
 import heronNavy from '../brand/heron-navy.svg?no-inline';
@@ -78,6 +79,7 @@ function useLayout(): Layout {
 type Page = 'inbox' | 'settings' | 'connect-agent';
 
 interface HistoryPane {
+  threadScope?: ThreadScope;
   questions?: boolean;
   shown?: boolean;
   selected?: string | null;
@@ -201,8 +203,10 @@ function AccountApp(props: AppProps) {
   const recordAgentSetupOpened = useCallback(() => recordFirstAgentAction('opened'), [recordFirstAgentAction]);
   const [restoredFyi] = useState(() => {
     const state = history.state as HistoryPane | null;
-    return (state?.fyi || state?.progress) && state.selected ? state : null;
+    return (state?.fyi || state?.progress || state?.threadScope) && state.selected ? state : null;
   });
+  const [threadSelection, setThreadSelection] = useState<string | null>(restoredFyi?.selected ?? null);
+  const [threadScope, setThreadScope] = useState<ThreadScope | undefined>(() => (history.state as HistoryPane | null)?.threadScope);
   const [tab, setTab] = useState<Tab>(restoredFyi?.tab ?? 'inbox');
   const [orders, setOrders] = useState<Record<Tab, ListOrder>>({ inbox: 'priority', replied: 'priority' });
   const [showFyi, setShowFyi] = useState(!!restoredFyi?.fyi);
@@ -295,6 +299,7 @@ function AccountApp(props: AppProps) {
       if (wasQuestions) questionsFocus.current = true;
       setShowQuestions(!!config.flags.waitingQuestions && !!(history.state as HistoryPane | null)?.questions);
       let st = history.state as HistoryPane | null;
+      setThreadScope(st?.threadScope);
       const now = current.current;
       // Closing a list stays on its tab, whatever the step before it has become.
       const stay = closingTab.current;
@@ -313,7 +318,7 @@ function AccountApp(props: AppProps) {
       setShown(!!st?.shown);
       if (sel && !st?.shown) session.opened?.();
       if (sel && !store.state.loaded) unchecked.current = sel;
-      if (sel && store.state.loaded && now.split && sel !== now.selected && !progressDismissed(store.state.messages.get(sel)) && !onTab(store.state, sel, to, now.groupFyi)) {
+      if (sel && store.state.loaded && now.split && !st?.threadScope && sel !== now.selected && !progressDismissed(store.state.messages.get(sel)) && !onTab(store.state, sel, to, now.groupFyi)) {
         history.replaceState({ selected: null, chat: false, fyi: !!st?.fyi, progress: !!st?.progress, tab: to }, '', location.href);
         setSelected(null);
         setChatWanted(false);
@@ -338,23 +343,28 @@ function AccountApp(props: AppProps) {
   }, []);
 
   const base = useMemo(() => location.pathname.replace(/\/(inbox|settings|connect-agent)\/?$/, ''), []);
-  const go = (p: Page, sel: string | null, chat: boolean, fromReply = false, fyi = false, replyTarget?: string, progress = false, shown = false, context?: OpenContext) => {
+  const go = (p: Page, sel: string | null, chat: boolean, fromReply = false, fyi = false, replyTarget?: string, progress = false, shown = false, context?: OpenContext, openingThread?: ThreadScope) => {
     arriving.current = context;
     if (!shown) session.opened?.();
     setShown(shown);
     const previous = history.state as HistoryPane | null;
+    let scope = openingThread ?? previous?.threadScope;
+    const target = sel ? store.state.messages.get(sel) : undefined;
+    if (scope && target && (target.sender_id !== scope.sender || target.v2?.thread !== scope.name)) scope = undefined;
+    setThreadScope(scope);
     const fyiBack = p === 'inbox' && fyi && sel
       ? chat ? previous?.fyiBack && previous.fyiBack + 1 : 1
       : undefined;
     const progressBack = p === 'inbox' && progress && sel
       ? chat ? previous?.progressBack && previous.progressBack + 1 : 1
       : undefined;
-    history.pushState({ selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget, shown, ...(progress ? { progress, progressBack } : {}) }, '', withAccount(`${base}/${p}`, account));
+    history.pushState({ threadScope: scope, selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget, shown, ...(progress ? { progress, progressBack } : {}) }, '', withAccount(`${base}/${p}`, account));
     setPage(p);
     setShowQuestions(false);
     setShowFyi(fyi);
     setShowProgress(progress);
     setSelected(sel);
+    if (sel && scope) setThreadSelection(sel);
     setChatWanted(chat);
     setViaReply(fromReply);
     setReplyTarget(replyTarget);
@@ -438,8 +448,8 @@ function AccountApp(props: AppProps) {
   const listEntries = useMemo(() => entriesFor(s, tab, groupFyi, order), [s.messages, s.answers, s.view, s.threads, tab, groupFyi, order]);
   const rows = useMemo(() => messageRows(listEntries), [listEntries]);
   useEffect(() => {
-    if (groupFyi && s.loaded && page === 'inbox') void session.loadAllPages();
-  }, [groupFyi, s.loaded, page, session]);
+    if ((groupFyi || threadScope) && s.loaded && page === 'inbox') void session.loadAllPages();
+  }, [groupFyi, threadScope, s.loaded, page, session]);
   useLayoutEffect(() => {
     if (!showFyi && restoreFyiFocus.current) {
       restoreFyiFocus.current = false;
@@ -451,7 +461,7 @@ function AccountApp(props: AppProps) {
   useLayoutEffect(() => {
     const sel = unchecked.current;
     if (!s.loaded || !sel) return;
-    if (sel === selected && layout !== 'phone' && s.messages.has(sel) && !progressDismissed(s.messages.get(sel)) && !onTab(s, sel, tab, groupFyi, listEntries)) {
+    if (sel === selected && !threadScope && layout !== 'phone' && s.messages.has(sel) && !progressDismissed(s.messages.get(sel)) && !onTab(s, sel, tab, groupFyi, listEntries)) {
       history.replaceState({ selected: null, chat: false, fyi: showFyi, progress: showProgress, tab }, '', location.href);
       setSelected(null);
       setChatWanted(false);
@@ -582,13 +592,29 @@ function AccountApp(props: AppProps) {
   }, [page, showFyi, showProgress, message?.message_id]);
 
   const fromList = (key: string) => listContext(s, rows.map((r) => r.key), key, order);
-  const open = useEvent((key: string) => go('inbox', key, false, false, false, undefined, false, false, fromList(key)));
+  const open = useEvent((key: string) => {
+    const m = s.messages.get(key);
+    const scope = m?.v2?.thread ? { sender: m.sender_id, name: m.v2.thread } : undefined;
+    if (scope) {
+      setThreadScope(scope);
+      if (layout === 'phone') history.pushState({ selected: null, tab, threadScope: scope }, '', location.href);
+    }
+    go('inbox', key, false, false, false, undefined, false, false, fromList(key), scope);
+  });
+  const backToInbox = () => {
+    if (phone) { history.back(); return; }
+    setThreadScope(undefined);
+    history.replaceState({ ...history.state, threadScope: undefined }, '', location.href);
+  };
+
   const openQuestions = useEvent(() => {
     go('inbox', null, false);
     history.replaceState({ ...history.state, questions: true }, '', location.href);
     setShowQuestions(true);
   });
-  const index = selected ? rows.findIndex((r) => r.key === selected) : -1;
+  const navigationRows = threadScope ? threadMembers(s.messages, threadScope).map(([key]) => ({ key })) : rows;
+  const openAdjacent = (key: string) => threadScope ? go('inbox', key, false) : open(key);
+  const index = selected ? navigationRows.findIndex((r) => r.key === selected) : -1;
   const thread = selected ? s.threads.get(selected) : undefined;
   const unread = useCallback((k: string) => hasUnread(s, k), [s.messages, s.threads]);
   const seen = useCallback(
@@ -864,6 +890,10 @@ function AccountApp(props: AppProps) {
     />
   );
 
+  const threadList = threadScope && <ThreadList scope={threadScope} messages={s.messages} selected={selected ?? threadSelection}
+    open={(key) => go('inbox', key, false)} back={backToInbox} />;
+  const inboxPane = <><div class="inbox-preserved" hidden={!!threadScope}>{list}</div>{threadList}</>;
+
   // Keyed by message and revision: a different message or a new revision
   // starts a fresh draft.
   const detail = message && (
@@ -871,7 +901,7 @@ function AccountApp(props: AppProps) {
       key={`${selected}\u0000${message.revision}`}
       message={message}
       choiceDraft={choiceDraft}
-      position={index >= 0 ? { index: index + 1, total: rows.length } : null}
+      position={index >= 0 ? { index: index + 1, total: navigationRows.length } : null}
       local={s.answers.get(selected!)}
       dismissControl={<DismissProgress clear={progressPage} message={message} enabled={s.progressDismissal} canWrite={canWrite} submission={s.dismissals.get(selected!)} session={session}
         onRemoved={() => document.querySelector<HTMLElement>('.detail .msg-title')?.focus()} />}
@@ -888,9 +918,9 @@ function AccountApp(props: AppProps) {
       ui1Limits={s.fileLimits?.ui1}
       imageUrl={imageUrl}
       canAct={canWrite}
-      onPrev={index > 0 ? () => open(rows[index - 1].key) : null}
-      onNext={index >= 0 && index < rows.length - 1 ? () => open(rows[index + 1].key) : null}
-      backLabel={showFyi ? 'Back to FYIs' : showProgress ? 'Back to Progress' : undefined}
+      onPrev={index > 0 ? () => openAdjacent(navigationRows[index - 1].key) : null}
+      onNext={index >= 0 && index < navigationRows.length - 1 ? () => openAdjacent(navigationRows[index + 1].key) : null}
+      backLabel={threadScope ? 'Back to thread' : showFyi ? 'Back to FYIs' : showProgress ? 'Back to Progress' : undefined}
       onBack={showFyi ? backToFyi : showProgress ? backToProgress : phone ? () => history.back() : null}
       progressSeen={progressPage}
       onChat={() => {
@@ -973,7 +1003,8 @@ function AccountApp(props: AppProps) {
           {notificationNotice}
           {fyiList}
           {progressList}
-          {message ? detail : !fyiList && !progressList && list}
+          <div class="phone-inbox-preserved" hidden={!!message || !!fyiList || !!progressList}>{inboxPane}</div>
+          {detail}
           {modal}
           {!modal && showUrlNotice}
           {firstAgentPrompt}
@@ -985,7 +1016,7 @@ function AccountApp(props: AppProps) {
   return (
     <InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={downloadBytes}>
       <div class={`app app--${layout}${chatVisible && panel ? ' app--chat' : ''}`}>
-        {list}
+        {inboxPane}
         <div class="main-col">
           {banner}
           {notificationNotice}

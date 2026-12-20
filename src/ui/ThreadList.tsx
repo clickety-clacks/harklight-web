@@ -1,0 +1,34 @@
+import { Markdown } from './Markdown';
+import type { HeldMessage } from '../state/types';
+import { friendlyTime, postedAt, title } from '../state/message';
+
+export interface ThreadScope { sender: string; name: string }
+
+export function threadMembers(messages: Map<string, HeldMessage>, scope: ThreadScope) {
+  return [...messages].filter(([, m]) => m.sender_id === scope.sender && m.v2?.thread === scope.name)
+    .sort((a, b) => (postedAt(b[1]) ?? 0) - (postedAt(a[1]) ?? 0) || a[0].localeCompare(b[0]));
+}
+
+/** Only adjacent identical asks share a heading; send order always wins. */
+export function ThreadList(p: { scope: ThreadScope; messages: Map<string, HeldMessage>; selected: string | null; open: (key: string) => void; back: () => void }) {
+  const members = threadMembers(p.messages, p.scope);
+  const groups: { ask?: string; members: typeof members }[] = [];
+  for (const member of members) {
+    const ask = member[1].v2?.ask;
+    const last = groups.at(-1);
+    if (ask !== undefined && last?.ask === ask) last.members.push(member);
+    else groups.push({ ask, members: [member] });
+  }
+  return <aside class="thread-list" aria-label="Thread">
+    <header><button type="button" class="btn" onClick={p.back}>‹ Inbox</button><h2>{p.scope.name}</h2><small>Thread · {members.length} messages</small></header>
+    <ol class="thread-timeline">{groups.map((group, i) => <li class="thread-exchange" key={i}>
+      {group.ask !== undefined && <blockquote class="thread-request">{group.ask}</blockquote>}
+      <ol class={group.ask !== undefined ? 'thread-results' : 'thread-unasked'}>{group.members.map(([key, m]) => <li key={key}>
+        <button type="button" class="thread-member" aria-current={p.selected === key ? 'true' : undefined} onClick={() => p.open(key)}>
+          <span><span class="thread-subject"><Markdown text={title(m)} links={false} /></span><small>{m.terminal ? m.terminal.outcome?.text ?? (m.terminal.outcome?.kind === 'seen' ? 'Acknowledged' : m.terminal.state === 'no_comment' ? 'No comment' : m.terminal.state[0].toUpperCase() + m.terminal.state.slice(1)) : m.v2?.seen ? 'Acknowledged' : 'New'}</small></span>
+          <time>{friendlyTime(postedAt(m))}</time>
+        </button>
+      </li>)}</ol>
+    </li>)}</ol>
+  </aside>;
+}

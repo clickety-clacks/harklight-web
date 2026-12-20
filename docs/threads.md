@@ -1,0 +1,25 @@
+# Web threads
+
+Opening an Inbox message with an explicit thread shows the thread beside its
+message on wide screens. The Inbox control restores the existing list and its
+scroll position while leaving the message open. Narrow screens open the message
+first; Back visits Thread, then Inbox. Standalone messages return directly to
+Inbox. Detail arrows follow the thread's order while the thread is open.
+
+Membership uses the current signed-in account's message store, exact sender and
+explicit `Item.thread`. It includes acknowledged and answered messages and
+threads with one known message. The view reads remaining `/v2/inbox` pages through
+the existing session API, which includes visible settled items. It retains the
+Server's permissions and account switching behavior.
+
+Thread members sort newest first by original stored send time, independently of
+Inbox rank and request grouping. The optional `Item.ask` string is preserved
+verbatim. Only adjacent equal strings share a request heading. A missing field
+leaves the message visible in order without a heading; older Servers remain
+compatible. Inbox sorting, sections and individual message rows are unchanged.
+
+`tests/fake/thread.spec.ts` covers wide/narrow light/dark presentation, paged
+history, repeated separated asks, absent asks, selection, browser and page Back,
+Inbox restoration, standalone messages, sender separation and account switching.
+It writes synthetic screenshots to the Playwright output directory. Run the
+repository checks with `npm run build`, `npm test`, and `npm run test:e2e`.

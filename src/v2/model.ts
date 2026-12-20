@@ -85,6 +85,8 @@ function toHeld(item: Item, personId: string | null): HeldMessage {
       rev: item.rev,
       rankKey: item.rank.key,
       createdAt: item.created_at_ms,
+      ...(item.thread !== undefined ? { thread: item.thread } : {}),
+      ...(item.ask !== undefined ? { ask: item.ask } : {}),
       score: item.rank.score ?? null,
       seen: item.seen,
       ...(item.viewed !== undefined ? { viewed: item.viewed } : {}),

@@ -1,0 +1,121 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const titles = ['Latest result', 'Earlier result', 'Other request result', 'Repeated request result', 'Without a request', 'Oldest result'];
+const asks = ['Review the release', 'Review the release', 'Choose a region', 'Review the release', undefined, 'Review the release'];
+const row = (page: Page, title: string) => page.getByTestId('row').filter({ hasText: title }).first();
+async function fixture(page: Page) {
+  await page.request.post('/__fake/reset');
+  for (const [i, title] of [...titles, 'Other sender result', 'Standalone result'].entries()) {
+    await page.request.post('/__fake/send', { data: { chat: false, message: {
+      sender_id: i === 6 ? 'sender:other' : 'sender:release', message_id: `thread-${i}`, title,
+      display_name: 'Release assistant', message_type: 'request', created_at: Date.now() - i * 60000,
+    } } });
+  }
+  await page.route(/\/v2\/inbox(?:\?|$)/, async route => {
+    const url = new URL(route.request().url());
+    url.searchParams.set('limit', '2');
+    const response = await route.fetch({ url: url.href });
+    const json = await response.json();
+    for (const item of json.items) {
+      const i = titles.indexOf(item.message.title);
+      if (i >= 0 || item.message.title === 'Other sender result') item.thread = 'Release planning';
+      if (i >= 0) {
+        item.created_at_ms = 1800000000000 - i * 60000;
+        if (asks[i] !== undefined) item.ask = asks[i];
+        if (i === 1) { item.seen = true; }
+        if (i === 2) item.terminal = { state: 'answered', answer: { kind: 'reply', text: 'Region selected' } };
+      }
+    }
+    await route.fulfill({ response, json });
+  });
+}
+
+for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark'] as const) {
+  test(`thread order, scope, selection and Back at ${width} ${colorScheme}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await fixture(page);
+    await page.goto('/inbox');
+    // Read enough Inbox pages to reach the selected row through normal scrolling.
+    for (let i = 0; i < 15 && !(await row(page, titles[0]).isVisible()); i++) {
+      await page.locator('.rows').evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await page.waitForTimeout(80);
+    }
+    await expect(row(page, titles[0])).toBeVisible();
+    const inboxOrder = await page.getByTestId('row').allTextContents();
+    const top = await page.locator('.rows').evaluate(el => el.scrollTop);
+    await row(page, titles[0]).click();
+    await expect(page.getByRole('heading', { name: titles[0], exact: true })).toBeVisible();
+    if (width === 1280) {
+      await page.goBack();
+      await expect(page.getByRole('tab', { name: 'Inbox', exact: true })).toBeVisible();
+      await expect(page.getByRole('complementary', { name: 'Thread', exact: true })).toHaveCount(0);
+      await row(page, titles[0]).click();
+      await expect(page.getByRole('button', { name: 'Next message', exact: true })).toBeEnabled();
+      await page.getByRole('button', { name: 'Next message', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Earlier result', exact: true })).toBeVisible();
+    } else await page.goBack();
+    const thread = page.getByRole('complementary', { name: 'Thread', exact: true });
+    await expect(thread).toBeVisible();
+    await expect(thread.locator('.thread-subject')).toHaveText(titles);
+    await expect(thread.locator('.thread-request')).toHaveText(['Review the release', 'Choose a region', 'Review the release', 'Review the release']);
+    await expect(thread).not.toContainText('Other sender result');
+    await thread.getByRole('button', { name: /Oldest result/ }).click();
+    await expect(page.getByRole('heading', { name: 'Oldest result', exact: true })).toBeVisible();
+    if (width === 390) await page.goBack();
+    else await expect(thread.locator('[aria-current=true]')).toContainText('Oldest result');
+    await page.screenshot({ path: testInfo.outputPath(`thread-${width}-${colorScheme}.png`), fullPage: true });
+    await thread.getByRole('button', { name: '‹ Inbox', exact: true }).click();
+    await expect(page.getByRole('tab', { name: 'Inbox', exact: true })).toBeVisible();
+    await expect(thread).toHaveCount(0);
+    expect(await page.locator('.rows').evaluate(el => el.scrollTop)).toBe(top);
+    // Paging for the thread may have filled older Inbox pages, without moving existing rows.
+    expect((await page.getByTestId('row').allTextContents()).slice(0, inboxOrder.length)).toEqual(inboxOrder);
+    if (width === 1280) await expect(page.getByRole('heading', { name: 'Oldest result', exact: true })).toBeVisible();
+    await row(page, 'Standalone result').scrollIntoViewIfNeeded();
+    await row(page, 'Standalone result').click();
+    await expect(page.getByRole('heading', { name: 'Standalone result', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(thread).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Inbox', exact: true })).toBeVisible();
+  });
+}
+
+test('a one-known-item thread has a Thread stop and account switching keeps membership separate', async ({ page }) => {
+  await page.request.post('/__fake/reset');
+  await page.request.post('/__fake/accounts');
+  await page.route(/\/v2\/inbox(?:\?|$)/, async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const item of json.items) {
+      if (['Which hotel should I book for Lisbon?', 'Approve the press kit?'].includes(item.message.title)) {
+        item.thread = 'Shared thread name';
+        item.sender = 'sender:planning';
+      }
+    }
+    await route.fulfill({ response, json });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/account/sign-in');
+  await page.getByRole('button', { name: 'Sign in as dana' }).click();
+  await row(page, 'Which hotel should I book for Lisbon?').click();
+  await page.getByRole('button', { name: 'Back to thread', exact: true }).click();
+  const thread = page.getByRole('complementary', { name: 'Thread', exact: true });
+  await expect(thread.locator('.thread-subject')).toHaveText(['Which hotel should I book for Lisbon?']);
+  await thread.getByRole('button', { name: '‹ Inbox', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Sign in to another account' }).click();
+  await page.getByRole('button', { name: 'Sign in as mara' }).click();
+  await page.getByRole('dialog', { name: 'Name this account' }).getByRole('button', { name: 'Save' }).click();
+  await row(page, 'Approve the press kit?').click();
+  await page.goBack();
+  await expect(thread.locator('.thread-subject')).toHaveText(['Approve the press kit?']);
+  await expect(thread).not.toContainText('Which hotel should I book for Lisbon?');
+  await thread.getByRole('button', { name: '‹ Inbox', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByTestId('account').filter({ hasText: 'Northwind' }).getByRole('button', { name: /^Northwind/ }).click();
+  await expect(thread).toHaveCount(0);
+  await row(page, 'Which hotel should I book for Lisbon?').click();
+  await page.goBack();
+  await expect(thread.locator('.thread-subject')).toHaveText(['Which hotel should I book for Lisbon?']);
+});
