@@ -762,6 +762,11 @@ dialog[open]:not(.hk-exit)::backdrop {
 .seen-under {
   align-self: flex-start;
 }
+/* The answer controls stand a step further from what is above them than the
+ * blocks of the message do from each other. */
+.detail-body > :is(.choices, .choice-groups, .u-form, .seen-under, .answered:not(.answered ~ .answered)) {
+  margin-top: 4px;
+}
 .fab {
   position: absolute;
   right: 16px;
@@ -828,6 +833,14 @@ dialog[open]:not(.hk-exit)::backdrop {
   padding-bottom: 10px; /* the status line's own spacing below its text: the space under the last line matches the space above the first */
   background: var(--raised);
   border: var(--line-width) solid var(--line);
+}
+/* What ends the bubble has its own space below it: a status line a little, a
+ * line of words more (there is none when no receipt is expected), a file none. */
+.turn--me > .turn-text:last-child {
+  margin-bottom: -2px;
+}
+.turn--me > .file:last-child {
+  margin-bottom: 4px;
 }
 .turn-st {
   display: flex;
