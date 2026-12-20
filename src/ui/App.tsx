@@ -984,7 +984,7 @@ function AccountApp(props: AppProps) {
   );
 
   const modal = chatVisible && !panel && (
-    <ChatModal label={`Chat with ${sender}`} phone={phone} onClose={closeChat}>
+    <ChatModal key="chat-modal" label={`Chat with ${sender}`} phone={phone} onClose={closeChat}>
       {showUrlNotice}
       {chat}
     </ChatModal>
