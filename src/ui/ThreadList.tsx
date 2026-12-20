@@ -27,8 +27,9 @@ function memberStatus(m: HeldMessage): string {
 }
 
 /** Only adjacent identical asks share a heading; send order always wins. */
-export function ThreadList(p: { scope: ThreadScope; active: boolean; focusMember: boolean; messages: Map<string, HeldMessage>; selected: string | null; open: (key: string) => void; back: () => void }) {
+export function ThreadList(p: { scope: ThreadScope; active: boolean; focusMember: boolean; morePages: boolean; messages: Map<string, HeldMessage>; selected: string | null; open: (key: string) => void; back: () => void }) {
   const list = useRef<HTMLElement>(null);
+  const available = !!p.selected && p.messages.has(p.selected);
   useLayoutEffect(() => {
     if (!p.active) return;
     const member = list.current?.querySelector<HTMLElement>('[aria-current=true]');
@@ -41,7 +42,7 @@ export function ThreadList(p: { scope: ThreadScope; active: boolean; focusMember
       }
       if (p.focusMember) member.focus({ preventScroll: true });
     }
-  }, [p.selected, p.active, p.focusMember, p.messages]);
+  }, [p.selected, p.active, p.focusMember, available, p.morePages]);
   const members = threadMembers(p.messages, p.scope);
   const groups: { ask?: string; members: typeof members }[] = [];
   for (const member of members) {

@@ -292,8 +292,11 @@ function AccountApp(props: AppProps) {
     return () => clearTimeout(t);
   }, [closesAt, message?.v2?.chatClosed, closedTick]);
 
+  const threadNavigation = useRef<(() => void) | null>(null);
   useEffect(() => {
     const on = () => {
+      const pending = threadNavigation.current;
+      if (pending) { threadNavigation.current = null; pending(); return; }
       arriving.current = undefined;
       setPage(pageFromPath(location.pathname));
       const wasQuestions = !!questionDrafts.current && !!document.querySelector('.questions-page');
@@ -302,7 +305,9 @@ function AccountApp(props: AppProps) {
       let st = history.state as HistoryPane | null;
       setThreadScope(st?.threadScope);
       if (st?.threadScope) {
-        const member = st.selected ?? current.current.selected ?? st.threadSelection ?? null;
+        const leaving = current.current.selected && store.state.messages.get(current.current.selected);
+        const sameThread = leaving && leaving.sender_id === st.threadScope.sender && leaving.v2?.thread === st.threadScope.name;
+        const member = st.selected ?? (sameThread ? current.current.selected : st.threadSelection) ?? null;
         setThreadSelection(member);
         if (!st.selected) {
           st = { ...st, threadSelection: member };
@@ -360,6 +365,13 @@ function AccountApp(props: AppProps) {
     let scope = openingThread ?? previous?.threadScope;
     const target = sel ? store.state.messages.get(sel) : undefined;
     if (scope && target && (target.sender_id !== scope.sender || target.v2?.thread !== scope.name)) scope = undefined;
+    if (scope && previous?.chat && !chat && p === 'inbox' && layout !== 'phone') {
+      // Return to this thread's list, then push the new detail. The push drops
+      // the discarded member's detail and Chat from the forward history.
+      threadNavigation.current = () => go(p, sel, chat, fromReply, fyi, replyTarget, progress, shown, context, scope);
+      history.go(-2);
+      return;
+    }
     setThreadScope(scope);
     const fyiBack = p === 'inbox' && fyi && sel
       ? chat ? previous?.fyiBack && previous.fyiBack + 1 : 1
@@ -612,6 +624,7 @@ function AccountApp(props: AppProps) {
     const scope = m?.v2?.thread ? { sender: m.sender_id, name: m.v2.thread } : undefined;
     if (scope) {
       setThreadScope(scope);
+      history.replaceState({ selected: null, tab }, '', location.href);
       history.pushState({ selected: null, tab, threadScope: scope, threadSelection: key }, '', location.href);
     }
     go('inbox', key, false, false, false, undefined, false, false, fromList(key), scope);
@@ -905,7 +918,7 @@ function AccountApp(props: AppProps) {
     />
   );
 
-  const threadList = threadScope && <ThreadList scope={threadScope} active={!message || layout !== 'phone'} focusMember={!message} messages={s.messages} selected={selected ?? threadSelection}
+  const threadList = threadScope && <ThreadList scope={threadScope} active={!message || layout !== 'phone'} focusMember={!message} morePages={s.morePages} messages={s.messages} selected={selected ?? threadSelection}
     open={(key) => go('inbox', key, false)} back={backToInbox} />;
   const inboxPane = <><div class="inbox-preserved" hidden={!!threadScope}>{list}</div>{threadList}</>;
 
@@ -1010,34 +1023,17 @@ function AccountApp(props: AppProps) {
       onDismiss={() => recordFirstAgentAction('dismissed')} />;
 
   const downloadBytes = (id: string) => session.downloadBytes?.(id);
-  if (phone) {
-    return (
-      <InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={downloadBytes}>
-        <div class="app app--phone">
-          {banner}
-          {notificationNotice}
-          {fyiList}
-          {progressList}
-          <div class="phone-inbox-preserved" hidden={!!message || !!fyiList || !!progressList}>{inboxPane}</div>
-          {detail}
-          {modal}
-          {!modal && showUrlNotice}
-          {firstAgentPrompt}
-        </div>
-      </DownloadBytes.Provider></InlineFiles.Provider>
-    );
-  }
 
   return (
     <InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={downloadBytes}>
       <div class={`app app--${layout}${chatVisible && panel ? ' app--chat' : ''}`}>
-        {inboxPane}
+        <div class="phone-inbox-preserved" hidden={phone && (!!message || !!fyiList || !!progressList)}>{inboxPane}</div>
         <div class="main-col">
           {banner}
           {notificationNotice}
           {fyiList}
           {progressList}
-          {detail || (!fyiList && !progressList && (
+          {detail || (!phone && !fyiList && !progressList && (
             <div class="nothing">
               <picture>
                 <source media="(prefers-color-scheme: light)" srcSet={heronNavy} />

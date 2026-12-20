@@ -29,3 +29,8 @@ control stays visible while scrolling. Back restores keyboard focus to the
 selected member, and deep selections scroll into the thread viewport without
 changing Inbox position. Thread selection is retained in browser history across
 reload and Forward/Back. Layout changes retain the detail and Chat return path.
+
+Live arrivals preserve the reader's manual thread scroll and keyboard focus.
+Selection restoration runs when navigating or when an initially paged selection
+becomes available. Inbox keeps the same mounted list across layout changes;
+thread scrolling and responsive Chat history do not replace its saved position.

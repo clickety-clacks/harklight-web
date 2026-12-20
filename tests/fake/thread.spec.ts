@@ -158,12 +158,16 @@ for (const laterSelection of [false, true]) test(`resize and Chat preserve Threa
   await expect(page.getByRole('textbox', { name: 'Write a message' })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 844 });
   await expect(page.locator('.chat-col')).toBeVisible();
+  const returning = laterSelection ? titles[0] : chosen;
+  if (laterSelection) await thread.getByRole('button', { name: /Latest result/ }).click();
+  await expect(page.getByRole('heading', { name: returning, exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('dialog', { name: /^Chat with/ })).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => !!history.state?.chat)).toBe(false);
-  await expect(page.getByRole('heading', { name: chosen, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: returning, exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Back to thread', exact: true }).click();
   await expect(thread).toBeVisible();
+  await expect(thread.locator('[aria-current=true]')).toContainText(returning);
   await thread.getByRole('button', { name: '‹ Inbox', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Inbox', exact: true })).toBeVisible();
 });
@@ -190,30 +194,81 @@ test('hidden phone Inbox does not hydrate standalone history', async ({ page }) 
   expect(reads).toBe(initial);
 });
 
-test('a deep selected member is visible below the sticky Inbox control without changing Inbox position', async ({ page }) => {
+for (const width of [1280, 390]) test(`deep selection and manual reading survive a live standalone arrival at ${width}`, async ({ page }) => {
   await page.request.post('/__fake/reset');
-  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.setViewportSize({ width, height: 844 });
   for (let i = 0; i < 40; i++) await page.request.post('/__fake/send', { data: { message: {
-    sender_id: 'sender:long', message_id: `long-${i}`, title: `Long result ${i}!`,
+    sender_id: 'sender:long', message_id: `long-${i}`, title: `Long result ${i}!`, thread: 'Long history', created_at: 1800000000000 - i * 60000,
   } } });
-  await page.route(/\/v2\/inbox(?:\?|$)/, async route => {
-    const response = await route.fetch();
-    const json = await response.json();
-    for (const item of json.items) if (item.message.title.startsWith('Long result')) {
-      const i = Number(item.message.title.match(/\d+/)[0]);
-      item.thread = 'Long history'; item.ask = `Request ${i}`;
-      item.created_at_ms = 1800000000000 - i * 60000;
-    }
-    await route.fulfill({ response, json });
-  });
   await page.goto('/inbox');
-  await row(page, 'Long result 39!').scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  for (let i = 0; i < 10 && !(await row(page, 'Long result 0!').count()); i++) {
+    await page.locator('.rows').evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.waitForTimeout(80);
+  }
+  await row(page, 'Long result 0!').scrollIntoViewIfNeeded();
   const top = await page.locator('.rows').evaluate(el => el.scrollTop);
-  await row(page, 'Long result 39!').click();
+  await row(page, 'Long result 0!').click();
+  if (width === 390) await page.goBack();
   const thread = page.getByRole('complementary', { name: 'Thread', exact: true });
   await expect(thread.locator('.thread-subject')).toHaveCount(40);
   await expect(thread.locator('[aria-current=true]')).toBeInViewport();
   await expect(thread.getByRole('button', { name: '‹ Inbox', exact: true })).toBeInViewport();
+  await thread.evaluate(el => { el.scrollTop = 0; });
+  await thread.locator('.thread-member').first().focus();
+  const focused = await thread.locator('.thread-member').first().textContent();
+  await page.request.post('/__fake/send', { data: { message: {
+    sender_id: 'sender:unrelated', message_id: 'live-arrival', title: 'Unrelated live arrival',
+  } } });
+  await expect(row(page, 'Unrelated live arrival')).toHaveCount(1);
+  expect(await thread.evaluate(el => el.scrollTop)).toBe(0);
+  await expect(thread.locator('.thread-member').first()).toBeFocused();
+  expect(await thread.locator('.thread-member').first().textContent()).toBe(focused);
   await thread.getByRole('button', { name: '‹ Inbox', exact: true }).click();
   expect(await page.locator('.rows').evaluate(el => el.scrollTop)).toBe(top);
+});
+
+test('standalone detail before Thread returns to Inbox and Forward retains the member', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await fixture(page);
+  await page.goto('/inbox');
+  for (let i = 0; i < 15 && !(await row(page, 'Standalone result').count()); i++) {
+    await page.locator('.rows').evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.waitForTimeout(80);
+  }
+  await row(page, 'Standalone result').click();
+  await row(page, titles[0]).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Back to thread', exact: true }).click();
+  const thread = page.getByRole('complementary', { name: 'Thread', exact: true });
+  await thread.getByRole('button', { name: '‹ Inbox', exact: true }).click();
+  await expect(page.locator('.detail')).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Inbox', exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(thread.locator('[aria-current=true]')).toContainText(titles[0]);
+  await expect(thread.locator('[aria-current=true]')).toBeFocused();
+});
+
+test('wide Inbox scroll survives a thread round trip through narrow layout', async ({ page }) => {
+  await page.request.post('/__fake/reset');
+  await page.setViewportSize({ width: 1280, height: 844 });
+  for (let i = 0; i < 40; i++) await page.request.post('/__fake/send', { data: { message: {
+    sender_id: 'sender:scroll', message_id: `scroll-${i}`, title: `Scroll result ${i}!`, thread: 'Scroll thread',
+  } } });
+  await page.goto('/inbox');
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  for (let i = 0; i < 10 && !(await row(page, 'Scroll result 3!').count()); i++) {
+    await page.locator('.rows').evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.waitForTimeout(80);
+  }
+  await row(page, 'Scroll result 3!').scrollIntoViewIfNeeded();
+  const top = await page.locator('.rows').evaluate(el => el.scrollTop);
+  expect(top).toBeGreaterThan(500);
+  await row(page, 'Scroll result 3!').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: 'Back to thread', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.getByRole('complementary', { name: 'Thread', exact: true }).getByRole('button', { name: '‹ Inbox', exact: true }).click();
+  expect(await page.locator('.rows').evaluate(el => el.scrollTop)).toBe(top);
+  await expect(page.getByRole('heading', { name: 'Scroll result 3!', exact: true })).toBeVisible();
 });

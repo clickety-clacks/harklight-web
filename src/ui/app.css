@@ -2394,3 +2394,6 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
 .thread-exchange:last-child .thread-member::after { content: ''; position: absolute; left: -18px; top: 0; bottom: 0; width: 1px; background: var(--thread-rule); }
 .thread-exchange:last-child .thread-member::after { left: -20px; }
 .thread-exchange:last-child li:last-child .thread-member::after { bottom: auto; height: 19px; }
+
+.app--phone .main-col { display: contents; }
+.app--phone .main-col > .banner { order: -1; }
