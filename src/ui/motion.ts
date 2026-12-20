@@ -388,7 +388,7 @@ export function followBottom(list: HTMLElement): () => void {
   // as a scroll away, whether the list shrank, or grew and so had its scroll position cut back. A scroll in a frame where
   // the width changed is the rewrapped layout's, not the reader's.
   const onScroll = () => {
-    if (gliding.has(list) || list.clientWidth !== s.w) return;
+    if (gliding.has(list) || (s.w && list.clientWidth !== s.w)) return; // no width yet: the dialog is not shown
     s.at = contentBottom(list) - list.scrollTop - Math.max(s.h, list.clientHeight) < 48;
     anchoring(list, s.at);
     s.read = s.at ? undefined : reading(list);

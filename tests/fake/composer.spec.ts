@@ -290,3 +290,20 @@ for (const [name, from, to] of [
     expect(await gapToEnd(page)).toBeGreaterThan(100);
   });
 }
+
+test('at 390px a long reply opened from its row opens at its start', async ({ page }) => {
+  await openChat(page, 390);
+  await field(page).fill('a question');
+  await field(page).press('Enter');
+  await expect(page.locator('.turns .turn[data-turn]').filter({ hasText: 'a question' })).toBeVisible();
+  await page.goto('/inbox');
+  await control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: 'long reply ' + 'word '.repeat(300) });
+  await page.getByTestId('reply-row').filter({ hasText: 'long reply' }).first().click();
+  const reply = page.locator('.turns .turn').filter({ hasText: 'long reply' });
+  await expect(reply).toBeVisible();
+  await page.waitForTimeout(1000);
+  const from = await reply.evaluate((el) => ({ top: el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top, taller: el.getBoundingClientRect().height - el.parentElement!.clientHeight }));
+  console.log('REPLYTOP', JSON.stringify(from));
+  expect(from.taller).toBeGreaterThan(0);
+  expect(Math.abs(from.top)).toBeLessThan(30);
+});
