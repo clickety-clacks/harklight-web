@@ -71,11 +71,13 @@ describe('where the connection is drawn', () => {
     return { s, add: (over: object) => applyEntry(s, m, readEntry(wireEntry(over))!) };
   }
 
-  it('shows it in the message heading, and the label alone without one', () => {
+  it('shows only the sender label in the message heading with or without a connection', () => {
     const el = document.createElement('div');
     const w = world(VIA);
     render(<MessageHeading message={w.s.messages.get(K)!} timestamp={null} />, el);
-    expect(el.querySelector('.msg-head')!.textContent).toContain('Deploy agent · via Build server');
+    expect(el.querySelector('.msg-head')!.textContent).toContain('Deploy agent');
+    expect(el.querySelector('.msg-head')!.textContent).not.toContain('via');
+    expect(el.querySelector('.msg-head .initials')).toBeNull();
     const old = world();
     render(<MessageHeading message={old.s.messages.get(K)!} timestamp={null} />, el);
     expect(el.querySelector('.msg-head')!.textContent).toContain('Deploy agent');
