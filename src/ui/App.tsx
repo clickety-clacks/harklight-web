@@ -234,7 +234,6 @@ export function App(props: {
     // The row may have moved: focus follows it, the list stays where the person was.
     target?.focus({ preventScroll: true });
   });
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const message = selected ? s.messages.get(selected) : undefined;
   // Detail changes parent at the phone boundary. Keep only its current choice
   // draft here; navigation or a new request revision starts a fresh one.
@@ -644,12 +643,6 @@ export function App(props: {
     <ProgressSummary viewable={s.personSeen} bars={bars} open={openProgressPage} />, [tab, progressKnown, bars, openProgressPage, s.personSeen]);
   const fyiSummary = progressSummary ? <>{progressSummary}{fyiDigest}</> : fyiDigest;
   const setListOrder = useEvent((next: ListOrder) => setOrders((previous) => ({ ...previous, [tab]: next })));
-  const toggleThread = useEvent((id: string) => {
-    const next = new Set(expanded);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setExpanded(next);
-  });
   const openListReply = useEvent((r: ReplyRow) => {
     const reply = r.message?.v2?.lastOriginReply ?? undefined;
     if (r.message && isProcessNotice(r.message)) {
@@ -806,8 +799,6 @@ export function App(props: {
       summaryEmpty={!bars.length && !fyiDigest}
       entries={listEntries}
       selected={selected}
-      expanded={expanded}
-      onToggleThread={toggleThread}
       replyText={replyText}
       onOpenReply={openListReply}
       morePages={s.morePages}

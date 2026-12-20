@@ -146,26 +146,21 @@ test('a chat file goes up under its own name and downloads again', { tag: ['@fil
     .toBe('floor plan (v2).pdf');
 });
 
-test('adjacent messages of one sender’s thread draw as one group', { tag: ['@inbox'] }, async ({ page, world }) => {
+test('messages of one sender’s thread each keep their own row', { tag: ['@inbox'] }, async ({ page, world }) => {
   await world.signIn(page);
   const agent = await world.agent();
-  for (const step of ['one', 'two']) {
+  for (const step of ['one', 'two', 'three']) {
     await agent.send({ from: 'Ops agent', title: `Approve step ${step}`, thread: 'rollout-7', choices: [{ id: 'ok', label: 'OK' }] });
   }
-  await expect(page.getByText('2 messages from Ops agent · via Office laptop', { exact: true })).toBeVisible();
-  // The same sender's next message, outside the thread, keeps its own row.
-  await agent.send({ from: 'Ops agent', title: 'Unrelated question', choices: [{ id: 'ok', label: 'OK' }] });
-  await expect(row(page, 'Unrelated question')).toBeVisible();
-  await expect(page.getByText('2 messages from Ops agent · via Office laptop', { exact: true })).toBeVisible();
+  for (const step of ['one', 'two', 'three']) {
+    await expect(row(page, `Approve step ${step}`)).toContainText('Ops agent · via Office laptop');
+  }
+  await expect(page.getByText(/\d+ messages from /)).toHaveCount(0);
   // An agent named after its connection shows the name once.
   const deploy = await world.agent('deploy agent ');
-  for (const step of ['three', 'four']) {
-    await deploy.send({ from: 'Deploy agent', title: `Approve step ${step}`, thread: 'rollout-8', choices: [{ id: 'ok', label: 'OK' }] });
-  }
-  await expect(page.getByText('2 messages from Deploy agent', { exact: true })).toBeVisible();
-  // Messages outside a thread stay on their own rows.
-  await expect(page.getByText(/^\d+ messages from /)).toHaveCount(2);
-  await expect(row(page, SURVEY)).toBeVisible();
+  await deploy.send({ from: 'Deploy agent', title: 'Approve step four', thread: 'rollout-8', choices: [{ id: 'ok', label: 'OK' }] });
+  await expect(row(page, 'Approve step four')).toContainText('Deploy agent');
+  await expect(row(page, 'Approve step four')).not.toContainText('via');
 });
 
 test('an urgent item is marked, and another device\'s choice shows its label', { tag: ['@inbox', '@answer'] }, async ({ page, world }) => {

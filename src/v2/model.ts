@@ -103,7 +103,6 @@ function toHeld(item: Item, personId: string | null): HeldMessage {
       group: item.rank.group ?? null,
       replyGroup: item.chat.reply_group ?? null,
       replyRankKey: item.chat.reply_rank_key ?? null,
-      thread: item.thread ?? null,
       level: item.rank.level ?? null,
       replyScore: item.chat.reply_priority?.score ?? null,
       replyLevel: item.chat.reply_priority?.level ?? null,
@@ -271,7 +270,7 @@ function messageRows(key: string, m: HeldMessage, turns: Turn[] | undefined): Me
       },
     });
   }
-  const entry: ViewEntry = { key, thread: v.thread, priority: markOf(v.level, v.score) };
+  const entry: ViewEntry = { key, priority: markOf(v.level, v.score) };
   const out = { turns, rows, entry, grouped: !!v.group };
   rowsOf.set(m, out);
   return out;
@@ -322,7 +321,6 @@ export function viewOf(s: State): ServerView {
     rows.sort(compareRows);
   }
   const listItems = rows.map((r) => r.item);
-  // Adjacent open items with the same (sender, thread) draw as one "N messages from" group.
   const entries = rows.filter((r) => r.item.kind === 'message').map((r) => byKey.get(r.key)!.entry);
   // Free order (the groups and their headings) applies only when the Server
   // sends groups and they come in today's order.

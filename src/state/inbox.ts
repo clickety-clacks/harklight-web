@@ -1,9 +1,9 @@
 // Which rows show in each tab, and in what order. With the Server's view held
 // the list follows its list_items in Server order, with chat reply rows,
-// free-order section headings and thread groups, as the iPhone app draws it.
+// free-order section headings, as the iPhone app draws it.
 // Without a view it falls back to open messages first, newest first.
 
-import { belongsToReplied, fyiSeen, progressDismissed, isFyi, isProgress, postedAt, progressFinished, senderLabel, viaSuffix, type Priority } from './message';
+import { belongsToReplied, fyiSeen, progressDismissed, isFyi, isProgress, postedAt, progressFinished, viaSuffix, type Priority } from './message';
 import type { Speaker, Via } from '../v2/wire';
 import type { State } from './store';
 import type { HeldMessage } from './types';
@@ -48,19 +48,12 @@ export interface Heading {
   note?: string;
 }
 
-export interface ThreadGroup {
-  type: 'thread';
-  id: string;
-  label: string;
-  members: MessageRow[];
-}
-
 interface RetractedGroup {
   type: 'retracted';
   members: MessageRow[];
 }
 
-export type Entry = MessageRow | ReplyRow | Heading | ThreadGroup | RetractedGroup;
+export type Entry = MessageRow | ReplyRow | Heading | RetractedGroup;
 
 /** Kept for code that only needs message rows. */
 export type Row = MessageRow;
@@ -131,7 +124,7 @@ export function onTab(s: State, key: string, tab: Tab, groupFyi: boolean, list?:
   if (m && placement(m).progress) return tab === 'inbox' && placement(m).visible && !m.terminal?.retracted;
   if (groupFyi && fyiTab(s, key) === tab) return true;
   return (list ?? entries(s, tab, groupFyi)).some((e) =>
-    e.type === 'thread' || e.type === 'retracted'
+    e.type === 'retracted'
       ? e.members.some((m) => m.key === key)
       : e.type !== 'heading' && e.key === key,
   );
@@ -142,8 +135,8 @@ function visible(m: HeldMessage): boolean {
   return m.terminal?.state !== 'superseded' && !progressDismissed(m);
 }
 
-type RowDetails = { priority: (key: string) => Priority | undefined; thread: (key: string) => string | null | undefined };
-const NO_DETAILS: RowDetails = { priority: () => undefined, thread: () => undefined };
+type RowDetails = { priority: (key: string) => Priority | undefined };
+const NO_DETAILS: RowDetails = { priority: () => undefined };
 const detailsOf = new WeakMap<ServerView, RowDetails>();
 
 function rowDetails(s: State): RowDetails {
@@ -157,7 +150,7 @@ function rowDetails(s: State): RowDetails {
     entry = (key) => index.get(key);
   }
   const lookup = entry;
-  const details = { priority: (key: string) => lookup(key)?.priority, thread: (key: string) => lookup(key)?.thread };
+  const details = { priority: (key: string) => lookup(key)?.priority };
   detailsOf.set(s.view, details);
   return details;
 }
@@ -166,10 +159,6 @@ function rowDetails(s: State): RowDetails {
 // redraws only the rows a live change touched.
 const messageRowsOf = new WeakMap<HeldMessage, MessageRow[]>();
 const replyRowsOf = new WeakMap<ListItem, ReplyRow>();
-// The groups the last projection drew, and those this one draws: only groups
-// still drawn are kept.
-let groupsBefore = new Map<string, ThreadGroup>();
-let groupsNow = new Map<string, ThreadGroup>();
 let retractedGroup: RetractedGroup | null = null;
 const headingsOf = new Map<string, Heading>();
 
@@ -192,13 +181,6 @@ function stableReplyRow(item: ListItem, row: ReplyRow): ReplyRow {
   return row;
 }
 
-function stableGroup(group: ThreadGroup): ThreadGroup {
-  const held = groupsNow.get(group.id) ?? groupsBefore.get(group.id);
-  const kept = held && held.label === group.label && sameMembers(held.members, group.members) ? held : group;
-  groupsNow.set(group.id, kept);
-  return kept;
-}
-
 function stableHeading(heading: Heading): Heading {
   const id = `${heading.title}\u0000${heading.note ?? ''}`;
   const held = headingsOf.get(id);
@@ -216,7 +198,7 @@ export function messageRows(list: Entry[]): MessageRow[] {
   const out: MessageRow[] = [];
   for (const e of list) {
     if (e.type === 'message') out.push(e);
-    if (e.type === 'thread' || e.type === 'retracted') out.push(...e.members);
+    if (e.type === 'retracted') out.push(...e.members);
   }
   return out;
 }
@@ -242,12 +224,12 @@ export function entries(s: State, tab: Tab, groupFyi = false, order: ListOrder =
 }
 
 function byDate(priority: Entry[]): Entry[] {
-  // Chronological order spans the whole projection. Headings and thread
-  // groups belong to Priority; equal and undated rows stay in Server order.
+  // Chronological order spans the whole projection. Headings belong
+  // to Priority; equal and undated rows stay in Server order.
   const chronological = [];
   for (const entry of priority) {
     if (entry.type === 'heading') continue;
-    if (entry.type === 'thread' || entry.type === 'retracted') {
+    if (entry.type === 'retracted') {
       for (const row of entry.members) chronological.push({ row, at: postedAt(row.message) });
     } else {
       const at = entry.type === 'message' ? postedAt(entry.message) : entry.postedAt;
@@ -267,7 +249,6 @@ function messageRow(s: State, key: string, m: HeldMessage, sc: ReturnType<typeof
 
 function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean, groupFyi: boolean): Entry[] {
   const sc = rowDetails(s);
-  const { thread } = sc;
   const flat: (MessageRow | ReplyRow | Heading)[] = [];
   const withdrawn: MessageRow[] = [];
   const headed = new Set<string>();
@@ -337,55 +318,12 @@ function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean
       }));
     }
   }
-  return [...groupThreads(s, flat, thread), ...withdrawn];
+  return [...flat, ...withdrawn];
 }
 
 /** A reply's speaker, with the connection an agent, connector or Harklight entry came through. */
 function speakerLine(speaker: Speaker, via: Via | undefined): string {
   return speaker.kind === 'person' ? speaker.display_name : `${speaker.display_name}${viaSuffix(speaker.display_name, via)}`;
-}
-
-/**
- * Adjacent open Inbox messages from one sender in the same thread collapse
- * into one group, as on the phone. Never inside History.
- */
-function groupThreads(s: State, flat: (MessageRow | ReplyRow | Heading)[], thread: RowDetails['thread']): Entry[] {
-  if (groupsNow.size) {
-    groupsBefore = groupsNow;
-    groupsNow = new Map();
-  }
-  const out: Entry[] = [];
-  let run: MessageRow[] = [];
-  const groupable = (e: MessageRow | ReplyRow | Heading): e is MessageRow =>
-    e.type === 'message' &&
-    !e.history &&
-    e.message.terminal === null &&
-    !inReplied(s, e.key) &&
-    !!thread(e.key);
-  const flush = () => {
-    if (run.length >= 2) {
-      const first = run[0];
-      out.push(stableGroup({
-        type: 'thread',
-        id: `${first.message.sender_id}\u0000${thread(first.key)}`,
-        label: `${run.length} messages from ${senderLabel(first.message)}${viaSuffix(senderLabel(first.message), first.message.v2?.via)}`,
-        members: run,
-      }));
-    } else out.push(...run);
-    run = [];
-  };
-  for (const e of flat) {
-    if (groupable(e)) {
-      const prev = run[run.length - 1];
-      if (prev && (prev.message.sender_id !== e.message.sender_id || thread(prev.key) !== thread(e.key))) flush();
-      run.push(e);
-    } else {
-      flush();
-      out.push(e);
-    }
-  }
-  flush();
-  return out;
 }
 
 /** Without a view: open messages first, newest first; finished ones after. */
