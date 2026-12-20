@@ -431,7 +431,7 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
       case 'state':
         return json(res, 200, { heldAnswers: world.held?.length ?? 0, lastAnswer: world.lastAnswer ?? null, lastDiscussion: world.lastDiscussion ?? null, opens: world.opens ?? 0, answerFrames: world.answerFrames ?? [], feeds: v2Feeds(world), feedOpens: world.feedOpens ?? [], v2Uploads: world.v2Uploads ?? [], replays: world.replays ?? 0, v2Rev: world.v2?.rev ?? 0, focusReports: world.focusReports ?? [] });
       case 'send': {
-        const m = addMessage(world, { created_at: Date.now(), ...body.message }, { chat: body.chat, files: body.files });
+        const m = addMessage(world, { created_at: Date.now(), ...body.message }, { chat: body.chat, files: body.files, via: body.via });
         if (body.shared) {
           m.shared = body.shared;
           m.answerSpeaker = world.sharedViewer;

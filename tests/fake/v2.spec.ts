@@ -549,3 +549,46 @@ test('a send lost to a network drop that is resent after the close time ends sen
   await expect(page.locator('.turn', { hasText: 'Typed before the close' })).toBeVisible();
   await expect(page.getByText('Not sent')).toHaveCount(0);
 });
+
+
+test('message headers name each sender on a shared route and preserve older sender information', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const created_at = new Date('2025-01-15T12:34:00Z').getTime();
+  await page.clock.install({ time: new Date('2026-02-01T10:00:00Z') });
+  const fixtures = [
+    { message_id: 'byline-fern', display_name: 'Fern agent', title: 'Review the fern plan' },
+    { message_id: 'byline-cedar', display_name: 'Cedar agent', title: 'Review the cedar plan' },
+    { message_id: 'byline-older', title: 'Review the older plan', sender_kind: 'process' },
+  ];
+  for (const fixture of fixtures) {
+    await control(page, 'send', {
+      via: { kind: 'connector', id: 'fixture-route', label: 'Example desk' },
+      message: { sender_id: 'app:example-relay', created_at, message_type: 'request',
+        body: 'Please review this plan.',
+        answer_ui: { schema: 'attention-client.actions/1', actions: [{ id: 'ok', label: 'Approve plan', kind: 'value', value: 'ok' }] },
+        ...fixture },
+    });
+  }
+  await openInbox(page);
+  for (const fixture of fixtures) {
+    const name = 'display_name' in fixture ? fixture.display_name : 'example-relay';
+    await expect(row(page, fixture.title)).toContainText(`${name} · via Example desk`);
+    await openRow(page, fixture.title);
+    const header = page.locator('.detail .msg-head');
+    await expect(header).toContainText(`${name}${'sender_kind' in fixture ? ' · Automated notice' : ''} · Jan 15, 2025, 12:34 PM`);
+    await expect(header.locator('.initials')).toHaveCount(0);
+    await expect(header).not.toContainText('via');
+    await expect(page.getByRole('heading', { name: fixture.title })).toBeVisible();
+    await expect(page.locator('.detail .msg-title .icon')).toHaveCount(1);
+    await expect(page.locator('.detail .msg-body')).toContainText('Please review this plan.');
+    await header.getByRole('button', { name: 'Copy message ID' }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`it_${Buffer.from(`app:example-relay\0${fixture.message_id}`).toString('base64url')}`);
+    if ('display_name' in fixture) {
+      await control(page, 'reply', { sender_id: 'app:example-relay', message_id: fixture.message_id, text: 'Plan details' });
+      await expect(page.locator('.chat-col .who').filter({ hasText: name }).first()).toContainText(`${name} · via Example desk`);
+    }
+    await page.getByRole('radio', { name: 'Approve plan' }).click();
+    await page.getByRole('button', { name: 'Send answer' }).click();
+    await expect(page.getByTestId('answered')).toContainText('Approve plan');
+  }
+});
