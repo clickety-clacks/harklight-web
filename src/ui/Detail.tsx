@@ -26,6 +26,8 @@ import { Markdown, visibleText } from './Markdown';
 import { MessageContent, MessageHeading } from './MessageContent';
 import { ProgressDetail } from './ProgressPage';
 import { Icon } from './Icon';
+import type { ImportanceLine } from '../state/importance';
+import { ImportanceWords, type MarkWrite } from './QuietControl';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
 
 export type AnswerChoice =
@@ -71,6 +73,8 @@ export interface DetailProps {
   position: { index: number; total: number } | null;
   local: LocalAnswer | undefined;
   unread: boolean;
+  /** Buried, or the mark and its Undo, on the message's metadata line. */
+  importance?: { value: ImportanceLine; priority: 'urgent' | 'high' | null; onMark: (mark: MarkWrite) => void };
   dismissControl?: import('preact').ComponentChildren;
   /** Show the chat button in the bar (chat is not already on screen). */
   chatButton: boolean;
@@ -373,6 +377,13 @@ export function Detail(p: DetailProps) {
       <div class="detail-scroll">
         <div class="detail-body">
           <MessageHeading message={m} timestamp={createdAt(m)} />
+          {p.importance && (
+            <p class="msg-mark">
+              {p.importance.priority ? `${p.importance.priority === 'urgent' ? 'Urgent' : 'High priority'} · `
+                : form.kind !== 'seen' && canRespond && 'Needs an answer · '}
+              <ImportanceWords value={p.importance.value} offer="buried" disabled={!p.canAct} onMark={p.importance.onMark} />
+            </p>
+          )}
           {noAck && <ProgressDetail bar={barOf(keyOf(m), m)} />}
           {!!shared?.members.length && (
             <ul class="shared-members" aria-label="Shared with">

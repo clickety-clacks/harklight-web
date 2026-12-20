@@ -7,6 +7,10 @@ import { accountAgentSetup, integratedAgentSetup, type Config } from '../config'
 import type { NotificationOpenResult } from '../v2/browserPush';
 import { ConnectAgentPage } from './ConnectAgentPage';
 import type { ClientSession, ShowDestination } from '../client';
+import { listContext, rowImportance, viewImportance, type OpenContext } from '../state/importance';
+import { markOf } from '../v2/model';
+import type { Priority } from '../state/message';
+import type { MarkWrite } from './QuietControl';
 import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
 import { answerForm, canStartChatSend, chatClosesIn, personSeen, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
 import { chatOpen, hasUnread, type State, type Store } from '../state/store';
@@ -207,6 +211,29 @@ export function App(props: {
   /** Opened from a chat reply row: the open is not reported, as on the phone. */
   const [viaReply, setViaReply] = useState(false);
   const [replyTarget, setReplyTarget] = useState<string>();
+  /** How the person is getting to the message about to show. */
+  const arriving = useRef<OpenContext | undefined>(undefined);
+  /** The message last shown, and how each one was last reached. */
+  // A reload that brings the last message back is not the person opening it.
+  const lastOpened = useRef<string | null>(restoredFyi?.selected ?? null);
+  const [reached, setReached] = useState(() => new Map<string, OpenContext>());
+  /** Where focus belongs once a tapped control's answer has redrawn its line. */
+  const refocus = useRef<{ from: 'list' | 'fyi' | 'view'; key: string } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const at = refocus.current;
+    if (!at || store.state.markWrites.get(at.key) === 'sending') return;
+    refocus.current = undefined;
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && !focused.matches('.quiet-control')) return;
+    const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
+    const row = at.from === 'list' ? all('.rows [data-row-key]').find((r) => r.dataset.rowKey === `m:${at.key}`)
+      : at.from === 'fyi' ? all('button[data-fyi-key]').find((b) => b.dataset.fyiKey === at.key)?.closest<HTMLElement>('article')
+      : document.querySelector<HTMLElement>('.detail');
+    const target = row?.querySelector<HTMLElement>('.quiet-control')
+      ?? row?.querySelector<HTMLElement>(at.from === 'view' ? '.msg-title' : '[data-testid="row"], button[data-fyi-key]');
+    // The row may have moved: focus follows it, the list stays where the person was.
+    target?.focus({ preventScroll: true });
+  });
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const message = selected ? s.messages.get(selected) : undefined;
   // Detail changes parent at the phone boundary. Keep only its current choice
@@ -226,6 +253,7 @@ export function App(props: {
 
   useEffect(() => {
     const on = () => {
+      arriving.current = undefined;
       setPage(pageFromPath(location.pathname));
       const wasQuestions = !!questionDrafts.current && !!document.querySelector('.questions-page');
       if (wasQuestions) questionsFocus.current = true;
@@ -274,7 +302,8 @@ export function App(props: {
   }, []);
 
   const base = useMemo(() => location.pathname.replace(/\/(inbox|settings|connect-agent)\/?$/, ''), []);
-  const go = (p: Page, sel: string | null, chat: boolean, fromReply = false, fyi = false, replyTarget?: string, progress = false, shown = false) => {
+  const go = (p: Page, sel: string | null, chat: boolean, fromReply = false, fyi = false, replyTarget?: string, progress = false, shown = false, context?: OpenContext) => {
+    arriving.current = context;
     if (!shown) session.opened?.();
     setShown(shown);
     const previous = history.state as HistoryPane | null;
@@ -305,12 +334,13 @@ export function App(props: {
     }
     const { key, target } = destination;
     if (target === 'chat' && page === 'inbox' && selected === key && chatVisible) return;
+    const context: OpenContext = { via: destination.from ?? 'agent' };
     if (target === 'chat') {
       setPanelClosed(false);
       // Closing a cross-item Chat returns to its own detail, then to the prior screen.
-      if (page !== 'inbox' || selected !== key) go('inbox', key, false, false, false, undefined, false, true);
+      if (page !== 'inbox' || selected !== key) go('inbox', key, false, false, false, undefined, false, true, context);
     }
-    go('inbox', key, target === 'chat', false, false, undefined, false, true);
+    go('inbox', key, target === 'chat', false, false, undefined, false, true, context);
   });
   useEffect(() => session.onShow?.(showDestination), [session, showDestination]);
   const showUrlNotice = blockedShowUrl && <div class="banner banner--show-url" role="status">
@@ -426,6 +456,8 @@ export function App(props: {
     const sel = !showingFyiList && last?.selected && onTab(s, last.selected, to, groupFyi) ? last.selected : null;
     const fyi = showingFyiList || !!last?.fyi;
     const reply = !!sel && !!last?.viaReply;
+    // Switching tabs brings a message back; the person did not open it.
+    lastOpened.current = sel;
     const state = { selected: sel, chat: false, viaReply: reply, ...(fyi ? { fyi: true } : {}), tab: to };
     history.replaceState(state, '', location.pathname);
     setShowFyi(fyi);
@@ -484,6 +516,22 @@ export function App(props: {
     session.readConversation(message);
   }, [message?.sender_id, message?.message_id, message?.revision, page, s.connection, viaReply, viaReply && chatVisible, oneWay]);
 
+  // Every time the person opens a message's own view, Seen or not. Settings
+  // over it, or its Chat, leaves it the same opening.
+  useLayoutEffect(() => {
+    if (page !== 'inbox') return;
+    if (!selected) {
+      lastOpened.current = null;
+      return;
+    }
+    if (!message || lastOpened.current === selected) return;
+    lastOpened.current = selected;
+    const context = arriving.current ?? { via: 'other' };
+    arriving.current = undefined;
+    setReached((previous) => new Map(previous).set(selected, context));
+    session.reportOpened?.(message, context);
+  }, [page, selected, !!message]);
+
   // Opening a message is viewing it: it is marked Seen on every client of
   // this person. Agents are never told; Acknowledge stays an explicit action.
   // That includes a Progress bar's own page; opening the Progress page marks nothing.
@@ -497,7 +545,8 @@ export function App(props: {
     if (page === 'inbox' && (showFyi || showProgress) && message) document.querySelector<HTMLElement>('.detail .msg-title')?.focus();
   }, [page, showFyi, showProgress, message?.message_id]);
 
-  const open = useEvent((key: string) => go('inbox', key, false));
+  const fromList = (key: string) => listContext(s, rows.map((r) => r.key), key, order);
+  const open = useEvent((key: string) => go('inbox', key, false, false, false, undefined, false, false, fromList(key)));
   const openQuestions = useEvent(() => {
     go('inbox', null, false);
     history.replaceState({ ...history.state, questions: true }, '', location.href);
@@ -562,7 +611,26 @@ export function App(props: {
   const replyText = useCallback((key: string, seq: number) => s.threads.get(key)?.turns.find(t => t.seq === seq)?.text ?? null, [s.threads]);
   const loadMore = useCallback(() => void session.loadMore(), [session]);
   const closeFyiList = useEvent(closeFyi);
-  const openFyiMessage = useEvent((key: string) => go('inbox', key, false, false, true));
+  const openFyiMessage = useEvent((key: string, keys: string[], shownOrder: ListOrder) =>
+    go('inbox', key, false, false, true, undefined, false, false, listContext(s, keys, key, shownOrder)));
+  const mark = (from: 'list' | 'fyi' | 'view', key: string, value: MarkWrite, context: OpenContext) => {
+    if (document.activeElement?.matches('.quiet-control')) refocus.current = { from, key };
+    const m = s.messages.get(key);
+    if (m) void session.setImportance?.(m, value, context);
+  };
+  const markRow = useEvent((key: string, value: MarkWrite) => mark('list', key, value, fromList(key)));
+  const markFyi = useEvent((key: string, value: MarkWrite, keys: string[], shownOrder: ListOrder) =>
+    mark('fyi', key, value, listContext(s, keys, key, shownOrder)));
+  const importanceRows = s.importanceFeedback ? {
+    line: (key: string, priority: Priority) => rowImportance(s, key, priority),
+    onMark: markRow,
+  } : undefined;
+  const importanceFyi = s.importanceFeedback ? {
+    line: (key: string, level: string | null) => rowImportance(s, key, level),
+    onMark: markFyi,
+  } : undefined;
+  const viewPriority = message ? markOf(message.v2?.level ?? null, message.v2?.score ?? null) : null;
+  const viewLine = message && viewImportance(s, selected!, viewPriority, reached.get(selected!));
   const openFyiList = useEvent(openFyi);
   const openProgressPage = useEvent(openProgress);
   const closeProgressPage = useEvent(closeFyi);
@@ -749,6 +817,7 @@ export function App(props: {
       needsAnswer={needsAnswer}
       submission={submission}
       loaded={s.loaded}
+      importance={importanceRows}
       onTab={selectTab}
       onOpen={open}
       onSettings={openSettings}
@@ -770,6 +839,7 @@ export function App(props: {
       dismissControl={<DismissProgress clear={progressPage} message={message} enabled={s.progressDismissal} canWrite={canWrite} submission={s.dismissals.get(selected!)} session={session}
         onRemoved={() => document.querySelector<HTMLElement>('.detail .msg-title')?.focus()} />}
       unread={unread(selected!)}
+      importance={viewLine ? { value: viewLine, priority: viewPriority, onMark: (value) => mark('view', selected!, value, reached.get(selected!) ?? { via: 'other' }) } : undefined}
       chatButton={!oneWay && (!panel || !chatVisible)}
       savedHistory={oneWay && <SavedConversation thread={thread} sender={sender} replyTarget={replyTarget}
         attachments={config.flags.attachments} fileHref={fileHref} onReplyVisible={onReplyVisible} />}
@@ -838,7 +908,7 @@ export function App(props: {
 
   const fyiList = groupFyi && showFyi && (
     <FyiList dismissals={s.dismissals} progressDismissal={s.progressDismissal} tab={tab} items={fyis} incomplete={s.morePages} session={session} canWrite={canWrite}
-      memory={fyiMemory.current} active={!message} close={closeFyiList} openMessage={openFyiMessage} split={progressPage} viewable={s.personSeen} />
+      memory={fyiMemory.current} active={!message} close={closeFyiList} openMessage={openFyiMessage} importance={importanceFyi} split={progressPage} viewable={s.personSeen} />
   );
 
   const progressList = progressPage && showProgress && (
