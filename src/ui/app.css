@@ -762,6 +762,11 @@ dialog[open]:not(.hk-exit)::backdrop {
 .seen-under {
   align-self: flex-start;
 }
+/* The answer controls stand a step further from what is above them than the
+ * blocks of the message do from each other. */
+.detail-body > :is(.choices, .choice-groups, .u-form, .seen-under, .answered:not(.answered ~ .answered)) {
+  margin-top: 4px;
+}
 .fab {
   position: absolute;
   right: 16px;
@@ -829,24 +834,45 @@ dialog[open]:not(.hk-exit)::backdrop {
   background: var(--raised);
   border: var(--line-width) solid var(--line);
 }
+/* What is seen is equal above and below, in any font: the first line is cut to
+ * its capitals and the last to its baseline, leaving the padding alone to space
+ * them. A browser that cannot cut them keeps the padding above. */
+@supports (text-box: trim-both cap alphabetic) {
+  .turn--me {
+    padding-block: 14px;
+  }
+  .turn--me > .who {
+    text-box: trim-start cap alphabetic;
+  }
+  .turn--me > :is(.turn-text, .turn-st):last-child {
+    text-box: trim-end cap alphabetic;
+  }
+  /* The one-line height of a Markdown line would undo the cut. */
+  .turn--me > .turn-text:last-child > .md-line:last-child {
+    min-height: 0;
+  }
+}
+/* A block, not a flex row, so its last line can be cut to the baseline. */
 .turn-st {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  display: block;
   margin-top: 4px;
   font: var(--type-delivered-weight) var(--type-delivered-size)/var(--type-delivered-line) var(--type-delivered-family);
   color: var(--label);
-}
-.turn-st svg.icon {
-  width: 12px;
-  height: 12px;
-}
-.turn-st-text {
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 .turn-st svg.icon {
-  flex: none;
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  vertical-align: -2px; /* centred on the capitals */
+}
+/* A settled turn's mark follows its words, so its space is before it. */
+.turn-st .turn-st-text + svg.icon {
+  margin: 0 0 0 4px;
+}
+.turn-st .link-btn {
+  margin-left: 4px;
 }
 .turn-st--bad {
   color: var(--coral);

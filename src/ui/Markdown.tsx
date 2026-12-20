@@ -197,10 +197,15 @@ function parseRuns(source: string): Run[] {
   };
   survey(tree);
   walk(tree, {});
-  // The app leaves an empty line after a closing code block; here the bubble
-  // ends with the code, keeping the space above and below it equal.
-  const last = runs[runs.length - 1];
-  if (last?.code && last.text.endsWith('\n')) last.text = last.text.slice(0, -1);
+  // The app can leave an empty line at the end (after a closing code block);
+  // here the bubble ends with the last words, keeping the space above and below
+  // them equal.
+  // A line of only spaces is empty too.
+  for (let last = runs.at(-1); last; last = runs.at(-1)) {
+    last.text = last.text.replace(/\n\s*$/, '');
+    if (/\S/.test(last.text)) break;
+    runs.pop();
+  }
   return runs;
 }
 

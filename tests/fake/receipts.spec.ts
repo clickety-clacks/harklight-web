@@ -191,4 +191,25 @@ test('a status change moves nothing: the words keep their place when the check c
   await expect(c).toHaveText('Delivered');
   await expect(c.locator('svg')).toBeVisible();
   expect((await place(words)).slice(0, 2)).toEqual(sent);
+  // 4 px between the words and the check after them.
+  const between = await c.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector('.turn-st-text')!);
+    return el.querySelector('svg')!.getBoundingClientRect().left - range.getBoundingClientRect().right;
+  });
+  expect(Math.round(between)).toBe(4);
+
+  // A failed send's mark stays before its words, with the same space.
+  await page.route(/\/v2\/items\/[^/]+\/replies$/, (route) => route.fulfill({ status: 422, json: {} }));
+  await page.getByRole('textbox', { name: 'Write a message' }).fill('this one fails');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  const failed = caption(page, 'this one fails');
+  await expect(failed).toContainText('Not sent.');
+  const after = await failed.evaluate((el) => {
+    const text = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent!.includes('Not sent.'))!;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    return range.getBoundingClientRect().left - el.querySelector('svg')!.getBoundingClientRect().right;
+  });
+  expect(Math.round(after)).toBe(4);
 });
