@@ -25,7 +25,7 @@ describe('Inbox rendering', () => {
     internal.__r = v => { if (v.type?.name === 'DismissProgress') calls++; previous?.(v); };
     const draw = () => render(<InboxList dismissals={store.state.dismissals} progressDismissal canWrite={canWrite}
       session={session} tab="inbox" order="priority" onOrder={() => {}} entries={entries(store.state, 'inbox')}
-      selected={null} expanded={new Set()} onToggleThread={() => {}} replyText={() => null} onOpenReply={() => {}}
+      selected={null} replyText={() => null} onOpenReply={() => {}}
       morePages={false} unread={() => false} seen={() => false} needsAnswer={() => false} submission={() => null}
       loaded onTab={() => {}} onOpen={() => {}} onSettings={() => {}} onNearEnd={() => {}} phone={false} />, el);
     try {
@@ -49,8 +49,8 @@ describe('Inbox rendering', () => {
     let quote = 'Original quote'; const opened: string[] = [];
     const el = document.createElement('div'); document.body.append(el);
     const draw = (label: string) => render(<InboxList dismissals={store.state.dismissals} progressDismissal={store.state.progressDismissal} canWrite={true} session={{ canWrite: () => true } as any}
-      tab="inbox" order="priority" onOrder={() => {}} entries={[row]} selected={null} expanded={new Set()}
-      onToggleThread={() => {}} replyText={() => quote} onOpenReply={r => opened.push(`${label}:${r.openAt}`)}
+      tab="inbox" order="priority" onOrder={() => {}} entries={[row]} selected={null}
+      replyText={() => quote} onOpenReply={r => opened.push(`${label}:${r.openAt}`)}
       morePages={false} unread={() => false} seen={() => false} needsAnswer={() => true} submission={() => null}
       loaded onTab={() => {}} onOpen={() => {}} onSettings={() => {}} onNearEnd={() => {}} phone={false} />, el);
     try {
@@ -88,7 +88,7 @@ describe('Inbox rendering', () => {
       }));
       return render(<InboxList dismissals={store.state.dismissals} progressDismissal={store.state.progressDismissal} canWrite={true}
       session={{ canWrite: () => true } as any} tab="inbox" order="priority" onOrder={() => {}}
-      entries={[...projected, ...replies]} selected={selected} expanded={new Set()} onToggleThread={() => {}}
+      entries={[...projected, ...replies]} selected={selected}
       replyText={() => null} onOpenReply={() => {}} morePages={false} unread={key => status && key === model.keyFor('item-3')} seen={key => status && key === model.keyFor('item-3')}
       needsAnswer={() => true} submission={key => status && key === model.keyFor('item-3') ? 'failed' : null} loaded onTab={() => {}} onOpen={key => seen.push(`${label}:${key}`)}
       onSettings={() => {}} onNearEnd={() => {}} phone={false} />, el);
@@ -115,7 +115,7 @@ describe('Inbox rendering', () => {
     const el = document.createElement('div'); document.body.append(el);
     const draw = () => render(<InboxList dismissals={store.state.dismissals} progressDismissal={false} canWrite={true}
       session={{ canWrite: () => true } as any} tab="inbox" order="priority" onOrder={() => {}} entries={entries(store.state, 'inbox')}
-      selected={null} expanded={new Set()} onToggleThread={() => {}} replyText={() => null} onOpenReply={() => {}}
+      selected={null} replyText={() => null} onOpenReply={() => {}}
       morePages={false} unread={() => false} seen={() => false} needsAnswer={() => false} submission={() => null}
       loaded onTab={() => {}} onOpen={() => {}} onSettings={() => {}} onNearEnd={() => {}} phone={false} />, el);
     const rowFor = (title: string) => [...el.querySelectorAll<HTMLElement>('[data-testid=row]')].find(r => r.textContent?.includes(title));

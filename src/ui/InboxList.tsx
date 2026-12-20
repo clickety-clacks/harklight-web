@@ -28,9 +28,6 @@ export const InboxList = memo(function InboxList(props: {
   summaryEmpty?: boolean;
   entries: Entry[];
   selected: string | null;
-  /** Thread groups the person opened. */
-  expanded: Set<string>;
-  onToggleThread: (id: string) => void;
   /** The quoted text of a chat reply, if its turn is held. */
   replyText: (key: string, seq: number) => string | null;
   onOpenReply: (r: ReplyRow) => void;
@@ -249,22 +246,11 @@ export const InboxList = memo(function InboxList(props: {
           if (e.type === 'message') return messageRow(e);
           if (e.type === 'heading') return heading(e);
           if (e.type === 'reply') return replyRow(e);
-          if (e.type === 'retracted')
-            return (
-              <details class="retracted-group" key="retracted">
-                <summary>Retracted <span class="retracted-count">{e.members.length}</span></summary>
-                {e.members.map(messageRow)}
-              </details>
-            );
-          const open = props.expanded.has(e.id) || e.members.some((m) => m.key === props.selected);
           return (
-            <div key={`t:${e.id}`} class="thread">
-              <button type="button" class="thread-head" aria-expanded={open} onClick={() => props.onToggleThread(e.id)}>
-                <Icon name="chev" class={open ? 'thread-chev thread-chev--open' : 'thread-chev'} />
-                {e.label}
-              </button>
-              {open && e.members.map(messageRow)}
-            </div>
+            <details class="retracted-group" key="retracted">
+              <summary>Retracted <span class="retracted-count">{e.members.length}</span></summary>
+              {e.members.map(messageRow)}
+            </details>
           );
         })}
         {props.loaded && props.entries.length === 0 && !props.morePages && (!props.fyiSummary || props.summaryEmpty) && (
@@ -279,8 +265,7 @@ export const InboxList = memo(function InboxList(props: {
 
 /** A list entry's identity, stable across renders. */
 function entryId(e: Entry): string {
-  return e.type === 'message' ? `m:${e.key}` : e.type === 'reply' ? `r:${e.key}` : e.type === 'heading' ? `h:${e.title}`
-    : e.type === 'thread' ? `t:${e.id}` : 'retracted';
+  return e.type === 'message' ? `m:${e.key}` : e.type === 'reply' ? `r:${e.key}` : e.type === 'heading' ? `h:${e.title}` : 'retracted';
 }
 
 /** The run name a row ends, or null; worked out once per row object. */
@@ -298,8 +283,8 @@ function boundary(id: string): boolean {
  * changing does not make the browser revisit every row of a long list, and
  * the page keeps a few hundred painted boxes rather than one per row. Every
  * row stays in the page, so Find and keyboard focus reach all of them.
- * A run ends after a row whose id hashes to a boundary, or before a heading,
- * thread or the retracted group, and is named by that end: a row arriving or
+ * A run ends after a row whose id hashes to a boundary, or before a heading
+ * or the retracted group, and is named by that end: a row arriving or
  * leaving inside a run leaves every run's name, and so its rows, in place.
  */
 function listChildren(entries: Entry[], draw: (e: Entry) => VNode): VNode[] {

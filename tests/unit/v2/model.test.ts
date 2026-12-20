@@ -162,26 +162,6 @@ describe('client API v2 model', () => {
   });
 });
 
-describe('client API v2 thread groups', () => {
-  const ui = { schema: 'attention-client.actions/1', actions: [{ id: 'ok', label: 'OK', kind: 'value', value: 'ok' }] };
-  const open = (id: string, key: string, sender: string, thread?: string) =>
-    item({ item_id: id, sender, rank: { key, section: 'current' }, message: { title: id, display_name: 'Agent A', answer_ui: ui }, ...(thread ? { thread } : {}) });
-
-  it('keeps the same thread name from another sender apart, and never groups across a gap', () => {
-    const s = initialState();
-    const m = new Model();
-    applyItem(s, m, open('it_1', 'a', 'agent:a', 't'));
-    applyItem(s, m, open('it_2', 'b', 'agent:b', 't'));
-    applyItem(s, m, open('it_3', 'c', 'agent:a', 't'));
-    s.view = viewOf(s);
-    expect(entries(s, 'inbox').map((x) => x.type)).toEqual(['message', 'message', 'message']);
-    // Positive control in the same fixture: once the two agent:a items are adjacent, they group.
-    applyItem(s, m, { ...open('it_2', 'd', 'agent:b', 't'), rev: 2 });
-    s.view = viewOf(s);
-    expect(entries(s, 'inbox').map((x) => x.type)).toEqual(['thread', 'message']);
-  });
-});
-
 describe('client API v2 priority marks and choice answers', () => {
   it('draws the urgent and high marks from the score at today\'s thresholds, else from Rank.level, else none', () => {
     const s = initialState();
