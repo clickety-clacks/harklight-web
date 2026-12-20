@@ -200,9 +200,11 @@ function parseRuns(source: string): Run[] {
   // The app can leave an empty line at the end (after a closing code block);
   // here the bubble ends with the last words, keeping the space above and below
   // them equal.
-  for (let last = runs.at(-1); last?.text.endsWith('\n'); last = runs.at(-1)) {
-    last.text = last.text.replace(/\n+$/, '');
-    if (!last.text) runs.pop();
+  // A line of only spaces is empty too.
+  for (let last = runs.at(-1); last; last = runs.at(-1)) {
+    last.text = last.text.replace(/\n\s*$/, '');
+    if (/\S/.test(last.text)) break;
+    runs.pop();
   }
   return runs;
 }
