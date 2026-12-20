@@ -23,7 +23,6 @@ function v2(over: Partial<V2Item> = {}): V2Item {
     group: null,
     replyGroup: null,
     replyRankKey: null,
-    thread: null,
     level: null,
     replyScore: null,
     replyLevel: null,

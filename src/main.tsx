@@ -133,10 +133,10 @@ async function main() {
   const accountSwitch: AccountSwitch = {
     accounts,
     addAccount: async (path) => {
-      if (adding) return;
+      if (adding || !accounts.current) return;
       adding = true;
       try {
-        await holdAddAccountDrafts(memories);
+        await holdAddAccountDrafts(accounts.current, memories);
       } catch {
         // Storage can be disabled. Signing in is still possible.
       } finally {

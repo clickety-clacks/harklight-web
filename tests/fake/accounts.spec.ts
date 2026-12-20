@@ -287,6 +287,40 @@ test('signing out of a connected account clears its abandoned draft', async ({ p
   expect(await savedDraftAccounts(page)).toEqual([]);
 });
 
+test('adding with an empty draft clears the same account’s abandoned snapshot', async ({ page, context }) => {
+  await signInFirst(page);
+  const other = await context.newPage();
+  await other.goto('/inbox?account=dana');
+  await startAddWithDraft(other);
+  await other.close();
+
+  expect(await savedDraftAccounts(page)).toEqual(['dana']);
+  await addSecond(page);
+  expect(await savedDraftAccounts(page)).toEqual([]);
+});
+
+test('each account shows its own separate rows for messages in the same sender thread', async ({ page, context }) => {
+  await signInFirst(page);
+  await addSecond(page);
+  const dana = await context.newPage();
+  await dana.goto('/inbox?account=dana');
+  await expect(row(dana, DANA)).toBeVisible();
+
+  const titles = { dana: ['Dana step one', 'Dana step two'], mara: ['Mara step one', 'Mara step two'] };
+  for (const person of ['dana', 'mara'] as const) {
+    for (const [i, title] of titles[person].entries()) {
+      await act(page, 'send', { account: person, message: {
+        sender_id: 'agent:ops', message_id: `step-${i}`, thread: 'rollout', title, message_type: 'request',
+      } });
+    }
+  }
+  for (const [tab, own, other] of [[dana, titles.dana, titles.mara], [page, titles.mara, titles.dana]] as const) {
+    for (const title of own) await expect(tab.getByTestId('row').filter({ hasText: title })).toHaveCount(1);
+    for (const title of other) await expect(tab.getByTestId('row').filter({ hasText: title })).toHaveCount(0);
+    await expect(tab.getByText(/\d+ messages from /)).toHaveCount(0);
+  }
+});
+
 test('what arrives while another account is open is there on switching back', async ({ page }) => {
   await signInFirst(page);
   await addSecond(page);

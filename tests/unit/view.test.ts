@@ -42,7 +42,7 @@ describe('inbox from the items’ rank', () => {
     applyEntry(s, model, { entry_id: 'reply-1', item_id: 'unknown', rev: 1, position: 1,
       kind: 'reply', author: 'origin', request_revision: 1, at_ms: 50 });
     s.view = viewOf(s);
-    expect(entries(s, 'inbox').map(label)).toEqual(['thread', 'message:tie', 'message:unknown',
+    expect(entries(s, 'inbox').map(label)).toEqual(['message:older', 'message:newer', 'message:tie', 'message:unknown',
       'reply:unknown', '#History', 'message:history']);
     expect(entries(s, 'inbox', false, 'posted').map(label)).toEqual(['reply:unknown', 'message:history',
       'message:newer', 'message:tie', 'message:older', 'message:unknown']);

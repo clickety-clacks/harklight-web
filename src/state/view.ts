@@ -3,7 +3,6 @@
 
 export interface ViewEntry {
   key: string;
-  thread: string | null;
   priority: 'urgent' | 'high' | null;
 }
 

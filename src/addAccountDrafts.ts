@@ -32,7 +32,7 @@ function update<T>(action: (store: IDBObjectStore) => T): Promise<T> {
   });
 }
 
-export async function holdAddAccountDrafts(memories: Iterable<[string, AppMemory]>) {
+export async function holdAddAccountDrafts(account: string, memories: Iterable<[string, AppMemory]>) {
   const items = new Map<string, AppMemory>();
   for (const [id, memory] of memories) {
     const records = memory.questions && new Map([...memory.questions.records]
@@ -42,11 +42,11 @@ export async function holdAddAccountDrafts(memories: Iterable<[string, AppMemory
       items.set(id, { drafts: memory.drafts, questions });
     }
   }
-  if (!items.size) return;
   const ticket = crypto.randomUUID();
-  sessionStorage.setItem(key, ticket);
+  if (items.size) sessionStorage.setItem(key, ticket);
   try {
     await update((store) => {
+      if (!items.has(account)) store.delete(account);
       for (const [id, memory] of items) store.put({ ticket, memory } satisfies SavedDraft, id);
     });
   } catch (error) {
