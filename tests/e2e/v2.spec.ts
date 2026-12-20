@@ -54,7 +54,7 @@ test('uses /v2 for messaging with one EventSource and no WebSocket', { tag: ['@f
   expect(paths.filter((p) => !p.includes('/v2/') && p !== 'GET /api/profile')).toEqual([]);
 });
 
-test('shows the connection a message and its agent replies came through beside the sender label', { tag: ['@inbox', '@chat'] }, async ({ page, world }) => {
+test('keeps connection labels on lists and Chat while the message heading names the sender', { tag: ['@inbox', '@chat'] }, async ({ page, world }) => {
   await world.signIn(page);
   await page.getByRole('button', { name: /^Open FYIs/ }).click();
   await expect(page.getByRole('article').filter({ hasText: 'The hosting card expires next month' }))
@@ -62,7 +62,8 @@ test('shows the connection a message and its agent replies came through beside t
   // An agent that named itself after its connection shows the name once.
   await expect(row(page, 'Production deploy failed').locator('.sender')).toHaveText('Deploy agent');
   await openRow(page, LISBON);
-  await expect(page.locator('.msg-head')).toContainText('Research agent · via Office laptop');
+  await expect(page.locator('.msg-head')).toContainText('Research agent');
+  await expect(page.locator('.msg-head')).not.toContainText('via');
   const who = page.locator('.chat-col .who');
   await expect(who.filter({ hasText: 'Research agent' }).first()).toContainText('Research agent · via Office laptop');
   await expect(who.filter({ hasText: 'You' }).first()).not.toContainText('via');
