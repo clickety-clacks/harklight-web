@@ -97,16 +97,16 @@ const opens = (href: string) => {
   return !!scheme && !['javascript', 'data', 'vbscript'].includes(scheme);
 };
 
-export function markdownRuns(source: string): Run[] {
+export function markdownRuns(source: string, attachments?: boolean): Run[] {
   // As in the app, text the parser cannot take is shown as written.
   try {
-    return parseRuns(source);
+    return parseRuns(source, attachments);
   } catch {
     return [{ text: source }];
   }
 }
 
-function parseRuns(source: string): Run[] {
+function parseRuns(source: string, attachments?: boolean): Run[] {
   const { text, restore } = protect(source.replace(/\r\n?/g, '\n'));
   const tree = parse(text);
   const definitions = new Map<string, string>();
@@ -175,7 +175,7 @@ function parseRuns(source: string): Run[] {
       case 'image': case 'imageReference': push(restore(node.alt ?? ''), style); return;
       case 'link': case 'linkReference': {
         const url = node.type === 'link' ? restore(node.url) : definitions.get(node.identifier) ?? '';
-        return children({ ...style, inLink: true, href: opens(url) ? url : undefined });
+        return children({ ...style, inLink: true, href: opens(url) && !(attachments && /^attachment:/i.test(url)) ? url : undefined });
       }
       // Cells past the header's columns are not shown.
       case 'table':
@@ -250,8 +250,10 @@ function lines(runs: Run[]): Run[][] {
 
 /** `spaced` gives each line the message body's gap; `links={false}` is for
  * text inside a button, where the row itself is what gets tapped. */
-export function Markdown({ text, spaced, links = true }: { text: string; spaced?: boolean; links?: boolean }) {
-  const runs = useMemo(() => markdownRuns(text), [text]);
+/** `attachments` reads an attachment:N reference left in the text as its words,
+ * not as a link. */
+export function Markdown({ text, spaced, links = true, attachments }: { text: string; spaced?: boolean; links?: boolean; attachments?: boolean }) {
+  const runs = useMemo(() => markdownRuns(text, attachments), [text, attachments]);
   const split = spaced ? lines(runs) : null;
   if (split && split.length > 1) return <>{split.map((line) => <span class="md-line">{inline(line, links)}</span>)}</>;
   return <>{inline(runs, links)}</>;

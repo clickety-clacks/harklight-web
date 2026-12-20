@@ -1,4 +1,5 @@
 import { DownloadBytes } from './FileRow';
+import { InlineFiles } from './PlacedBody';
 import heronNavy from '../brand/heron-navy.svg?no-inline';
 import heronMist from '../brand/heron-mist.svg?no-inline';
 import type { ComponentChildren } from 'preact';
@@ -780,6 +781,13 @@ function AccountApp(props: AppProps) {
 
   // A paused account keeps whatever the tab already holds readable; only when
   // nothing was ever loaded is there nothing to show but the notice.
+  const revisionFiles = useCallback((itemId: string, revision: number) =>
+    session.revisionFiles?.(itemId, revision) ?? Promise.resolve([]), [session]);
+  const inlineFiles = useMemo(() => config.flags.inlineFiles && s.messageFiles ? {
+    picture: imageUrl,
+    revision: revisionFiles,
+  } : undefined, [config.flags.inlineFiles, s.messageFiles, imageUrl, revisionFiles]);
+
   if (s.connection === 'inactive' && !s.loaded) return <AccountNotice config={config} />;
   if (page === 'connect-agent' && integratedConnect) {
     return <>
@@ -815,12 +823,12 @@ function AccountApp(props: AppProps) {
   );
 
   if (config.flags.waitingQuestions && showQuestions && questionDrafts.current) {
-    return <>
+    return <InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={inlineFiles && ((id: string) => session.downloadBytes?.(id))}>
       <QuestionsPage state={s} store={store} session={session} memory={questionDrafts.current}
         notice={notificationNotice} close={() => history.back()} phone={phone} attachments={config.flags.attachments}
         answerForms={config.flags.answerForms} imageUrl={imageUrl} ui1Limits={s.fileLimits?.ui1} />
       {showUrlNotice}
-    </>;
+    </DownloadBytes.Provider></InlineFiles.Provider>;
   }
 
   const sender = message ? senderLabel(message) : '';
@@ -959,7 +967,7 @@ function AccountApp(props: AppProps) {
   const downloadBytes = (id: string) => session.downloadBytes?.(id);
   if (phone) {
     return (
-      <DownloadBytes.Provider value={downloadBytes}>
+      <InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={downloadBytes}>
         <div class="app app--phone">
           {banner}
           {notificationNotice}
@@ -970,12 +978,12 @@ function AccountApp(props: AppProps) {
           {!modal && showUrlNotice}
           {firstAgentPrompt}
         </div>
-      </DownloadBytes.Provider>
+      </DownloadBytes.Provider></InlineFiles.Provider>
     );
   }
 
   return (
-    <DownloadBytes.Provider value={downloadBytes}>
+    <InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={downloadBytes}>
       <div class={`app app--${layout}${chatVisible && panel ? ' app--chat' : ''}`}>
         {list}
         <div class="main-col">
@@ -998,7 +1006,7 @@ function AccountApp(props: AppProps) {
         {!modal && showUrlNotice}
         {firstAgentPrompt}
       </div>
-    </DownloadBytes.Provider>
+    </DownloadBytes.Provider></InlineFiles.Provider>
   );
 }
 

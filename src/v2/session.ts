@@ -1,3 +1,4 @@
+import { removeRefs } from '../state/attachmentRefs';
 import { answerForm, canReplyToChat, canStartChatSend, fyiSeen, isProgress, seenKeepsOpen } from '../state/message';
 // The tab's session with Harklight Server over client API v2, behind the
 // store and the actions the UI calls:
@@ -28,7 +29,7 @@ import { ErrorLog, type ErrorDetails } from './errorLog';
 import { browserDeviceName, FocusReporter, type FocusScreen } from './focus';
 import { ApiError, call, NetworkError, newKey, seg, type ApiDeps, type Response2 } from './http';
 import type { NotificationOpenResult } from './browserPush';
-import { applyEntry, applyItem, applyRemoved, isOwnEntry, itemIdOf, keyOfItem, Model, viewOf, wantThread } from './model';
+import { applyEntry, applyItem, applyRemoved, isOwnEntry, itemIdOf, keyOfItem, Model, toWireFile, viewOf, wantThread } from './model';
 import { readShow } from './show';
 import { API_VERSION, SEEN_VERSION } from './version';
 import {
@@ -41,6 +42,7 @@ import {
   readInboxPage,
   readItem,
   readMe,
+  readRevisionFiles,
   readWriteResult,
   type Change,
   type InboxPage,
@@ -221,6 +223,13 @@ export class V2Session {
       op: 'file_preview', responseBytes: true, automatic: true,
     });
     return result.body as ArrayBuffer;
+  }
+
+  async revisionFiles(itemId: string, revision: number) {
+    const result = await call(this.api, `/items/${seg(itemId)}/revisions/${revision}`, {
+      op: 'revision_files', automatic: true,
+    });
+    return readRevisionFiles(result.body, revision).map(toWireFile);
   }
 
   /** Native download links cannot carry the feature header. */
@@ -663,6 +672,7 @@ export class V2Session {
         // The answer-screen limits the Server publishes; the web's own generous set otherwise.
         const ui1 = parseUi1Limits(me.answerUiLimits);
         s.choiceNotes = me.choiceNotes;
+        s.messageFiles = me.messageFiles;
         s.ui1Selections = me.ui1Selections;
         s.progressDismissal = me.progressDismissal;
         s.personSeen = me.viewed;
@@ -1160,7 +1170,7 @@ export class V2Session {
           this.inactive();
           throw e;
         }
-        if (e instanceof ApiError && e.retryable && busy < BUSY_RESENDS) {
+        if (e instanceof ApiError && e.retryable && !e.quota && busy < BUSY_RESENDS) {
           await new Promise<void>((r) => this.timer(r, Math.min(e.retryAfterMs ?? 1000, 60_000)));
           continue;
         }
@@ -1416,8 +1426,8 @@ export class V2Session {
 
   retryChat(opId: string): void {
     const c = this.store.state.chatSends.find((x) => x.op_id === opId);
-    if (!c || !canStartChatSend(this.store.state.messages.get(c.key))) return;
-    this.updateSend(opId, { state: 'sending', reason: undefined });
+    if (c?.state !== 'failed' || !canStartChatSend(this.store.state.messages.get(c.key))) return;
+    this.updateSend(opId, { state: 'sending', reason: undefined, quota: undefined });
     void this.sendReply({ ...c, state: 'sending' });
   }
 
@@ -1441,7 +1451,10 @@ export class V2Session {
     const send = this.store.state.chatSends.find((c) => c.op_id === opId && c.state === 'failed');
     if (!send || !send.files.some((f) => f.id === fileId)) return;
     const remaining = send.files.filter((f) => f.id !== fileId);
-    if (remaining.length === 0 && send.text.trim() === '') {
+    // Later files move down, and the text's references with them.
+    const text = this.store.state.messageFiles && this.deps.config.flags.inlineFiles
+      ? removeRefs(send.text, send.files.findIndex((f) => f.id === fileId) + 1) : send.text;
+    if (remaining.length === 0 && text.trim() === '') {
       this.discardChat(opId);
       return;
     }
@@ -1455,7 +1468,7 @@ export class V2Session {
     // Changing the reply body creates a new intent. Retain the other uploads.
     const replacement = newKey();
     if (files) this.chatFiles.set(replacement, files);
-    this.updateSend(opId, { op_id: replacement, files: remaining, lookalike: undefined });
+    this.updateSend(opId, { op_id: replacement, text, files: remaining, lookalike: undefined });
   }
 
   private updateSend(opId: string, patch: Partial<ChatSend>): void {
@@ -1518,7 +1531,7 @@ export class V2Session {
           return;
         }
         const reason = e.token === 'payload_too_large' ? 'upload_cap_exceeded' : e.token === 'account_paused' ? 'inactive_account' : e.token;
-        this.updateSend(send.op_id, { state: 'failed', reason, lookalike: undefined });
+        this.updateSend(send.op_id, { state: 'failed', reason, quota: e.quota, lookalike: undefined });
       }
     });
   }

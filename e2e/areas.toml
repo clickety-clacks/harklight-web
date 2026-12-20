@@ -15,7 +15,7 @@ paths = ["src/v2/**", "src/client.ts", "src/state/store.ts", "src/state/inbox.ts
 major = true
 
 [areas.files]
-paths = ["src/ui/FileRow.tsx", "src/ui/images.ts"]
+paths = ["src/ui/FileRow.tsx", "src/ui/images.ts", "src/ui/PlacedBody.tsx", "src/state/attachmentRefs.ts"]
 
 [areas.inbox]
 paths = ["src/ui/InboxList.tsx", "src/ui/App.tsx", "src/ui/SortButton.tsx", "src/ui/listHooks.ts", "src/ui/MessageContent.tsx",

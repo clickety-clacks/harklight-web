@@ -253,6 +253,7 @@ export const ERROR_TOKENS = [
   'retry_later',
   'internal_error',
   'storage_unavailable',
+  'storage_quota_exceeded',
   'payload_too_large',
   'unsupported',
   'account_paused',
@@ -335,6 +336,14 @@ export function readFileRef(v: unknown): FileRef | null {
     sha256: o.sha256,
     ...(typeof o.content_type === 'string' ? { content_type: o.content_type } : {}),
   };
+}
+
+export function readRevisionFiles(v: unknown, expected: number): FileRef[] {
+  const revision = obj(obj(v)?.revision);
+  if (revision?.request_revision !== expected || !Array.isArray(revision.files)) return [];
+  const files = revision.files.map(readFileRef);
+  // Dropping an unreadable row would shift the meaning of later ordinals.
+  return files.every((file): file is FileRef => file !== null) ? files : [];
 }
 
 function readFiles(v: unknown): FileRef[] {
@@ -615,6 +624,8 @@ export function readBatchChange(v: unknown): Change | null {
 export interface Me {
   sharedMessages: boolean;
   choiceNotes: boolean;
+  /** Files can be placed in message and Chat text (attachment:N). */
+  messageFiles: boolean;
   progressDismissal: boolean;
   /** The Server offers Seen (viewed) per item on this connection. */
   viewed: boolean;
@@ -653,6 +664,7 @@ export function readMe(v: unknown): Me | null {
   return {
     sharedMessages: obj(o.features)?.shared_messages === true,
     choiceNotes: obj(o.features)?.choice_notes === true,
+    messageFiles: obj(o.features)?.message_files === true,
     progressDismissal: obj(o.features)?.progress_dismissal === true,
     viewed: (api?.version ?? '') >= SEEN_VERSION && obj(o.features)?.seen === true,
     bulkProgressDismissal: obj(o.features)?.bulk_progress_dismissal === true && obj(o.features)?.progress_dismissal === true,

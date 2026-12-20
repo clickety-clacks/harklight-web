@@ -16,6 +16,7 @@ the Web product owner.
 | `webClient` | Customers can use web messaging. Off shows the "coming soon" page, and no connection to the Server opens. | Web client delivery owner | `wi_cf6ed278` | off | on | Customers are switched on and the full live message checks pass on hosted. Delete the flag and the "coming soon" page. |
 | `answerForms` | Draws custom answer forms. Off offers the plain Reply and No comment, and says the custom screen is not shown. | Web client delivery owner | `wi_cf6ed278` | off | on | Custom forms pass their live check on hosted with customers on. Delete the flag and the off path. |
 | `attachments` | Chat files: attaching and uploading, and downloading files. Off sends text only and lists files without a download link. | Web client delivery owner | `wi_cf6ed278` | off | on | A live upload above 256 KB passes on hosted and files are on for customers. Delete the flag and the off path. |
+| `inlineFiles` | Images and document cards placed in message and Chat text by `attachment:N` (N counts from one in that revision's or Chat entry's files), and Place in the chat composer. Needs `features.message_files` from the Server; placing also needs `attachments`. Off shows the text and file rows as before. | Web client delivery owner | `wi_e7494df5-8aaf-4c87-b57b-aad1edad963f` | off | off | The Server's part is live, the browser checks pass with the flag on, and the rollout is accepted. Delete the flag and off path. |
 | `fyiInbox` | Groups FYIs into an Inbox summary and full list. | Web client delivery owner | `wi_ed1f7278` | on | on | The paired FYI rollout and browser verification pass. |
 | `progressSeen` | The Progress page and its main-list entry, and Seen (the person viewed it; eye) kept apart from Acknowledged (the checkmark action agents are told about). Off keeps Progress in the FYI lists and today's single Seen. | Web client delivery owner | `wi_8e4984df` | off | on | The Server's Seen contract is live on hosted and self-hosted, and the browser checks pass with the flag on. Delete the flag and the off path. |
 | `browserPush` | Lets signed-in people opt in to browser notifications for questions. | Web client delivery owner | `wi_2553af73-5bd1-49c2-b1b1-29f34b977907` | off | on | Server support and browser delivery are verified, and the rollout is accepted. |
@@ -26,7 +27,7 @@ the Web product owner.
 
 Opening the site with `#preview` enables the web client, custom answer forms,
 attachments and the FYI Inbox in that browser. `#preview-off` restores the
-deployment configuration. The `browserPush`, `waitingQuestions` and `severalAccounts` flags are set by deployment
+deployment configuration. The `browserPush`, `waitingQuestions`, `severalAccounts` and `inlineFiles` flags are set by deployment
 configuration, independently of preview.
 
 - Owner: the web client delivery owner (`wi_cf6ed278`).
