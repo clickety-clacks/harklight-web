@@ -1,0 +1,241 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const control = (page: Page, action: string, body: object = {}) => page.request.post(`/__fake/${action}`, { data: body });
+const field = (page: Page) => page.getByRole('textbox', { name: 'Write a message' });
+const height = (page: Page) => field(page).evaluate((el) => (el as HTMLElement).offsetHeight);
+const gapToEnd = (page: Page) => page.locator('.turns').evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
+const LINES = 'first line\nsecond line\nthird line\nfourth line\nfifth line';
+
+async function openChat(page: Page, width: number, title = 'Which hotel should I book for Lisbon?') {
+  await page.setViewportSize({ width, height: 700 });
+  await page.getByTestId('row').filter({ hasText: title }).first().click();
+  if (width < 1100) await page.locator('.detail').getByRole('button', { name: /^Chat/ }).first().click();
+  await expect(field(page)).toBeVisible();
+}
+
+test.beforeEach(async ({ page }) => {
+  await control(page, 'reset');
+  await page.goto('/inbox');
+  await expect(page.getByTestId('row').first()).toBeVisible();
+});
+
+for (const width of [1280, 390]) {
+  for (const by of ['button', 'Ctrl+Enter']) {
+    test(`${width}px: sending a multi-line message by ${by} returns the box to one line at once`, async ({ page }) => {
+      await openChat(page, width);
+      for (let i = 0; i < 8; i++) await control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: `older message ${i} ` + 'filler '.repeat(20) });
+      await expect(page.locator('.turns .turn').filter({ hasText: 'older message 7' })).toBeVisible();
+      await expect.poll(() => gapToEnd(page)).toBeLessThanOrEqual(1);
+      const oneLine = await height(page);
+      await field(page).fill(LINES);
+      const tall = await field(page).boundingBox();
+      expect(tall!.height).toBeGreaterThan(oneLine + 60);
+      // The history has followed the growing field to its end before we start watching.
+      await expect.poll(() => gapToEnd(page)).toBeLessThanOrEqual(1);
+      // Every frame from the send on: how far the history is from its start, and where the flying bubble begins.
+      await page.evaluate(() => {
+        const w = window as unknown as { __tops: number[]; __ghost: number | null };
+        w.__tops = [];
+        w.__ghost = null;
+        const list = document.querySelector('.turns')!;
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (this: Element, frames, opts) {
+          if (this.classList.contains('hk-morph-ghost') && w.__ghost === null) w.__ghost = this.getBoundingClientRect().top;
+          return animate.call(this, frames, opts);
+        };
+        const tick = () => { w.__tops.push(list.scrollTop); requestAnimationFrame(tick); };
+        tick();
+      });
+      if (by === 'button') await page.getByRole('button', { name: 'Send message' }).click();
+      else await field(page).press('Control+Enter');
+      await expect(field(page)).toHaveValue('');
+      expect(await height(page)).toBe(oneLine);
+      await expect.poll(() => gapToEnd(page)).toBeLessThanOrEqual(1);
+      await expect(page.locator('.hk-morph-ghost')).toHaveCount(0);
+      const seen = await page.evaluate(() => {
+        const w = window as unknown as { __tops: number[]; __ghost: number };
+        return { __tops: w.__tops, __ghost: w.__ghost };
+      });
+      // The bubble starts where the tall field was.
+      expect(Math.abs(seen.__ghost - tall!.y)).toBeLessThan(2);
+      // The history only ever moves toward the end, a little each frame: no jump back and no snap.
+      const steps = seen.__tops.slice(1).map((t, i) => t - seen.__tops[i]);
+      expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...steps)).toBeLessThan(60);
+    });
+  }
+
+  test(`${width}px: after a failed send the box is one line and the failed row keeps the text`, async ({ page }) => {
+    await page.route(/\/v2\/items\/[^/]+\/replies$/, (route) => route.fulfill({ status: 422, json: {} }));
+    await openChat(page, width);
+    const oneLine = await height(page);
+    await field(page).fill(LINES);
+    await field(page).press('Enter');
+    const row = page.locator('.turns .turn').filter({ hasText: 'fifth line' });
+    await expect(row).toContainText('Not sent.');
+    await expect(row.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect(field(page)).toHaveValue('');
+    expect(await height(page)).toBe(oneLine);
+    await expect.poll(() => gapToEnd(page)).toBeLessThanOrEqual(1);
+  });
+
+  test(`${width}px: a multi-line draft is tall again when its chat is closed and opened again`, async ({ page }) => {
+    await openChat(page, width);
+    const oneLine = await height(page);
+    await field(page).fill(LINES);
+    const tall = await height(page);
+    await page.getByRole('button', { name: 'Close chat' }).click();
+    await expect(field(page)).toHaveCount(0);
+    await page.locator('.detail').getByRole('button', { name: /^Chat/ }).first().click();
+    await expect(field(page)).toHaveValue(LINES);
+    expect(await height(page)).toBe(tall);
+    expect(tall).toBeGreaterThan(oneLine + 60);
+  });
+}
+
+// A window that grew with the chat at its end (a phone keyboard closing): what comes next still glides.
+/** The history's largest move in one frame while `act` runs. */
+async function largestStep(page: Page, act: () => Promise<unknown>) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __tops: number[] };
+    const list = document.querySelector('.turns')!;
+    const tops = (w.__tops = [list.scrollTop]);
+    const tick = () => { if (w.__tops !== tops) return; tops.push(list.scrollTop); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+  await act();
+  await page.waitForTimeout(1200);
+  const tops = await page.evaluate(() => (window as unknown as { __tops: number[] }).__tops);
+  return Math.max(...tops.slice(1).map((t, i) => t - tops[i]));
+}
+async function history(page: Page) {
+  for (let i = 0; i < 12; i++) await control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: `older message ${i} ` + 'filler '.repeat(12) });
+  await expect(page.locator('.turns .turn').filter({ hasText: 'older message 11' })).toBeVisible();
+  await page.waitForTimeout(1000);
+}
+
+for (const [width, low, high] of [[390, 400, 700], [1280, 600, 800]] as const) {
+  for (const what of ['sends', 'replies']) {
+    test(`${width}px: ${what} glide, with no jump, after the window grows from ${low} to ${high} high`, async ({ page }) => {
+      await openChat(page, width);
+      await page.setViewportSize({ width, height: high });
+      await history(page);
+      await page.setViewportSize({ width, height: low });
+      await page.waitForTimeout(400);
+      await page.setViewportSize({ width, height: high });
+      await page.waitForTimeout(400);
+      for (let n = 0; n < 3; n++) {
+        if (what === 'sends') await field(page).fill(`after growing ${n}`);
+        const step = await largestStep(page, () => what === 'sends'
+          ? field(page).press('Enter')
+          : control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: `after growing ${n} ` + 'word '.repeat(10) }));
+        expect(step, `number ${n}`).toBeLessThan(45);
+        await expect.poll(() => gapToEnd(page)).toBeLessThanOrEqual(1);
+      }
+    });
+  }
+}
+
+for (const width of [1280, 390]) {
+  test(`${width}px: content above changing leaves a reader in place, scrolled up or at the end`, async ({ page }) => {
+    await openChat(page, width);
+    // Messages of your own at the top, whose captions can grow later without adding a turn (the replies answer the last one).
+    for (const q of ['first question', 'second question', 'third question']) {
+      await field(page).fill(q);
+      await field(page).press('Enter');
+      await expect(page.locator('.turns .turn[data-turn]').filter({ hasText: q })).toBeVisible();
+    }
+    await history(page);
+    const list = page.locator('.turns');
+    const size = () => list.evaluate((el) => el.scrollHeight);
+    const grow = async (text: string) => {
+      const before = await size();
+      await control(page, 'delivery', { text, delivery: { outcome: 'not_handed', reason: 'the agent is away and cannot take it '.repeat(6) } });
+      await expect.poll(size).toBeGreaterThan(before);
+      await page.waitForTimeout(300);
+    };
+    // At the end: it stays at the end.
+    await grow('first question');
+    expect(await gapToEnd(page)).toBeLessThanOrEqual(1);
+    // Scrolled up: the message being read does not move.
+    await list.hover();
+    await page.mouse.wheel(0, -350);
+    await page.waitForTimeout(400);
+    const reading = list.locator('.turn').filter({ hasText: 'older message 9 ' });
+    const top = () => reading.evaluate((el) => el.getBoundingClientRect().top);
+    const at = await top();
+    await grow('second question');
+    expect(Math.abs((await top()) - at)).toBeLessThan(2);
+  });
+}
+
+// The chat keeps to its end through the field growing and the window shrinking again (a phone keyboard), and the next reply is followed.
+for (const width of [1280, 390]) {
+  const reply = (page: Page, n: number) => control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: `followed ${n} ` + 'word '.repeat(20) });
+  const staysAtEnd = async (page: Page) => {
+    await page.waitForTimeout(500);
+    expect(await gapToEnd(page), 'before the reply').toBeLessThanOrEqual(1);
+    await reply(page, 1);
+    await expect(page.locator('.turns .turn').filter({ hasText: 'followed 1' })).toBeVisible();
+    await page.waitForTimeout(1200);
+    expect(await gapToEnd(page), 'after the reply').toBeLessThanOrEqual(1);
+  };
+
+  test(`${width}px: typing four lines keeps the chat at its end, and the next reply is followed`, async ({ page }) => {
+    await openChat(page, width);
+    await history(page);
+    for (let line = 1; line <= 4; line++) {
+      await field(page).pressSequentially(`line ${line}`);
+      if (line < 4) await field(page).press('Shift+Enter');
+      await page.waitForTimeout(100);
+    }
+    await staysAtEnd(page);
+  });
+
+  test(`${width}px: the window shrinking, growing and shrinking again keeps the chat at its end`, async ({ page }) => {
+    await openChat(page, width);
+    await history(page);
+    for (const height of [400, 700, 400]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(400);
+    }
+    await staysAtEnd(page);
+  });
+
+  test(`${width}px: after the window grows, a shortened draft still glides when sent`, async ({ page }) => {
+    await openChat(page, width);
+    await history(page);
+    await field(page).fill(LINES.split('\n').slice(0, 4).join('\n'));
+    await page.setViewportSize({ width, height: 500 });
+    await page.waitForTimeout(400);
+    await page.setViewportSize({ width, height: 800 });
+    await page.waitForTimeout(400);
+    await field(page).fill('short');
+    await page.waitForTimeout(400);
+    expect(await largestStep(page, () => field(page).press('Enter'))).toBeLessThan(45);
+    await expect.poll(() => gapToEnd(page)).toBeLessThanOrEqual(1);
+  });
+}
+
+for (const width of [1280, 390]) {
+  test(`${width}px: a chat opened from a reply row also stays at its end when something above grows`, async ({ page }) => {
+    await openChat(page, width);
+    for (const q of ['first question', 'second question']) {
+      await field(page).fill(q);
+      await field(page).press('Enter');
+      await expect(page.locator('.turns .turn[data-turn]').filter({ hasText: q })).toBeVisible();
+    }
+    await page.goto('/inbox');
+    for (let i = 0; i < 12; i++) await control(page, 'reply', { sender_id: 'agent:research', message_id: 'lisbon', text: `older message ${i} ` + 'filler '.repeat(12) });
+    await page.getByTestId('reply-row').filter({ hasText: 'older message 11' }).first().click();
+    await expect(page.locator('.turns .turn').filter({ hasText: 'older message 11' })).toBeVisible();
+    await page.waitForTimeout(1000);
+    expect(await gapToEnd(page)).toBeLessThanOrEqual(1);
+    const size = () => page.locator('.turns').evaluate((el) => el.scrollHeight);
+    const before = await size();
+    await control(page, 'delivery', { text: 'first question', delivery: { outcome: 'not_handed', reason: 'the agent is away and cannot take it '.repeat(6) } });
+    await expect.poll(size).toBeGreaterThan(before);
+    await page.waitForTimeout(300);
+    expect(await gapToEnd(page)).toBeLessThanOrEqual(1);
+  });
+}

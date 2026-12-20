@@ -36,7 +36,8 @@ async function expectFormatted(page: Page, scope: string, spaced: boolean) {
   await expect(box.locator('a.auto-link')).toHaveCount(HREFS.length);
   expect(await box.locator('a.auto-link').evaluateAll((as) => as.map((a) => [a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel')])))
     .toEqual(HREFS.map((h) => [h, '_blank', 'noopener']));
-  expect(await box.evaluate((e) => (e as HTMLElement).innerText)).toBe(LINES.join('\n'));
+  // Polled: an arriving reply stays hidden, with no inner text, while the history glides to make room for it.
+  await expect.poll(() => box.evaluate((e) => (e as HTMLElement).innerText)).toBe(LINES.join('\n'));
   await expect(box.locator('strong')).toHaveText(['Heading one', 'bold', 'bold2', 'https://a.b/c/', 'see https://a.b/c/']);
   await expect(box.locator('em')).toHaveText(['italic']);
   await expect(box.locator('del')).toHaveText(['struck']);

@@ -280,6 +280,25 @@ export function Chat(p: ChatProps) {
     sendScroll.current = false;
   }, [turns.length, pending.length, p.replyTarget, targetAvailable]);
 
+  // The field fits its text however that changed: typing, a send that empties it, a restored draft.
+  // Before the send's effect below, so its glide measures the history at its final size.
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    const fit = () => {
+      // The composer is held at its size while the field is measured, so the history never resizes for a measurement:
+      // a list made taller for a moment has its scroll position cut back and does not get it returned.
+      const form = el.form!;
+      form.style.height = `${form.offsetHeight}px`;
+      el.style.height = 'auto';
+      if (el.value) el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+      form.style.height = '';
+    };
+    fit();
+    // A narrow chat mounts before its dialog is shown, with nothing to measure yet: fit once it is, before paint.
+    if (!el.offsetHeight) queueMicrotask(fit);
+  }, [text, p.open, p.available]);
+
   // The sent message is what the field turns into: before the first paint of
   // its row it is held hidden, the field's ghost travels to it, then it shows.
   useLayoutEffect(() => {
@@ -306,6 +325,12 @@ export function Chat(p: ChatProps) {
     }, sent.snap, 'chat');
     if (stop) flying.current.add(stop);
   }, [pending.length]);
+  // A reader at the end stays there when something above changes without adding a turn (scroll anchoring is off there).
+  useLayoutEffect(() => {
+    const el = list.current;
+    // Not before a chat opened from a reply row has gone to its turn.
+    if (el && !(p.replyTarget && jumpedTo.current !== p.replyTarget) && wasAtBottom.current && !isGliding(el) && !morphing() && ![...arrivals.current.values()].includes('rise')) toBottom(el);
+  }, [p.thread]);
   // Leaving the chat (another message, closing it) takes any flying box with it.
   useLayoutEffect(() => () => flying.current.forEach((stop) => stop()), []);
 
@@ -487,12 +512,7 @@ export function Chat(p: ChatProps) {
               placeholder="Write a message…"
               aria-label="Write a message"
               value={text}
-              onInput={(e) => {
-                const el = e.currentTarget as HTMLTextAreaElement;
-                setText(el.value);
-                el.style.height = 'auto';
-                el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-              }}
+              onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
                   e.preventDefault();
