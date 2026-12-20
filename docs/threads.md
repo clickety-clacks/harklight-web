@@ -23,3 +23,9 @@ history, repeated separated asks, absent asks, selection, browser and page Back,
 Inbox restoration, standalone messages, sender separation and account switching.
 It writes synthetic screenshots to the Playwright output directory. Run the
 repository checks with `npm run build`, `npm test`, and `npm run test:e2e`.
+
+The selected member uses the theme accent fill and contrasting text. The Inbox
+control stays visible while scrolling. Back restores keyboard focus to the
+selected member, and deep selections scroll into the thread viewport without
+changing Inbox position. Thread selection is retained in browser history across
+reload and Forward/Back. Layout changes retain the detail and Chat return path.

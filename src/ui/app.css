@@ -2366,7 +2366,7 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
 .inbox-preserved[hidden], .phone-inbox-preserved[hidden] { display: none; }
 .thread-list { min-height: 0; overflow: auto; background: var(--bg); color: var(--fg); border-right: 1px solid var(--line); }
 .app--phone .thread-list { flex: 1; }
-.thread-list header { padding: 16px 22px; }
+.thread-list header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 16px 22px; }
 .thread-list h2 { margin: 12px 0 4px; font-size: 22px; }
 .thread-list small { display: block; color: var(--label); }
 .thread-timeline, .thread-results, .thread-unasked { list-style: none; margin: 0; padding: 0; }
@@ -2379,8 +2379,8 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
 .thread-request::before { content: ''; position: absolute; left: -21px; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--fg); }
 .thread-member { position: relative; display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; gap: 9px; align-items: start; padding: 9px 8px 7px 16px; min-height: 0; background: none; color: var(--fg); border: 2px solid transparent; border-radius: 7px; text-align: left; cursor: pointer; }
 .thread-member::before { content: ''; position: absolute; left: -20px; top: 19px; width: 23px; height: 1px; background: var(--thread-rule); }
-.thread-member[aria-current] { border-color: var(--fg); background: var(--panel); }
-.thread-member[aria-current]::before { height: 2px; background: var(--fg); }
+.thread-member[aria-current] { border-color: transparent; background: var(--accent-fill); color: var(--on-accent); }
+.thread-member[aria-current]::before { height: 2px; background: var(--accent-fill); }
 .thread-subject { display: block; font-size: 15px; font-weight: 450; line-height: 1.35; overflow-wrap: anywhere; }
 .thread-member[aria-current] .thread-subject { font-weight: 600; }
 .thread-member:hover .thread-subject { text-decoration: underline; text-underline-offset: 3px; }
@@ -2388,3 +2388,9 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
 .thread-member time { line-height: 20px; font-size: 13px; color: var(--label); }
 .thread-list header > button { background: none; color: var(--fg); border: 0; padding: 0; min-height: 44px; }
 .thread-list h2 { font-family: var(--serif); font-weight: 400; }
+.thread-member[aria-current] small, .thread-member[aria-current] time { color: var(--on-accent); }
+.thread-exchange:last-child::before { display: none; }
+.thread-exchange:last-child .thread-request::after,
+.thread-exchange:last-child .thread-member::after { content: ''; position: absolute; left: -18px; top: 0; bottom: 0; width: 1px; background: var(--thread-rule); }
+.thread-exchange:last-child .thread-member::after { left: -20px; }
+.thread-exchange:last-child li:last-child .thread-member::after { bottom: auto; height: 19px; }

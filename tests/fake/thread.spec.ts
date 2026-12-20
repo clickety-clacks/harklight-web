@@ -1,12 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 
+test.afterEach(async ({ page }) => { await page.request.post('/__fake/reset'); });
+
 const titles = ['Latest result', 'Earlier result', 'Other request result', 'Repeated request result', 'Without a request', 'Oldest result'];
 const asks = ['Review the release', 'Review the release', 'Choose a region', 'Review the release', undefined, 'Review the release'];
 const row = (page: Page, title: string) => page.getByTestId('row').filter({ hasText: title }).first();
 async function fixture(page: Page) {
   await page.request.post('/__fake/reset');
   for (const [i, title] of [...titles, 'Other sender result', 'Standalone result'].entries()) {
-    await page.request.post('/__fake/send', { data: { chat: false, message: {
+    await page.request.post('/__fake/send', { data: { chat: true, message: {
       sender_id: i === 6 ? 'sender:other' : 'sender:release', message_id: `thread-${i}`, title,
       display_name: 'Release assistant', message_type: 'request', created_at: Date.now() - i * 60000,
     } } });
@@ -23,6 +25,7 @@ async function fixture(page: Page) {
         item.created_at_ms = 1800000000000 - i * 60000;
         if (asks[i] !== undefined) item.ask = asks[i];
         if (i === 1) { item.seen = true; }
+        if (i === 3) item.viewed = true;
         if (i === 2) item.terminal = { state: 'answered', answer: { kind: 'reply', text: 'Region selected' } };
       }
     }
@@ -48,6 +51,7 @@ for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark'] as 
     await expect(page.getByRole('heading', { name: titles[0], exact: true })).toBeVisible();
     if (width === 1280) {
       await page.goBack();
+      await page.goBack();
       await expect(page.getByRole('tab', { name: 'Inbox', exact: true })).toBeVisible();
       await expect(page.getByRole('complementary', { name: 'Thread', exact: true })).toHaveCount(0);
       await row(page, titles[0]).click();
@@ -60,6 +64,8 @@ for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark'] as 
     await expect(thread.locator('.thread-subject')).toHaveText(titles);
     await expect(thread.locator('.thread-request')).toHaveText(['Review the release', 'Choose a region', 'Review the release', 'Review the release']);
     await expect(thread).not.toContainText('Other sender result');
+    await expect(thread.getByRole('button', { name: /Other request result/ })).toContainText('Answered · Region selected');
+    await expect(thread.getByRole('button', { name: /Repeated request result/ })).toContainText('Needs an answer');
     await thread.getByRole('button', { name: /Oldest result/ }).click();
     await expect(page.getByRole('heading', { name: 'Oldest result', exact: true })).toBeVisible();
     if (width === 390) await page.goBack();
@@ -118,4 +124,94 @@ test('a one-known-item thread has a Thread stop and account switching keeps memb
   await row(page, 'Which hotel should I book for Lisbon?').click();
   await page.goBack();
   await expect(thread.locator('.thread-subject')).toHaveText(['Which hotel should I book for Lisbon?']);
+});
+
+for (const laterSelection of [false, true]) test(`resize and Chat preserve Thread Back, selection and focus (${laterSelection})`, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await fixture(page);
+  await page.goto('/inbox');
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  for (let i = 0; i < 15 && !(await row(page, titles[0]).count()); i++) {
+    await page.locator('.rows').evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.waitForTimeout(80);
+  }
+  await row(page, titles[0]).click();
+  const thread = page.getByRole('complementary', { name: 'Thread', exact: true });
+  await expect(thread.locator('.thread-subject')).toHaveCount(6);
+  const chosen = laterSelection ? 'Oldest result' : titles[0];
+  if (laterSelection) await thread.getByRole('button', { name: /Oldest result/ }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Back to thread', exact: true }).click();
+  await expect(thread).toBeVisible();
+  await expect(thread.locator('[aria-current=true]')).toContainText(chosen);
+  await expect(thread.locator('[aria-current=true]')).toBeFocused();
+  await page.reload();
+  await expect(thread.locator('[aria-current=true]')).toContainText(chosen);
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: chosen, exact: true })).toBeFocused();
+  await page.goBack();
+  await expect(thread.locator('[aria-current=true]')).toContainText(chosen);
+  await thread.locator('[aria-current=true]').click();
+  await page.locator('.detail').getByRole('button', { name: /^Chat/ }).click();
+  await expect(page.getByRole('textbox', { name: 'Write a message' })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await expect(page.locator('.chat-col')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('dialog', { name: /^Chat with/ })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => !!history.state?.chat)).toBe(false);
+  await expect(page.getByRole('heading', { name: chosen, exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to thread', exact: true }).click();
+  await expect(thread).toBeVisible();
+  await thread.getByRole('button', { name: '‹ Inbox', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Inbox', exact: true })).toBeVisible();
+});
+
+test('hidden phone Inbox does not hydrate standalone history', async ({ page }) => {
+  await page.request.post('/__fake/reset');
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (let i = 0; i < 40; i++) await page.request.post('/__fake/send', { data: { message: {
+    sender_id: 'sender:standalone', message_id: `standalone-${i}`, title: `Standalone ${i}`,
+  } } });
+  let reads = 0;
+  await page.route(/\/v2\/inbox(?:\?|$)/, async route => {
+    const url = new URL(route.request().url()); url.searchParams.set('limit', '10');
+    reads++;
+    await route.fulfill({ response: await route.fetch({ url: url.href }) });
+  });
+  await page.goto('/inbox');
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  await page.waitForTimeout(300);
+  const initial = reads;
+  await page.getByTestId('row').first().click();
+  await expect(page.locator('.detail .msg-title')).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(reads).toBe(initial);
+});
+
+test('a deep selected member is visible below the sticky Inbox control without changing Inbox position', async ({ page }) => {
+  await page.request.post('/__fake/reset');
+  await page.setViewportSize({ width: 1280, height: 844 });
+  for (let i = 0; i < 40; i++) await page.request.post('/__fake/send', { data: { message: {
+    sender_id: 'sender:long', message_id: `long-${i}`, title: `Long result ${i}!`,
+  } } });
+  await page.route(/\/v2\/inbox(?:\?|$)/, async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const item of json.items) if (item.message.title.startsWith('Long result')) {
+      const i = Number(item.message.title.match(/\d+/)[0]);
+      item.thread = 'Long history'; item.ask = `Request ${i}`;
+      item.created_at_ms = 1800000000000 - i * 60000;
+    }
+    await route.fulfill({ response, json });
+  });
+  await page.goto('/inbox');
+  await row(page, 'Long result 39!').scrollIntoViewIfNeeded();
+  const top = await page.locator('.rows').evaluate(el => el.scrollTop);
+  await row(page, 'Long result 39!').click();
+  const thread = page.getByRole('complementary', { name: 'Thread', exact: true });
+  await expect(thread.locator('.thread-subject')).toHaveCount(40);
+  await expect(thread.locator('[aria-current=true]')).toBeInViewport();
+  await expect(thread.getByRole('button', { name: '‹ Inbox', exact: true })).toBeInViewport();
+  await thread.getByRole('button', { name: '‹ Inbox', exact: true }).click();
+  expect(await page.locator('.rows').evaluate(el => el.scrollTop)).toBe(top);
 });

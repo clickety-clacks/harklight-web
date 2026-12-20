@@ -80,6 +80,7 @@ type Page = 'inbox' | 'settings' | 'connect-agent';
 
 interface HistoryPane {
   threadScope?: ThreadScope;
+  threadSelection?: string | null;
   questions?: boolean;
   shown?: boolean;
   selected?: string | null;
@@ -205,7 +206,7 @@ function AccountApp(props: AppProps) {
     const state = history.state as HistoryPane | null;
     return (state?.fyi || state?.progress || state?.threadScope) && state.selected ? state : null;
   });
-  const [threadSelection, setThreadSelection] = useState<string | null>(restoredFyi?.selected ?? null);
+  const [threadSelection, setThreadSelection] = useState<string | null>((history.state as HistoryPane | null)?.threadSelection ?? restoredFyi?.selected ?? null);
   const [threadScope, setThreadScope] = useState<ThreadScope | undefined>(() => (history.state as HistoryPane | null)?.threadScope);
   const [tab, setTab] = useState<Tab>(restoredFyi?.tab ?? 'inbox');
   const [orders, setOrders] = useState<Record<Tab, ListOrder>>({ inbox: 'priority', replied: 'priority' });
@@ -300,6 +301,14 @@ function AccountApp(props: AppProps) {
       setShowQuestions(!!config.flags.waitingQuestions && !!(history.state as HistoryPane | null)?.questions);
       let st = history.state as HistoryPane | null;
       setThreadScope(st?.threadScope);
+      if (st?.threadScope) {
+        const member = st.selected ?? current.current.selected ?? st.threadSelection ?? null;
+        setThreadSelection(member);
+        if (!st.selected) {
+          st = { ...st, threadSelection: member };
+          history.replaceState(st, '', location.href);
+        }
+      }
       const now = current.current;
       // Closing a list stays on its tab, whatever the step before it has become.
       const stay = closingTab.current;
@@ -358,7 +367,10 @@ function AccountApp(props: AppProps) {
     const progressBack = p === 'inbox' && progress && sel
       ? chat ? previous?.progressBack && previous.progressBack + 1 : 1
       : undefined;
-    history.pushState({ threadScope: scope, selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget, shown, ...(progress ? { progress, progressBack } : {}) }, '', withAccount(`${base}/${p}`, account));
+    if (scope && !previous?.selected && sel) history.replaceState({ ...previous, threadSelection: sel }, '', location.href);
+    const writeHistory = scope && previous?.selected && !chat && !previous.chat && p === 'inbox' && layout !== 'phone'
+      ? history.replaceState.bind(history) : history.pushState.bind(history);
+    writeHistory({ threadScope: scope, threadSelection: sel ?? previous?.threadSelection, selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget, shown, ...(progress ? { progress, progressBack } : {}) }, '', withAccount(`${base}/${p}`, account));
     setPage(p);
     setShowQuestions(false);
     setShowFyi(fyi);
@@ -424,11 +436,11 @@ function AccountApp(props: AppProps) {
     if (dropOnNarrow) {
       setChatWanted(false);
       // The step that opened it no longer shows it, so stepping back to it must not either.
-      const st = history.state as { chat?: boolean; fyi?: boolean } | null;
+      const st = history.state as HistoryPane | null;
       if (st?.chat) {
-        history.replaceState({ ...st, chat: false }, '', location.href);
+        if (!st.threadScope) history.replaceState({ ...st, chat: false }, '', location.href);
         // Come back to the FYI detail so the next Back goes to the FYI list.
-        if (st.fyi) history.back();
+        if (st.fyi || st.threadScope) history.back();
       }
       if (document.activeElement === document.body || !document.activeElement) {
         document.querySelector<HTMLElement>('.detail .msg-title')?.focus();
@@ -543,6 +555,9 @@ function AccountApp(props: AppProps) {
     setViaReply(false);
   };
   const chatVisible = !!message && !oneWay && chatWanted && !dropOnNarrow;
+  useLayoutEffect(() => {
+    if (message && page === 'inbox' && !chatVisible) document.querySelector<HTMLElement>('.detail .msg-title')?.focus({ preventScroll: true });
+  }, [selected, !!message, page, chatVisible]);
   const focusItem = message?.v2?.item_id;
   useEffect(() => {
     if (!config.flags.webClient || !s.loaded || page === 'connect-agent') return;
@@ -597,7 +612,7 @@ function AccountApp(props: AppProps) {
     const scope = m?.v2?.thread ? { sender: m.sender_id, name: m.v2.thread } : undefined;
     if (scope) {
       setThreadScope(scope);
-      if (layout === 'phone') history.pushState({ selected: null, tab, threadScope: scope }, '', location.href);
+      history.pushState({ selected: null, tab, threadScope: scope, threadSelection: key }, '', location.href);
     }
     go('inbox', key, false, false, false, undefined, false, false, fromList(key), scope);
   });
@@ -890,7 +905,7 @@ function AccountApp(props: AppProps) {
     />
   );
 
-  const threadList = threadScope && <ThreadList scope={threadScope} messages={s.messages} selected={selected ?? threadSelection}
+  const threadList = threadScope && <ThreadList scope={threadScope} active={!message || layout !== 'phone'} focusMember={!message} messages={s.messages} selected={selected ?? threadSelection}
     open={(key) => go('inbox', key, false)} back={backToInbox} />;
   const inboxPane = <><div class="inbox-preserved" hidden={!!threadScope}>{list}</div>{threadList}</>;
 

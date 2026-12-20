@@ -119,7 +119,7 @@ export const InboxList = memo(function InboxList(props: {
   // short tab cannot be scrolled to ask for more).
   useEffect(() => {
     const el = list.current;
-    if (el && props.morePages && el.scrollHeight - el.clientHeight < 80) props.onNearEnd();
+    if (el && el.clientHeight > 0 && props.morePages && el.scrollHeight - el.clientHeight < 80) props.onNearEnd();
   });
   const onDismissFocus = useCallback((button: HTMLButtonElement) => {
     const row = button.closest<HTMLElement>('.row-with-actions');
