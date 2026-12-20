@@ -309,3 +309,22 @@ test('a signed-out notification offers explicit sign-in without passing the inte
   await page.getByRole('link', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/devices$/);
 });
+
+test('opening the app asks an installed worker to update', async ({ page }) => {
+  await enableFeature(page);
+  await page.addInitScript(() => {
+    const update = ServiceWorkerRegistration.prototype.update;
+    ServiceWorkerRegistration.prototype.update = function () {
+      sessionStorage.setItem('worker-updates', String(Number(sessionStorage.getItem('worker-updates')) + 1));
+      return update.call(this);
+    };
+  });
+  const updates = () => page.evaluate(() => Number(sessionStorage.getItem('worker-updates')));
+  await page.goto('/inbox');
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  // A browser without the worker is left alone.
+  expect(await updates()).toBe(0);
+  await page.evaluate(async () => { await navigator.serviceWorker.register('/app/push-worker.js', { scope: '/app/' }); });
+  await page.reload();
+  await expect.poll(updates).toBe(1);
+});
