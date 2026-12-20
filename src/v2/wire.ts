@@ -615,6 +615,8 @@ export function readBatchChange(v: unknown): Change | null {
 export interface Me {
   sharedMessages: boolean;
   choiceNotes: boolean;
+  /** Files can be placed in message and Chat text (attachment:N). */
+  messageFiles: boolean;
   progressDismissal: boolean;
   /** The Server offers Seen (viewed) per item on this connection. */
   viewed: boolean;
@@ -653,6 +655,7 @@ export function readMe(v: unknown): Me | null {
   return {
     sharedMessages: obj(o.features)?.shared_messages === true,
     choiceNotes: obj(o.features)?.choice_notes === true,
+    messageFiles: obj(o.features)?.message_files === true,
     progressDismissal: obj(o.features)?.progress_dismissal === true,
     viewed: (api?.version ?? '') >= SEEN_VERSION && obj(o.features)?.seen === true,
     bulkProgressDismissal: obj(o.features)?.bulk_progress_dismissal === true && obj(o.features)?.progress_dismissal === true,

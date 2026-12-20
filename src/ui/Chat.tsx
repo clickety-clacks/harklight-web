@@ -3,11 +3,13 @@ import { useDateBoundary } from './useDateBoundary';
 import { chatTime, chatTimedOut, viaSuffix } from '../state/message';
 import { isIncomingReply, isOwnTurn } from '../v2/model';
 import type { Ref } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { captionOf, type Caption } from '../state/caption';
 import type { ChatSend, HeldMessage, PickedFile, Thread, Turn } from '../state/types';
 import { formatSize } from './format';
 import { FileRow } from './FileRow';
+import { InlineFiles, PlacedBody, usePlaced } from './PlacedBody';
+import { insertRef, removeRefs } from '../state/attachmentRefs';
 import { Icon } from './Icon';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
 import { fadeIn, morph, morphing, riseIn, snap, type Snap, following, followBottom, toBottom, followSend, isGliding, stopped } from './motion';
@@ -134,6 +136,7 @@ function ConversationTurn(p: {
   const mine = isOwnTurn(turn);
   const info = useInfoFade(mine && !!p.fresh);
   const arrived = useRef<HTMLDivElement>(null);
+  const { parts, on } = usePlaced(turn.text);
   useLayoutEffect(() => {
     if (p.arrival !== undefined && arrived.current) riseIn(arrived.current, p.arrival);
   }, []);
@@ -149,12 +152,35 @@ function ConversationTurn(p: {
     <div ref={(el) => { (info as { current: HTMLDivElement | null }).current = el; (arrived as { current: HTMLDivElement | null }).current = el; if (p.turnRef) (p.turnRef as { current: HTMLDivElement | null }).current = el; }} class={mine ? 'turn turn--me' : 'turn'}
       data-turn={turn.id} data-seq={isIncomingReply(turn) && turn.seq !== null ? turn.seq : undefined}>
       <span class="who">{mine ? 'You' : whoLabel(turn, p.sender)}{turn.postedAt != null && <span class="when">{` · ${chatTime(turn.postedAt)}`}</span>}</span>
-      <span class="turn-text"><Markdown text={turn.text} /></span>
-      {turn.files.map((f, i) => (
-        <FileRow key={`${i}\u0000${f.name}`} file={f} download={p.attachments} fileHref={p.fileHref} />
-      ))}
+      {parts ? (
+        <PlacedBody parts={parts} textClass="turn-text" files={turn.files} download={p.attachments} fileHref={p.fileHref} />
+      ) : (
+        <>
+          <span class="turn-text"><Markdown text={turn.text} attachments={on} /></span>
+          {turn.files.map((f, i) => (
+            <FileRow key={`${i}\u0000${f.name}`} file={f} download={p.attachments} fileHref={p.fileHref} />
+          ))}
+        </>
+      )}
       {mine && <TurnCaption caption={captionOf(turn, p.turns, p.availability)} />}
     </div>
+  );
+}
+
+/** A send not yet taken: its text, and its files by name. */
+function PendingBody(p: { send: ChatSend; fileHref: ChatProps['fileHref']; onRemove?: (fileId: string) => void }) {
+  const s = p.send;
+  const { parts, on } = usePlaced(s.text);
+  const files = s.files.map((f) => ({ name: f.name, size: f.size }));
+  const remove = p.onRemove && ((i: number) => () => p.onRemove!(s.files[i].id));
+  if (parts) return <PlacedBody parts={parts} textClass="turn-text" files={files} download={false} fileHref={p.fileHref} onRemove={remove} />;
+  return (
+    <>
+      <span class="turn-text"><Markdown text={s.text} attachments={on} /></span>
+      {files.map((f, i) => (
+        <FileRow key={s.files[i].id} file={f} download={false} fileHref={p.fileHref} onRemove={remove?.(i)} />
+      ))}
+    </>
   );
 }
 
@@ -237,6 +263,7 @@ export function Chat(p: ChatProps) {
     save({ ...draft.current, files: f });
   };
   const [error, setError] = useState<string | null>(null);
+  const inline = !!useContext(InlineFiles) && p.attachments;
   const picker = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -369,6 +396,22 @@ export function Chat(p: ChatProps) {
     arrivals.current.clear(); // each arrival is told to its turn once, as it mounts; a turn mounted again later is not new
   });
 
+  /** Puts a reference to a picked file where the cursor is in the message. */
+  const place = (index: number) => {
+    const el = field.current;
+    if (!el) return;
+    const next = insertRef(el.value, el.selectionStart, index + 1, files[index].name);
+    setText(next.text);
+    el.value = next.text;
+    el.focus();
+    el.setSelectionRange(next.caret, next.caret);
+  };
+
+  const removeFile = (index: number) => {
+    if (inline) setText(removeRefs(field.current?.value ?? text, index + 1));
+    setFiles(files.filter((_, i) => i !== index));
+  };
+
   const submit = () => {
     // Read the field itself: a fast Enter can arrive before the re-render.
     const body = field.current?.value ?? text;
@@ -425,11 +468,7 @@ export function Chat(p: ChatProps) {
         {pending.map((s) => (
           <div key={s.op_id} class="turn turn--me" data-op={s.op_id}>
             <span class="who">You</span>
-            <span class="turn-text"><Markdown text={s.text} /></span>
-            {s.files.map((f) => (
-              <FileRow key={f.id} file={{ name: f.name, size: f.size }} download={false} fileHref={p.fileHref}
-                onRemove={s.state === 'failed' && p.onRemovePendingFile ? () => p.onRemovePendingFile?.(s.op_id, f.id) : undefined} />
-            ))}
+            <PendingBody send={s} fileHref={p.fileHref} onRemove={s.state === 'failed' && p.onRemovePendingFile ? (id) => p.onRemovePendingFile?.(s.op_id, id) : undefined} />
             <span ref={statusFade(s.state)} class={s.state === 'failed' ? 'turn-st turn-st--bad' : 'turn-st'}>
               {s.state === 'sending' && 'Sending'}
               {s.state === 'sent' && 'Sent'}
@@ -470,13 +509,14 @@ export function Chat(p: ChatProps) {
         <div class="composer-wrap">
           {files.length > 0 && (
             <div class="pending-files">
-              {files.map((f) => (
+              {files.map((f, i) => (
                 <FileRow
                   key={f.id}
                   file={{ name: f.name, size: f.size }}
                   download={false}
                   fileHref={p.fileHref}
-                  onRemove={() => setFiles(files.filter((x) => x.id !== f.id))}
+                  onPlace={inline ? () => place(i) : undefined}
+                  onRemove={() => removeFile(i)}
                 />
               ))}
             </div>

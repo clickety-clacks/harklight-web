@@ -259,6 +259,7 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
   let webClient = !flags.includes('customer-off');
   let attachments = flags.includes('attachments');
   let progressSeen = flags.includes('progress-seen');
+  let inlineFiles = flags.includes('inline-files');
   let viteServer = null;
   if (vite) {
     const { createServer: createVite } = await import('vite');
@@ -274,7 +275,7 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
       if (p === '/app/config.json')
         return json(res, 200, {
           accountInfoPath: accounts ? '/api/profile' : '/__fake/me',
-          flags: { webClient, attachments, answerForms: flags.includes('answer-forms'), fyiInbox: flags.includes('fyi-inbox'), progressSeen,
+          flags: { webClient, attachments, inlineFiles, answerForms: flags.includes('answer-forms'), fyiInbox: flags.includes('fyi-inbox'), progressSeen,
             ...(accounts ? { severalAccounts: accounts.on, browserPush: accounts.browserPush } : {}) },
         });
       let answering = world;
@@ -345,7 +346,13 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
       case 'progress-seen-flag':
         progressSeen = body.on !== false;
         return json(res, 200, { ok: true });
+      case 'inline-files':
+        // The web flag and the Server's features.message_files, set apart.
+        inlineFiles = body.flag !== false;
+        world.messageFiles = body.server !== false;
+        return json(res, 200, { ok: true });
       case 'reset':
+        inlineFiles = flags.includes('inline-files');
         webClient = !flags.includes('customer-off');
         attachments = flags.includes('attachments');
         progressSeen = flags.includes('progress-seen');
@@ -424,7 +431,7 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
       case 'state':
         return json(res, 200, { heldAnswers: world.held?.length ?? 0, lastAnswer: world.lastAnswer ?? null, lastDiscussion: world.lastDiscussion ?? null, opens: world.opens ?? 0, answerFrames: world.answerFrames ?? [], feeds: v2Feeds(world), feedOpens: world.feedOpens ?? [], v2Uploads: world.v2Uploads ?? [], replays: world.replays ?? 0, v2Rev: world.v2?.rev ?? 0, focusReports: world.focusReports ?? [] });
       case 'send': {
-        const m = addMessage(world, { created_at: Date.now(), ...body.message }, { chat: body.chat });
+        const m = addMessage(world, { created_at: Date.now(), ...body.message }, { chat: body.chat, files: body.files });
         if (body.shared) {
           m.shared = body.shared;
           m.answerSpeaker = world.sharedViewer;

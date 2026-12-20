@@ -1,3 +1,4 @@
+import { removeRefs } from '../state/attachmentRefs';
 import { answerForm, canReplyToChat, canStartChatSend, fyiSeen, isProgress, seenKeepsOpen } from '../state/message';
 // The tab's session with Harklight Server over client API v2, behind the
 // store and the actions the UI calls:
@@ -663,6 +664,7 @@ export class V2Session {
         // The answer-screen limits the Server publishes; the web's own generous set otherwise.
         const ui1 = parseUi1Limits(me.answerUiLimits);
         s.choiceNotes = me.choiceNotes;
+        s.messageFiles = me.messageFiles;
         s.ui1Selections = me.ui1Selections;
         s.progressDismissal = me.progressDismissal;
         s.personSeen = me.viewed;
@@ -1441,7 +1443,10 @@ export class V2Session {
     const send = this.store.state.chatSends.find((c) => c.op_id === opId && c.state === 'failed');
     if (!send || !send.files.some((f) => f.id === fileId)) return;
     const remaining = send.files.filter((f) => f.id !== fileId);
-    if (remaining.length === 0 && send.text.trim() === '') {
+    // Later files move down, and the text's references with them.
+    const text = this.store.state.messageFiles && this.deps.config.flags.inlineFiles
+      ? removeRefs(send.text, send.files.findIndex((f) => f.id === fileId) + 1) : send.text;
+    if (remaining.length === 0 && text.trim() === '') {
       this.discardChat(opId);
       return;
     }
@@ -1455,7 +1460,7 @@ export class V2Session {
     // Changing the reply body creates a new intent. Retain the other uploads.
     const replacement = newKey();
     if (files) this.chatFiles.set(replacement, files);
-    this.updateSend(opId, { op_id: replacement, files: remaining, lookalike: undefined });
+    this.updateSend(opId, { op_id: replacement, text, files: remaining, lookalike: undefined });
   }
 
   private updateSend(opId: string, patch: Partial<ChatSend>): void {

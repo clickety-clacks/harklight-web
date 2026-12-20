@@ -12,6 +12,8 @@ export function FileRow(p: {
   download: boolean;
   fileHref: (uploadId: string) => string | null;
   onRemove?: () => void;
+  /** In the composer: place this file in the message text. */
+  onPlace?: () => void;
 }) {
   const f = p.file;
   const downloadBytes = useContext(DownloadBytes);
@@ -47,6 +49,11 @@ export function FileRow(p: {
         <button type="button" class="dl" onClick={download}>Download</button>
       )}
       {failed && <small role="status">Download failed</small>}
+      {p.onPlace && (
+        <button type="button" class="place" aria-label={`Place ${f.name} in message`} onClick={p.onPlace}>
+          Place
+        </button>
+      )}
       {p.onRemove && (
         <button type="button" class="rm" onClick={p.onRemove}>
           Remove

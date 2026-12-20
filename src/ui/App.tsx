@@ -1,4 +1,5 @@
 import { DownloadBytes } from './FileRow';
+import { InlineFiles } from './PlacedBody';
 import heronNavy from '../brand/heron-navy.svg?no-inline';
 import heronMist from '../brand/heron-mist.svg?no-inline';
 import type { ComponentChildren } from 'preact';
@@ -814,13 +815,15 @@ function AccountApp(props: AppProps) {
     </div>
   );
 
+  const inlineFiles = config.flags.inlineFiles && s.messageFiles ? imageUrl : undefined;
+
   if (config.flags.waitingQuestions && showQuestions && questionDrafts.current) {
-    return <>
+    return <InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={inlineFiles && ((id: string) => session.downloadBytes?.(id))}>
       <QuestionsPage state={s} store={store} session={session} memory={questionDrafts.current}
         notice={notificationNotice} close={() => history.back()} phone={phone} attachments={config.flags.attachments}
         answerForms={config.flags.answerForms} imageUrl={imageUrl} ui1Limits={s.fileLimits?.ui1} />
       {showUrlNotice}
-    </>;
+    </DownloadBytes.Provider></InlineFiles.Provider>;
   }
 
   const sender = message ? senderLabel(message) : '';
@@ -959,7 +962,7 @@ function AccountApp(props: AppProps) {
   const downloadBytes = (id: string) => session.downloadBytes?.(id);
   if (phone) {
     return (
-      <DownloadBytes.Provider value={downloadBytes}>
+      <InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={downloadBytes}>
         <div class="app app--phone">
           {banner}
           {notificationNotice}
@@ -970,12 +973,12 @@ function AccountApp(props: AppProps) {
           {!modal && showUrlNotice}
           {firstAgentPrompt}
         </div>
-      </DownloadBytes.Provider>
+      </DownloadBytes.Provider></InlineFiles.Provider>
     );
   }
 
   return (
-    <DownloadBytes.Provider value={downloadBytes}>
+    <InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={downloadBytes}>
       <div class={`app app--${layout}${chatVisible && panel ? ' app--chat' : ''}`}>
         {list}
         <div class="main-col">
@@ -998,7 +1001,7 @@ function AccountApp(props: AppProps) {
         {!modal && showUrlNotice}
         {firstAgentPrompt}
       </div>
-    </DownloadBytes.Provider>
+    </DownloadBytes.Provider></InlineFiles.Provider>
   );
 }
 

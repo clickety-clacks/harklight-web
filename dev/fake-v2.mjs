@@ -476,6 +476,7 @@ export async function serveV2(req, res, url, w, ctx) {
         retention_days: 30,
       },
       features: { progress_dismissal: w.progressDismissal === true,
+        ...(w.messageFiles ? { message_files: true } : {}),
         ...(w.importance ? { importance_feedback: true } : {}),
         ...(newShapes && w.viewedEnabled ? { seen: true } : {}),
         ...(w.progressReminders ? { progress_reminders: true } : {}),

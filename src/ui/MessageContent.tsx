@@ -6,6 +6,7 @@ import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 import { linkify } from './linkify';
 import { Markdown } from './Markdown';
+import { PlacedBody, usePlaced } from './PlacedBody';
 
 export function MessageHeading({ message, timestamp }: {
   message: HeldMessage;
@@ -61,9 +62,14 @@ function CopyMessageId({ id }: { id: string }) {
 
 export function MessageContent(p: { message: HeldMessage; attachments: boolean; fileHref: (id: string) => string | null }) {
   const text = body(p.message);
+  const progress = isProgress(p.message.payload);
+  const { parts, on } = usePlaced(progress ? '' : text);
+  if (parts) {
+    return <PlacedBody parts={parts} textClass="msg-body" spaced files={p.message.files} download={p.attachments} fileHref={p.fileHref} />;
+  }
   return (
     <>
-      {text && <p class="msg-body">{isProgress(p.message.payload) ? linkify(text) : <Markdown text={text} spaced />}</p>}
+      {text && <p class="msg-body">{progress ? linkify(text) : <Markdown text={text} spaced attachments={on} />}</p>}
       {p.message.files.length > 0 && (
         <div class="files">
           {p.message.files.map((file, i) => (
