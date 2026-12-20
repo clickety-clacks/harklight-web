@@ -31,6 +31,7 @@ export default class ResultReporter implements Reporter {
   private started = new Date().toISOString();
   private finished: string | null = null;
   private broken = false;
+  private omitted: string[] = [];
 
   onBegin(_config: FullConfig, suite: Suite) {
     for (const test of suite.allTests()) {
@@ -49,7 +50,13 @@ export default class ResultReporter implements Reporter {
   onTestEnd(test: TestCase, result: TestResult) {
     const row = this.rows.get(test.id)!;
     if (result.status === 'skipped') {
-      row.detail = 'skipped';
+      const inapplicable = test.annotations.find((annotation) => annotation.type === 'inapplicable');
+      if (inapplicable?.description) {
+        this.rows.delete(test.id);
+        this.omitted.push(`${row.name} left out: ${inapplicable.description}`);
+      } else {
+        row.detail = 'skipped';
+      }
     } else {
       row.status = result.status === 'passed' ? 'pass' : 'fail';
       row.detail = result.status === 'passed' ? '' : (result.error?.message ?? result.status).replace(/\u001b\[[0-9;]*m/g, '').slice(0, 2000);
@@ -97,6 +104,7 @@ export default class ResultReporter implements Reporter {
       started_at: this.started,
       finished_at: this.finished,
       operations,
+      ...(this.omitted.length ? { note: this.omitted.join('\n') } : {}),
       passed: this.finished !== null && !this.broken && operations.every((row) => row.status === 'pass'),
     };
     const path = join(this.out, 'result.json');
