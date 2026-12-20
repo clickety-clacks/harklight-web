@@ -239,7 +239,7 @@ const savedDraftAccounts = (page: Page) => page.evaluate(() => new Promise<IDBVa
   };
 }));
 
-async function abandonAddWithDraft(page: Page) {
+async function startAddWithDraft(page: Page) {
   await row(page, DANA).click();
   await compose(page).fill('Draft in a tab about to close');
   await page.locator('input[type=file]').setInputFiles({
@@ -249,18 +249,25 @@ async function abandonAddWithDraft(page: Page) {
   await page.getByRole('link', { name: 'Sign in to another account' }).click();
   await expect(page).toHaveURL(/\/account\/sign-in\?add=1$/);
   expect(await savedDraftAccounts(page)).toEqual(['dana']);
-  await page.close();
 }
 
-test('opening an account in a fresh tab clears its abandoned draft and file', async ({ page, context }) => {
+test('opening the same account in a second tab leaves the Add draft for its originating tab', async ({ page, context }) => {
   await signInFirst(page);
-  await abandonAddWithDraft(page);
-  const next = await context.newPage();
-  await next.goto('/inbox?account=dana');
-  await row(next, DANA).click();
-  await expect(compose(next)).toHaveValue('');
-  await expect(next.getByText('abandoned.txt')).toHaveCount(0);
-  expect(await savedDraftAccounts(next)).toEqual([]);
+  await startAddWithDraft(page);
+  const other = await context.newPage();
+  await other.goto('/inbox?account=dana');
+  await row(other, DANA).click();
+  await expect(compose(other)).toHaveValue('');
+  await expect(other.getByText('abandoned.txt')).toHaveCount(0);
+  expect(await savedDraftAccounts(other)).toEqual(['dana']);
+
+  await page.getByRole('button', { name: 'Sign in as mara' }).click();
+  await page.getByRole('dialog', { name: 'Name this account' }).getByRole('button', { name: 'Save' }).click();
+  await switchTo(page, 'Northwind');
+  await row(page, DANA).click();
+  await expect(compose(page)).toHaveValue('Draft in a tab about to close');
+  await expect(page.getByText('abandoned.txt')).toBeVisible();
+  expect(await savedDraftAccounts(page)).toEqual([]);
 });
 
 test('signing out of a connected account clears its abandoned draft', async ({ page, context }) => {
@@ -268,7 +275,8 @@ test('signing out of a connected account clears its abandoned draft', async ({ p
   await addSecond(page);
   const other = await context.newPage();
   await other.goto('/inbox?account=dana');
-  await abandonAddWithDraft(other);
+  await startAddWithDraft(other);
+  await other.close();
   await openSettings(page);
   expect(await savedDraftAccounts(page)).toEqual(['dana']);
   const northwind = account(page, 'Northwind');

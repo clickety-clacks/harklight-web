@@ -55,25 +55,22 @@ export async function holdAddAccountDrafts(memories: Iterable<[string, AppMemory
   }
 }
 
-export async function takeAddAccountDrafts(opening?: string): Promise<Map<string, AppMemory>> {
+export async function takeAddAccountDrafts(): Promise<Map<string, AppMemory>> {
   const memories = new Map<string, AppMemory>();
   try {
     const ticket = sessionStorage.getItem(key);
-    if (ticket) sessionStorage.removeItem(key);
-    if (!ticket && !opening) return memories;
+    if (!ticket) return memories;
+    sessionStorage.removeItem(key);
     await update((store) => {
-      if (!ticket) {
-        store.delete(opening!);
-        return;
-      }
       const scan = store.openCursor();
       scan.onsuccess = () => {
         const entry = scan.result;
         if (!entry) return;
-        const id = entry.key as string;
         const saved = entry.value as SavedDraft;
-        if (saved.ticket === ticket) memories.set(id, saved.memory);
-        if (saved.ticket === ticket || id === opening) entry.delete();
+        if (saved.ticket === ticket) {
+          memories.set(entry.key as string, saved.memory);
+          entry.delete();
+        }
         entry.continue();
       };
     });

@@ -100,7 +100,7 @@ async function main() {
     }
     history.replaceState(history.state, '', withAccount(location.pathname + location.search, opening));
   }
-  const memories = await takeAddAccountDrafts(opening);
+  const memories = await takeAddAccountDrafts();
   window.addEventListener('pageshow', (event) => {
     // Back may restore this document with its original drafts still in memory.
     if (event.persisted) {
@@ -114,7 +114,6 @@ async function main() {
     if (shown?.account === id) return;
     if (shown) {
       shown.session.pause();
-      void clearAddAccountDraft(id);
       // Opened once: coming back to this account does not open it again.
       notificationIntent = null;
     }
