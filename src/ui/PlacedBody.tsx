@@ -8,7 +8,10 @@ import { Markdown } from './Markdown';
 
 /** Reads a picture for drawing. Present only while inline files are on: the
  * flag is set and the Server says it has them. */
-export const InlineFiles = createContext<((f: WireFile) => Promise<string | null>) | undefined>(undefined);
+export const InlineFiles = createContext<{
+  picture: (file: WireFile) => Promise<string | null>;
+  revision: (itemId: string, revision: number) => Promise<WireFile[]>;
+} | undefined>(undefined);
 
 /** A picture in its place. Its frame has a fixed height, so nothing moves when
  * the bytes arrive. */
@@ -42,16 +45,22 @@ export function PlacedBody(p: {
   parts: Part[];
   textClass: string;
   files: WireFile[];
+  listedFiles?: WireFile[];
   download: boolean;
   fileHref: (uploadId: string) => string | null;
   spaced?: boolean;
   onRemove?: (index: number) => (() => void) | undefined;
 }) {
-  const load = useContext(InlineFiles)!;
-  const placed = new Set(p.parts.map((part) => (part.kind === 'file' ? part.index - 1 : -1)));
+  const { picture } = useContext(InlineFiles)!;
+  const placed = new Set(p.parts.flatMap((part) => part.kind === 'file' ? [part.index - 1] : []));
+  const placedIds = new Set(p.files.filter((_, i) => placed.has(i)).map((file) => file.file_id));
+
   const row = (file: WireFile, i: number) => (
     <FileRow key={`${i}\u0000${file.name}`} file={file} download={p.download} fileHref={p.fileHref} onRemove={p.onRemove?.(i)} />
   );
+  const listed = p.listedFiles
+    ? p.listedFiles.flatMap((file, i) => placedIds.has(file.file_id) ? [] : [row(file, i)])
+    : p.files.flatMap((file, i) => placed.has(i) ? [] : [row(file, i)]);
   return (
     <>
       {p.parts.map((part, i) => {
@@ -60,12 +69,12 @@ export function PlacedBody(p: {
         if (!file) return <div key={i} class="placed-missing">{part.label ? `${part.label} (attachment not available)` : 'Attachment not available'}</div>;
         return (
           <div key={i} class="placed">
-            {file.file_id && formPictureType(file) && <Picture file={file} label={part.label} load={load} />}
+            {file.file_id && formPictureType(file) && <Picture file={file} label={part.label} load={picture} />}
             {row(file, part.index - 1)}
           </div>
         );
       })}
-      {p.files.some((_, i) => !placed.has(i)) && <div class="files">{p.files.map((file, i) => !placed.has(i) && row(file, i))}</div>}
+      {listed.length > 0 && <div class="files">{listed}</div>}
     </>
   );
 }

@@ -253,6 +253,7 @@ export const ERROR_TOKENS = [
   'retry_later',
   'internal_error',
   'storage_unavailable',
+  'storage_quota_exceeded',
   'payload_too_large',
   'unsupported',
   'account_paused',
@@ -335,6 +336,14 @@ export function readFileRef(v: unknown): FileRef | null {
     sha256: o.sha256,
     ...(typeof o.content_type === 'string' ? { content_type: o.content_type } : {}),
   };
+}
+
+export function readRevisionFiles(v: unknown, expected: number): FileRef[] {
+  const revision = obj(obj(v)?.revision);
+  if (revision?.request_revision !== expected || !Array.isArray(revision.files)) return [];
+  const files = revision.files.map(readFileRef);
+  // Dropping an unreadable row would shift the meaning of later ordinals.
+  return files.every((file): file is FileRef => file !== null) ? files : [];
 }
 
 function readFiles(v: unknown): FileRef[] {

@@ -781,6 +781,13 @@ function AccountApp(props: AppProps) {
 
   // A paused account keeps whatever the tab already holds readable; only when
   // nothing was ever loaded is there nothing to show but the notice.
+  const revisionFiles = useCallback((itemId: string, revision: number) =>
+    session.revisionFiles?.(itemId, revision) ?? Promise.resolve([]), [session]);
+  const inlineFiles = useMemo(() => config.flags.inlineFiles && s.messageFiles ? {
+    picture: imageUrl,
+    revision: revisionFiles,
+  } : undefined, [config.flags.inlineFiles, s.messageFiles, imageUrl, revisionFiles]);
+
   if (s.connection === 'inactive' && !s.loaded) return <AccountNotice config={config} />;
   if (page === 'connect-agent' && integratedConnect) {
     return <>
@@ -814,8 +821,6 @@ function AccountApp(props: AppProps) {
             <a href={config.accountUrl}>Account</a>}</>}
     </div>
   );
-
-  const inlineFiles = config.flags.inlineFiles && s.messageFiles ? imageUrl : undefined;
 
   if (config.flags.waitingQuestions && showQuestions && questionDrafts.current) {
     return <InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={inlineFiles && ((id: string) => session.downloadBytes?.(id))}>

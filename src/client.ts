@@ -3,7 +3,7 @@
 
 import type { OpenContext } from './state/importance';
 import type { State } from './state/store';
-import type { ChatSend, HeldMessage, Json } from './state/types';
+import type { ChatSend, HeldMessage, Json, WireFile } from './state/types';
 import type { FocusScreen } from './v2/focus';
 import type { NotificationOpenResult } from './v2/browserPush';
 
@@ -50,5 +50,6 @@ export interface ClientSession {
   /** Where a file is downloaded from, by the id the message carries. */
   fileHref(id: string, shared?: boolean): string | null;
   downloadBytes?(id: string): Promise<ArrayBuffer> | undefined;
+  revisionFiles?(itemId: string, revision: number): Promise<WireFile[]>;
   pictureBytes(id: string): Promise<ArrayBuffer>;
 }

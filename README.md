@@ -14,7 +14,13 @@ It holds no credentials of its own.
 With the `inlineFiles` flag on and a Server that offers it, a Markdown image or
 link to `attachment:N` that is a paragraph of its own shows that revision's or Chat
 entry's Nth file in that place: supported pictures are drawn, other files are
-download cards. The chat composer's Place button adds one for a picked file.
+download cards. The chat composer's Place button adds one for a picked file. The browser reads
+the message revision's own files for placement and keeps inherited files
+available in the ordinary file list.
+
+If the Server refuses a Chat attachment because storage is full, the failed
+send keeps its text and files for retry. The billing link appears when the
+Server supplies it for someone who can manage the Hosted subscription.
 
 When an agent shows a URL through Harklight Focus, the focused browser tab opens
 it in a new tab. If the browser blocks the pop-up, Harklight displays a link you

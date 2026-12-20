@@ -2,6 +2,7 @@
 // authorizes it, writes carry an Idempotency-Key, and every failure is turned
 // into one shape (status, token, Request-Id) and recorded in the error log.
 
+import { httpsUrl, sameOriginPath } from '../config';
 import { parse, stringify } from '../state/json';
 import type { ErrorDetails, ErrorLog } from './errorLog';
 import { API_VERSION } from './version';
@@ -27,6 +28,7 @@ export class ApiError extends Error {
     /** From Retry-After, on a 503. */
     readonly retryAfterMs: number | null,
     readonly field: string | null,
+    readonly quota?: { message?: string; billingUrl?: string },
   ) {
     super(`${status} ${token}`);
   }
@@ -145,7 +147,11 @@ export async function call(deps: ApiDeps, path: string, o: CallOptions): Promise
   // A 5xx with no contract body comes from something in front of the Server
   // (a proxy while it restarts): treated like no response, retried.
   const retryable = token !== 'internal_error' && (typeof e.retryable === 'boolean' ? e.retryable : res.status >= 500);
-  const error = new ApiError(res.status, token, id, retryable, token === 'internal_error' ? null : retryAfter(res), typeof e.field === 'string' ? e.field : null);
+  const quota = res.status === 409 && token === 'storage_quota_exceeded' ? {
+    message: typeof e.message === 'string' ? e.message : undefined,
+    billingUrl: sameOriginPath(e.billing_url) || httpsUrl(e.billing_url) ? e.billing_url : undefined,
+  } : undefined;
+  const error = new ApiError(res.status, token, id, retryable, token === 'internal_error' ? null : retryAfter(res), typeof e.field === 'string' ? e.field : null, quota);
   if (token === 'internal_error') {
     if (o.automatic) deps.internalFaults?.set(faultKey, error);
     deps.onInternalError?.(faultKey, details);

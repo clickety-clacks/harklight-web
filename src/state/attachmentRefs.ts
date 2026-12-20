@@ -15,27 +15,37 @@ const REF = /^attachment:([1-9][0-9]*)$/;
 const words = (node: Child): string =>
   'value' in node ? node.value : node.type === 'image' ? node.alt ?? '' : 'children' in node ? (node.children as Child[]).map(words).join('') : '';
 
+function references(text: string) {
+  if (!text.includes('attachment:')) return [];
+  return fromMarkdown(text).children.flatMap((block) => {
+    // Only a top-level paragraph: a reference in code, a list or a quote is text.
+    if (block.type !== 'paragraph' || block.children.length !== 1) return [];
+    const [node] = block.children;
+    if (node.type !== 'image' && node.type !== 'link') return [];
+    const ref = REF.exec(node.url);
+    if (!ref) return [];
+    return [{
+      index: Number(ref[1]),
+      label: node.type === 'image' ? node.alt ?? '' : words(node),
+      start: node.position!.start.offset!,
+      end: node.position!.end.offset!,
+    }];
+  });
+}
+
 /** The text cut at the references that are paragraphs of their own. */
 export function placedParts(source: string): Part[] {
   const text = source.replace(/\r\n?/g, '\n');
-  if (!text.includes('](attachment:')) return [{ kind: 'text', text }];
   const parts: Part[] = [];
   let done = 0;
   const addText = (to: number) => {
     const between = text.slice(done, to).replace(/^\s*\n|\n\s*$/g, '');
     if (between.trim()) parts.push({ kind: 'text', text: between });
   };
-  // Only a top-level paragraph: a reference in code, a list or a quote is text.
-  for (const block of fromMarkdown(text).children) {
-    if (block.type !== 'paragraph') continue;
-    // The whole paragraph is the one reference.
-    const [node, ...rest] = block.children;
-    if (rest.length || (node.type !== 'image' && node.type !== 'link')) continue;
-    const ref = REF.exec(node.url);
-    if (!ref) continue;
-    addText(block.position!.start.offset!);
-    parts.push({ kind: 'file', index: Number(ref[1]), label: node.type === 'image' ? node.alt ?? '' : words(node) });
-    done = block.position!.end.offset!;
+  for (const { index, label, start, end } of references(text)) {
+    addText(start);
+    parts.push({ kind: 'file', index, label });
+    done = end;
   }
   addText(text.length);
   return parts;
@@ -52,8 +62,24 @@ export function insertRef(text: string, at: number, index: number, name: string)
 /** The text after the Nth file is taken out of the list: its references go, and
  * later ones move down with their files. */
 export function removeRefs(text: string, index: number): string {
-  return text.replace(/!?\[((?:\\.|[^\\[\]])*)\]\(attachment:([1-9][0-9]*)\)/g, (all, label: string, n: string) => {
-    if (Number(n) === index) return label.replace(/\\(.)/g, '$1');
-    return Number(n) > index ? all.replace(/\d+\)$/, `${Number(n) - 1})`) : all;
-  });
+  let edited = text;
+  for (const ref of references(text).reverse()) {
+    if (ref.index < index) continue;
+    const marker = text.slice(ref.start, ref.end);
+    // Keep the original label and optional title. Match the closing bracket
+    // of the label by skipping escapes and following nested brackets.
+    let depth = 0;
+    let labelEnd = 0;
+    for (const match of marker.matchAll(/\\[\s\S]|[\[\]]/g)) {
+      if (match[0] === '[') depth++;
+      if (match[0] === ']' && --depth === 0) {
+        labelEnd = match.index;
+        break;
+      }
+    }
+    const replacement = ref.index === index ? ref.label :
+      marker.slice(0, labelEnd) + marker.slice(labelEnd).replace(/^(\]\(\s*<?)[^\s>)]+/, `$1attachment:${ref.index - 1}`);
+    edited = edited.slice(0, ref.start) + replacement + edited.slice(ref.end);
+  }
+  return edited;
 }

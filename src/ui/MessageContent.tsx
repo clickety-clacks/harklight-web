@@ -1,12 +1,12 @@
 import { useDateBoundary } from './useDateBoundary';
-import { useEffect, useState } from 'preact/hooks';
+import { useContext, useEffect, useState } from 'preact/hooks';
 import { body, chatTime, initials, isProcessNotice, isProgress, messageType, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
-import type { HeldMessage } from '../state/types';
+import type { HeldMessage, WireFile } from '../state/types';
 import { FileRow } from './FileRow';
 import { Icon } from './Icon';
 import { linkify } from './linkify';
 import { Markdown } from './Markdown';
-import { PlacedBody, usePlaced } from './PlacedBody';
+import { InlineFiles, PlacedBody, usePlaced } from './PlacedBody';
 
 export function MessageHeading({ message, timestamp }: {
   message: HeldMessage;
@@ -64,8 +64,22 @@ export function MessageContent(p: { message: HeldMessage; attachments: boolean; 
   const text = body(p.message);
   const progress = isProgress(p.message.payload);
   const { parts, on } = usePlaced(progress ? '' : text);
-  if (parts) {
-    return <PlacedBody parts={parts} textClass="msg-body" spaced files={p.message.files} download={p.attachments} fileHref={p.fileHref} />;
+  const read = useContext(InlineFiles)?.revision;
+  const itemId = p.message.v2?.item_id;
+  const revision = p.message.revision;
+  const [manifest, setManifest] = useState<{ read: typeof read; itemId: string; revision: number; files: WireFile[] }>();
+  useEffect(() => {
+    if (!parts || !read || !itemId) return;
+    let current = true;
+    void read(itemId, revision).catch(() => []).then((files) => {
+      if (current) setManifest({ read, itemId, revision, files });
+    });
+    return () => { current = false; };
+  }, [parts, read, itemId, revision]);
+
+  if (parts && manifest && manifest.read === read && manifest.itemId === itemId && manifest.revision === revision) {
+    return <PlacedBody parts={parts} textClass="msg-body" spaced files={manifest.files}
+      listedFiles={p.message.files} download={p.attachments} fileHref={p.fileHref} />;
   }
   return (
     <>

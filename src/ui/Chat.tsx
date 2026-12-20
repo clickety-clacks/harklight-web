@@ -476,7 +476,15 @@ export function Chat(p: ChatProps) {
               {s.state === 'failed' && (
                 <>
                   <Icon name="warn" />
-                  {s.reason?.startsWith('upload_cap_exceeded') ? 'Not sent. A file is over the size limit.' : 'Not sent.'}
+                  {s.quota ? (
+                    <>
+                      {'Not sent. '}
+                      {s.quota.message || (s.quota.billingUrl
+                        ? 'Attachment storage is full.'
+                        : 'Attachment storage is full. Contact your administrator.')}
+                      {s.quota.billingUrl && <> <a href={s.quota.billingUrl} target="_blank" rel="noopener">Plan and billing</a></>}
+                    </>
+                  ) : s.reason?.startsWith('upload_cap_exceeded') ? 'Not sent. A file is over the size limit.' : 'Not sent.'}
                   {p.paused || s.reason === 'inactive_account' ? (
                     ' Messages are paused for this account.'
                   ) : closed ? null : (
