@@ -56,12 +56,26 @@ feed's 25 s heartbeat.
 | `POST /sign-out` | sign-out form (`confirm=sign_out`) |
 | `GET /api/profile` | the account's display name, `{"display_name": ...}` (`accountInfoPath`) |
 | `GET /account/web-settings.json` | hosted only: `{"admin_url": "/account/..." or null}` (`webSettingsPath`); a path under `/account/` shows an Admin button in the Settings header, anything else (null, 401, an error) shows nothing |
+| `GET /v2/browser-accounts` | only with `severalAccounts`: the accounts signed in in this browser, `{"accounts":[{"person_id","display_name","signed_in_as","waiting"}]}`. Reading it also keeps the newest sign-in under its own account |
 
 Pages it links to: `/connections`, `/devices` (when a sign-in ends), `/components`, the hosted account page.
 
 For browser push, the proxy passes `Harklight-Push-Session` with PUT and
 DELETE. The client sends the opaque `session_guard` from the subscription
 response so the Server can identify a change of browser session before writing.
+
+### Several accounts
+
+With `severalAccounts` on, each tab shows one account, named by `?account=<person id>`
+in its address. Every request names it too: the `Harklight-Account` header, or
+`?account=` on the live feed, file links, `/sign-out` and the pages the site links
+to. The answer for an account that is not signed in is `401`, never another
+account's. The proxy passes the header to the Server. Hosted returns a sign-in to
+`/inbox?account=<person id>`, and a notification carries `person_id`. A site with
+the flag off names no account and ignores the one in the address.
+
+`waiting` is the account's `counts.unseen`: open messages, other than Progress,
+whose current version the person has not seen. The iPhone app shows the same number.
 
 ## `config.json`
 
@@ -75,6 +89,7 @@ the control that leads there.
 | `apiPath` | `/v2` (Harklight client API v2) |
 | `signOutPath` | `/sign-out` |
 | `sessionEndedPath` | `/devices` (a Server page that sends a signed-out browser to hosted sign-in) |
+| `addAccountPath` | `/account/sign-in?add=1`: hosted sign-in that keeps the accounts already signed in, used only with `severalAccounts` |
 | `accountUrl` | `/account/` |
 | `billingUrl` | `/account/billing`; `null`, empty or an empty `accountUrl` hides the Plan and billing row |
 | `componentsPath` | `/components`. Set to `/connect-agent` for the integrated setup route. |
@@ -87,6 +102,7 @@ the control that leads there.
 | `flags.attachments` | `false`: no attach control; files show name and size only |
 | `flags.fyiInbox` | `true`: FYIs are grouped into an Inbox summary and a full list; `false` lists them as ordinary messages |
 | `flags.browserPush` | `false`: question notifications require deployment opt-in, Server support, and the person's explicit browser opt-in |
+| `flags.severalAccounts` | `false`: one account. `true` needs the Server's and Hosted's parts live; never on a self-hosted site |
 
 A tester can preview the web client, custom forms, attachments and FYI Inbox
 by opening `/inbox#preview`. `#preview-off` restores the deployment settings.

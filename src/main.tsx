@@ -3,15 +3,48 @@ import '@fontsource/fraunces/400.css';
 import './ui/theme.css';
 import './ui/app.css';
 import { render } from 'preact';
-import { applyPreview, loadConfig } from './config';
+import { accountConfig, accountFetch, accountInAddress, Accounts, withAccount } from './accounts';
+import { applyPreview, loadConfig, type Config } from './config';
 import { V2Session, type EventSourceLike } from './v2/session';
-import { takeNotificationIntent, updatePushWorker } from './v2/browserPush';
+import { registerEveryAccount, takeNotificationIntent, updatePushWorker } from './v2/browserPush';
 import { Store } from './state/store';
-import { App, NotYet } from './ui/App';
+import { App, appMemory, NotYet, type AccountSwitch } from './ui/App';
+import { NotConnected } from './ui/NotConnected';
 import { setProgressPage } from './state/inbox';
+
+const root = () => document.getElementById('app')!;
+
+/** One account's messages, connection and unsent text in this tab. Null: the only account. */
+function openAccount(deployment: Config, account: string | null, ended: (config: Config) => void) {
+  const config = account ? accountConfig(deployment, account) : deployment;
+  const store = new Store();
+  const request = accountFetch(account);
+  // Harklight client API v2: fetch reads, one change feed, idempotent writes.
+  const session = new V2Session({
+    config,
+    store,
+    account,
+    fetch: request,
+    // Same origin: the sign-in cookie goes with it.
+    eventSource: (url) => new EventSource(url) as unknown as EventSourceLike,
+    onSessionEnded: () => ended(config),
+  });
+  if (config.accountInfoPath) {
+    request(config.accountInfoPath, { credentials: 'same-origin', redirect: 'manual' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j && typeof j.display_name === 'string') store.update((s) => (s.displayName = j.display_name));
+      })
+      .catch(() => undefined);
+  }
+  return { account, config, store, session, memory: appMemory() };
+}
+
+type Opened = ReturnType<typeof openAccount>;
 
 async function main() {
   let config = await loadConfig();
+  const named = accountInAddress();
   try {
     config = applyPreview(config, location.hash, localStorage);
   } catch {
@@ -24,43 +57,87 @@ async function main() {
   });
   if (!config.flags.webClient) {
     // Off: no connection, no actions; only a notice.
-    render(<NotYet config={config} />, document.getElementById('app')!);
+    render(<NotYet config={config} />, root());
     return;
   }
   setProgressPage(!!config.flags.progressSeen);
   if (config.flags.browserPush) void updatePushWorker();
-  const store = new Store();
-  const notificationIntent = config.flags.browserPush ? takeNotificationIntent() : null;
+  let notificationIntent = config.flags.browserPush ? takeNotificationIntent() : null;
   let explicitSignIn = !!notificationIntent;
-  // A Server page: without a sign-in the Server sends the browser to hosted
-  // sign-in (A-3).
-  const onSessionEnded = () => {
-    if (!explicitSignIn) location.assign(config.sessionEndedPath);
+  // Without a sign-in the person goes to hosted sign-in (A-3).
+  const onSessionEnded = (at: Config) => {
+    if (!explicitSignIn) location.assign(at.sessionEndedPath);
   };
-  // Harklight client API v2: fetch reads, one change feed, idempotent writes.
-  const session = new V2Session({
-    config,
-    store,
-    fetch: (...a) => fetch(...a),
-    // Same origin: the sign-in cookie goes with it.
-    eventSource: (url) => new EventSource(url) as unknown as EventSourceLike,
-    onSessionEnded,
-  });
-  if (config.accountInfoPath) {
-    fetch(config.accountInfoPath, { credentials: 'same-origin', redirect: 'manual' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j && typeof j.display_name === 'string') store.update((s) => (s.displayName = j.display_name));
-      })
-      .catch(() => undefined);
-  }
-  window.addEventListener('online', () => session.nudge());
+  let shown: Opened | undefined;
+  const draw = (now: Opened, accountSwitch?: AccountSwitch) => render(
+    <App key={now.account ?? ''} config={now.config} store={now.store} session={now.session}
+      account={now.account} accountSwitch={accountSwitch} memory={now.memory}
+      notificationIntent={notificationIntent}
+      onNotificationSettled={(needsSignIn) => { explicitSignIn = needsSignIn; }} />, root());
+  window.addEventListener('online', () => shown?.session.nudge());
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') session.nudge(true);
+    if (document.visibilityState === 'visible') shown?.session.nudge(true);
   });
-  session.start();
-  render(<App config={config} store={store} session={session} notificationIntent={notificationIntent}
-    onNotificationSettled={(needsSignIn) => { explicitSignIn = needsSignIn; }} />, document.getElementById('app')!);
+
+  if (!config.flags.severalAccounts) {
+    const only = shown = openAccount(config, null, onSessionEnded);
+    only.session.start();
+    draw(only);
+    return;
+  }
+
+  const accounts = new Accounts(`${config.apiPath}/browser-accounts`);
+  const listed = accounts.refresh();
+  let opening = named;
+  if (!opening) {
+    await listed;
+    opening = accounts.lastUsed();
+    if (!opening) {
+      if (accounts.list) location.assign(config.addAccountPath);
+      else render(<NotConnected />, root());
+      return;
+    }
+    history.replaceState(history.state, '', withAccount(location.pathname + location.search, opening));
+  }
+
+  const opened = new Map<string, Opened>();
+  const show = (id: string) => {
+    if (shown?.account === id) return;
+    if (shown) {
+      shown.session.pause();
+      // Opened once: coming back to this account does not open it again.
+      notificationIntent = null;
+    }
+    const held = opened.get(id);
+    const now = shown = held ?? openAccount(config, id, onSessionEnded);
+    opened.set(id, now);
+    if (held) held.session.resume();
+    else now.session.start();
+    accounts.open(id);
+    draw(now, accountSwitch);
+  };
+  const accountSwitch: AccountSwitch = {
+    accounts,
+    switchTo: (id) => {
+      explicitSignIn = false;
+      history.pushState({ selected: null, tab: 'inbox' }, '', withAccount('/inbox', id));
+      show(id);
+    },
+  };
+  const title = () => {
+    document.title = accounts.several ? `${accounts.name(accounts.current!)} · Harklight` : 'Harklight';
+  };
+  // Back and Forward can reach a page of another account.
+  window.addEventListener('popstate', () => {
+    const id = accountInAddress();
+    if (id) show(id);
+  });
+  show(opening);
+  accounts.subscribe(title);
+  title();
+  if (!await listed) return;
+  accounts.nameAdded();
+  if (config.flags.browserPush && accounts.several) void registerEveryAccount(config.apiPath, accounts.list!.map((a) => a.id));
 }
 
 void main();

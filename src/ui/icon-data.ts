@@ -23,6 +23,7 @@ export const ICONS: Record<string, { viewBox: string; body: string }> = {
   'plus': { viewBox: '0 0 24 24', body: `<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>` },
   'send': { viewBox: '0 0 24 24', body: `<path d="M12 19.5v-15m-6 6 6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` },
   'ext': { viewBox: '0 0 24 24', body: `<path d="M13 5h6v6m0-6-8.5 8.5M10 6H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` },
+  'dots': { viewBox: '0 0 24 24', body: '<g fill="currentColor"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></g>' },
   'chev': { viewBox: '0 0 24 24', body: `<path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>` },
   'back': { viewBox: '0 0 24 24', body: `<path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>` },
   'chat': { viewBox: '0 0 24 24', body: `<path d="M4 6.500A2.500 2.500 0 0 1 6.500 4h11A2.500 2.500 0 0 1 20 6.500v7a2.500 2.500 0 0 1-2.500 2.500H11l-4.500 4v-4A2.500 2.500 0 0 1 4 13.500Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>` },

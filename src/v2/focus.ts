@@ -45,10 +45,12 @@ export class FocusReporter {
   private refresh?: ReturnType<typeof setInterval>;
   private closed = false;
   private openGeneration = 0;
-  private tabs = new FocusTabs(() => this.dispose(), (offer) => void this.openShow(offer));
+  private tabs: FocusTabs;
 
   constructor(private api: Pick<ApiDeps, 'base' | 'fetch' | 'log'>, private deviceName: string,
-    private prepareShow?: (show: Show, owns: () => boolean) => Promise<(() => void) | undefined>) {
+    private prepareShow?: (show: Show, owns: () => boolean) => Promise<(() => void) | undefined>,
+    account: string | null = null) {
+    this.tabs = new FocusTabs(() => this.dispose(), (offer) => void this.openShow(offer), account);
     document.addEventListener('visibilitychange', this.visibilityChanged);
     window.addEventListener('focus', this.foreground);
   }
@@ -191,13 +193,18 @@ export class FocusReporter {
     this.controller?.abort();
   }
 
-  async signOut(): Promise<void> {
+  signOut(): Promise<void> {
+    return this.leave('signed_out');
+  }
+
+  /** The last report: signed out, or this tab now shows another account. */
+  async leave(screen: 'signed_out' | 'not_in_front'): Promise<void> {
     if (this.closed) return;
     this.stopUpdates();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<void>((resolve) => { timer = setTimeout(resolve, SIGN_OUT_TIMEOUT_MS); });
     try {
-      await Promise.race([this.offer({ screen: 'signed_out' }), deadline]);
+      await Promise.race([this.offer({ screen }), deadline]);
     } finally {
       clearTimeout(timer);
       this.dispose();

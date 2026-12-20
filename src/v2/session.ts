@@ -14,6 +14,7 @@ import { answerForm, canReplyToChat, canStartChatSend, fyiSeen, isProgress, seen
 // Writes never wait for the feed: the person can answer and chat while the
 // feed reconnects.
 
+import { withAccount } from '../accounts';
 import type { ShowDestination } from '../client';
 import type { Config } from '../config';
 import { parse } from '../state/json';
@@ -62,6 +63,8 @@ export type EventSourceFactory = (url: string) => EventSourceLike;
 export interface V2Deps {
   config: Config;
   store: Store;
+  /** The account this session is for, where the site holds several. `fetch` must name it too. */
+  account?: string | null;
   fetch: typeof fetch;
   eventSource: EventSourceFactory;
   /** The sign-in ended; the tab must leave for sign-in. */
@@ -228,7 +231,7 @@ export class V2Session {
   /** Where a file is read from. */
   fileHref(fileId: string, shared = false): string | null {
     if (shared) return null;
-    return `${this.deps.config.apiPath}/files/${seg(fileId)}`;
+    return withAccount(`${this.deps.config.apiPath}/files/${seg(fileId)}`, this.deps.account);
   }
 
   // ---------- starting and stopping ----------
@@ -246,6 +249,30 @@ export class V2Session {
     return this.focus?.signOut();
   }
 
+  /**
+   * The tab shows another account now. The feed stops; what the tab holds and
+   * sends already under way stay, and finish as this account.
+   */
+  pause(): void {
+    this.stopped = true;
+    this.left = true;
+    this.retry = null;
+    this.closeFeed();
+    void this.focus?.leave('not_in_front');
+    this.focus = undefined;
+  }
+
+  /** The tab shows this account again: carry on from the cursor. */
+  resume(): void {
+    this.left = false;
+    if (this.store.state.connection === 'inactive') return this.nudge(true);
+    this.stopped = false;
+    this.attempt = 0;
+    if (this.store.state.connection === 'failed') return this.tryAgain();
+    if (this.store.state.loaded) void this.recover();
+    else void this.baseline(false);
+  }
+
   reportFocus(screen: FocusScreen): void {
     if (!this.deps.config.flags.webClient || this.stopped || !this.store.state.loaded) return;
     // Focus failures use the same private log without affecting the UI or feed.
@@ -255,7 +282,7 @@ export class V2Session {
         if (show.target !== 'url') return this.prepareShow(show.item_id, show.target, owns);
         const navigate = this.showNavigation;
         if (navigate && owns() && !this.stopped) return () => navigate({ target: 'url', url: show.url });
-      });
+      }, this.deps.account);
     this.focus.update(screen);
   }
 
@@ -427,6 +454,10 @@ export class V2Session {
     }
     try {
       const me = await this.readMe();
+      if (this.left) {
+        this.pausePolling = false;
+        return;
+      }
       if (me && !me.paused) {
         this.pausePolling = false;
         this.stopped = false;
@@ -776,7 +807,7 @@ export class V2Session {
       params.set('features', 'shared_messages');
       params.set('continuation', this.continuation);
     }
-    return `${this.api.base}/changes?${params}`;
+    return withAccount(`${this.api.base}/changes?${params}`, this.deps.account);
   }
 
   private openFeed(): void {
@@ -1306,7 +1337,7 @@ export class V2Session {
     const doc = ui1Doc(m);
     const revision = (w.body as { request_revision?: unknown }).request_revision;
     if (!doc || typeof revision !== 'number') return;
-    keepSubmission(m.message_id, revision, doc, a.draft as Draft);
+    keepSubmission(m.message_id, revision, doc, a.draft as Draft, this.deps.account);
   }
 
   /** Update an answer's state, unless it was edited into a new answer meanwhile. */

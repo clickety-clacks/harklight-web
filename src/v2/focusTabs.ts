@@ -2,13 +2,15 @@ import type { Show } from './show';
 
 // Browser tabs share one cookie and one Server reporter. The newest foreground
 // tab takes ownership. A Web Lock spans the PUT, including an ownership change.
-const CHANNEL = 'harklight.browser-focus';
-const OWNER = `${CHANNEL}.owner`;
-const EVENT = `${CHANNEL}.event`;
-const WRITE_LOCK = `${CHANNEL}.write`;
-const SHOW_LOCK = `${CHANNEL}.show`;
-const OPENED = `${CHANNEL}.opened`;
-const HANDLED = `${CHANNEL}.handled`;
+// Tabs on different accounts have different cookies and reporters, so each
+// account has its own records.
+const names = (account: string | null) => {
+  const channel = `harklight.browser-focus${account ? `.account.${account}` : ''}`;
+  return {
+    channel, owner: `${channel}.owner`, event: `${channel}.event`, writeLock: `${channel}.write`,
+    showLock: `${channel}.show`, opened: `${channel}.opened`, handled: `${channel}.handled`,
+  };
+};
 
 export type OfferedShow = { show: Show; acceptedAt: number };
 type Notice = { owner: string } | { disabled: true } | OfferedShow | { handled: string } | { opened: number };
@@ -22,9 +24,12 @@ export class FocusTabs {
   private openedAt = 0;
   private closed = false;
 
-  constructor(private disable: () => void, private onShow: (offer: OfferedShow) => void = () => {}) {
+  private keys: ReturnType<typeof names>;
+
+  constructor(private disable: () => void, private onShow: (offer: OfferedShow) => void = () => {}, account: string | null = null) {
+    this.keys = names(account);
     try {
-      if (typeof window.BroadcastChannel === 'function') this.channel = new BroadcastChannel(CHANNEL);
+      if (typeof window.BroadcastChannel === 'function') this.channel = new BroadcastChannel(this.keys.channel);
     } catch {
       // Fall back to storage events when the browser refuses the channel.
     }
@@ -38,7 +43,7 @@ export class FocusTabs {
     // A synchronous read at send time also covers a claim whose notification
     // is still queued in the receiving tab.
     try {
-      localStorage.setItem(OWNER, claim);
+      localStorage.setItem(this.keys.owner, claim);
     } catch {
       // BroadcastChannel still works with storage disabled.
     }
@@ -50,7 +55,7 @@ export class FocusTabs {
     if (!this.claimId) return false;
     let owner = this.owner;
     try {
-      owner = localStorage.getItem(OWNER) ?? owner;
+      owner = localStorage.getItem(this.keys.owner) ?? owner;
     } catch {
       if (!this.channel) return false;
     }
@@ -60,7 +65,7 @@ export class FocusTabs {
   async write(send: () => Promise<void>): Promise<boolean | undefined> {
     // Focus is optional on origins/browsers without Web Locks. Sending there
     // could race another tab's PUT since the Server reporter is shared.
-    return navigator.locks?.request(WRITE_LOCK, async () => {
+    return navigator.locks?.request(this.keys.writeLock, async () => {
       if (!this.owns()) return false;
       await send();
       return true;
@@ -70,20 +75,20 @@ export class FocusTabs {
   /** Only opaque handled IDs are kept; Show frames themselves are never persisted/replayed. */
   private wasHandled(id: string): boolean {
     try {
-      for (const value of JSON.parse(localStorage.getItem(HANDLED) ?? '[]')) this.handled.add(value);
+      for (const value of JSON.parse(localStorage.getItem(this.keys.handled) ?? '[]')) this.handled.add(value);
     } catch { /* The channel keeps live tabs in sync when storage is unavailable. */ }
     return this.handled.has(id);
   }
 
   opened(): void {
     this.openedAt = Date.now();
-    try { localStorage.setItem(OPENED, String(this.openedAt)); } catch { /* Channel fallback. */ }
+    try { localStorage.setItem(this.keys.opened, String(this.openedAt)); } catch { /* Channel fallback. */ }
     this.publish({ opened: this.openedAt });
   }
 
   canShow(offer: OfferedShow): boolean {
     let opened = this.openedAt;
-    try { opened = Math.max(opened, Number(localStorage.getItem(OPENED)) || 0); } catch { /* Channel fallback. */ }
+    try { opened = Math.max(opened, Number(localStorage.getItem(this.keys.opened)) || 0); } catch { /* Channel fallback. */ }
     return this.owns() && opened <= offer.acceptedAt && !this.wasHandled(offer.show.show_id);
   }
 
@@ -95,11 +100,11 @@ export class FocusTabs {
 
   /** A separate lock: this can be entered from a Focus PUT response without locking that PUT again. */
   async showOnce(offer: OfferedShow, ready: () => boolean, navigate: () => void): Promise<void> {
-    await navigator.locks?.request(SHOW_LOCK, () => {
+    await navigator.locks?.request(this.keys.showLock, () => {
       if (!ready() || !this.canShow(offer)) return;
       const id = offer.show.show_id;
       this.handled.add(id);
-      try { localStorage.setItem(HANDLED, JSON.stringify([...this.handled])); } catch { /* Channel fallback. */ }
+      try { localStorage.setItem(this.keys.handled, JSON.stringify([...this.handled])); } catch { /* Channel fallback. */ }
       this.publish({ handled: id });
       if (this.pendingShow?.show.show_id === id) this.pendingShow = undefined;
       navigate();
@@ -140,8 +145,8 @@ export class FocusTabs {
       this.channel.postMessage(notice);
     } else {
       try {
-        localStorage.setItem(EVENT, JSON.stringify(notice));
-        localStorage.removeItem(EVENT);
+        localStorage.setItem(this.keys.event, JSON.stringify(notice));
+        localStorage.removeItem(this.keys.event);
       } catch {
         // No shared owner can be announced when storage is unavailable.
       }
@@ -149,7 +154,7 @@ export class FocusTabs {
   }
 
   private storageChanged = (event: StorageEvent): void => {
-    if (event.key !== EVENT || !event.newValue) return;
+    if (event.key !== this.keys.event || !event.newValue) return;
     try {
       this.receive(JSON.parse(event.newValue));
     } catch {

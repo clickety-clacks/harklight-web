@@ -21,9 +21,12 @@ function storage(): Storage | null {
   }
 }
 
-function readAll(): Records {
+/** Each account keeps its own records. */
+const storageKey = (account: string | null) => (account ? `${STORAGE_KEY}.${account}` : STORAGE_KEY);
+
+function readAll(account: string | null): Records {
   try {
-    const raw = storage()?.getItem(STORAGE_KEY);
+    const raw = storage()?.getItem(storageKey(account));
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Records) : {};
   } catch {
@@ -55,13 +58,13 @@ function trimmed(doc: Record<string, unknown>, draft: Draft): Draft {
 
 /** Keep an accepted submission for an item's request revision. Storage that
  * is full or unavailable keeps nothing; the answered card then says Answered. */
-export function keepSubmission(itemId: string, revision: number, doc: Record<string, unknown>, draft: Draft): void {
+export function keepSubmission(itemId: string, revision: number, doc: Record<string, unknown>, draft: Draft, account: string | null = null): void {
   const s = storage();
   if (!s) return;
   try {
-    const all = readAll();
+    const all = readAll(account);
     all[recordKey(itemId, revision)] = trimmed(doc, draft);
-    s.setItem(STORAGE_KEY, JSON.stringify(all));
+    s.setItem(storageKey(account), JSON.stringify(all));
   } catch {
     // Nothing kept.
   }
@@ -80,7 +83,7 @@ export function ui1Doc(m: HeldMessage): Record<string, unknown> | null {
  * browser kept, else null (the card then says Answered). Selections that do
  * not match the form fall through the same way, never to the raw result.
  */
-export function submittedDraft(m: HeldMessage, doc: Record<string, unknown>): Draft | null {
+export function submittedDraft(m: HeldMessage, doc: Record<string, unknown>, account: string | null = null): Draft | null {
   const served = m.terminal?.selections ? draftFromSelections(doc, m.terminal.selections) : null;
-  return served ?? readAll()[recordKey(m.message_id, m.revision)] ?? null;
+  return served ?? readAll(account)[recordKey(m.message_id, m.revision)] ?? null;
 }

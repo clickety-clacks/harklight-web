@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { disableBrowserPush, enableBrowserPush, preparePushRegistration, readPushAvailability, StalePushSession, type PushAvailability } from '../v2/browserPush';
+import { disableBrowserPush, enableBrowserPush, preparePushRegistration, readPushAvailability, StalePushSession, subscribeBrowser, unsubscribeBrowser, type PushAvailability } from '../v2/browserPush';
 
 /** iPhone and iPad Safari allow notifications only for a web app added to the Home Screen. */
 function homeScreenNeeded(): boolean {
@@ -11,8 +11,12 @@ function homeScreenNeeded(): boolean {
   return apple && safari && !installed;
 }
 
-export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
-  const [binding, setBinding] = useState<PushAvailability | null>(null);
+/** One switch for the browser: it covers every account signed in here. */
+export function BrowserPushSettings({ apiPath, accounts = [null] }: { apiPath: string; accounts?: (string | null)[] }) {
+  // One per account, in order.
+  const [bindings, setBindings] = useState<PushAvailability[] | null>(null);
+  const read = () => Promise.all(accounts.map((account) => readPushAvailability(apiPath, account)));
+  const everyone = accounts.join('\u0000');
   const [registration, setRegistration] = useState<ServiceWorkerRegistration | null>(null);
   const [subscription, setSubscription] = useState<PushSubscription | null>(null);
   const [busy, setBusy] = useState(false);
@@ -26,10 +30,10 @@ export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
     let active = true;
     void (async () => {
       try {
-        const availability = await readPushAvailability(apiPath);
+        const availability = await read();
         if (!active) return;
-        setBinding(availability);
-        if (!availability.supported) return;
+        setBindings(availability);
+        if (!availability.every((b) => b.supported)) return;
         const worker = await preparePushRegistration();
         const local = await worker.pushManager.getSubscription();
         if (active) {
@@ -41,14 +45,14 @@ export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
       }
     })();
     return () => { active = false; };
-  }, [apiPath, supported]);
+  }, [apiPath, supported, everyone]);
 
   async function refreshAfterStaleSession() {
-    setBinding(null);
+    setBindings(null);
     try {
-      const availability = await readPushAvailability(apiPath);
+      const availability = await read();
       if (registration) setSubscription(await registration.pushManager.getSubscription());
-      setBinding(availability);
+      setBindings(availability);
       setMessage('Your sign-in changed. Choose again to update notifications.');
     } catch {
       setMessage('Notification settings are unavailable. Reopen Settings to try again.');
@@ -56,13 +60,14 @@ export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
   }
 
   async function enable() {
-    if (!registration || !binding?.public_key || !binding.session_guard) return;
+    if (!registration || !key || !bindings) return;
     setBusy(true);
     setMessage('');
     try {
-      const result = await enableBrowserPush(apiPath, registration, binding.public_key, binding.session_guard, subscription);
-      setSubscription(result.subscription);
-      setBinding(result.binding);
+      // Subscribe first, on the click path, without awaiting unrelated preparation.
+      const local = subscription ?? await subscribeBrowser(registration, key);
+      setSubscription(local);
+      setBindings(await Promise.all(bindings.map((b, i) => enableBrowserPush(apiPath, accounts[i], b.session_guard!, local))));
     } catch (error) {
       if (error instanceof StalePushSession) await refreshAfterStaleSession();
       else setMessage(Notification.permission === 'denied'
@@ -74,12 +79,13 @@ export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
   }
 
   async function disable() {
-    if (!binding?.session_guard) return;
+    if (!bindings) return;
     setBusy(true);
     setMessage('');
     try {
-      const cleaned = await disableBrowserPush(apiPath, binding.session_guard);
-      setBinding(current => current && ({ ...current, subscription_id: null }));
+      await Promise.all(bindings.map((b, i) => b.subscription_id && disableBrowserPush(apiPath, accounts[i], b.session_guard!)));
+      const cleaned = await unsubscribeBrowser();
+      setBindings(bindings.map((b) => ({ ...b, subscription_id: null })));
       setSubscription(null);
       if (!cleaned) setMessage('Delivery is off. Browser subscription cleanup could not finish.');
     } catch (error) {
@@ -90,14 +96,15 @@ export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
     }
   }
 
-  const bound = !!binding?.subscription_id;
-  const enabled = bound && !!subscription && permission === 'granted';
+  const key = bindings?.[0].public_key;
+  const bound = !!bindings?.some((b) => b.subscription_id);
+  const enabled = !!bindings?.every((b) => b.subscription_id) && !!subscription && permission === 'granted';
   const status = !supported
     ? homeScreenNeeded() ? 'To get notifications, tap Share, then Add to Home Screen.' : 'Unavailable in this browser'
-    : binding?.supported === false ? 'Unavailable on this server'
+    : bindings?.some((b) => !b.supported) ? 'Unavailable on this server'
     : permission === 'denied' ? 'Blocked in browser settings'
-    : !binding ? (message ? 'Unavailable' : 'Checking…')
-    : enabled ? 'On' : bound ? 'Needs browser permission or setup' : 'Off';
+    : !bindings ? (message ? 'Unavailable' : 'Checking…')
+    : enabled ? accounts.length > 1 ? 'On for every account' : 'On' : bound ? 'Needs browser permission or setup' : 'Off';
 
   return (
     <section class="group" aria-labelledby="g-notifications">
@@ -106,7 +113,7 @@ export function BrowserPushSettings({ apiPath }: { apiPath: string }) {
         <span class="grow-l grow-l--keep">This browser</span>
         <span class="grow-v" role="status">{status}</span>
       </div>
-      {registration && binding?.public_key && permission !== 'denied' && !enabled && (
+      {registration && key && permission !== 'denied' && !enabled && (
         <button type="button" class="btn btn--bordered" disabled={busy} onClick={enable}>Enable notifications</button>
       )}
       {bound && (

@@ -2,6 +2,9 @@ import { useEffect, useState } from 'preact/hooks';
 import { accountAgentSetup, integratedAgentSetup, type Config } from '../config';
 import type { ConnectionState } from '../state/types';
 import { Icon } from './Icon';
+import { useAccounts, withAccount, type Accounts } from '../accounts';
+import { AccountsSection } from './AccountsSection';
+import type { AccountSwitch } from './App';
 import { SignOutDialog } from './SignOutDialog';
 import { BrowserPushSettings } from './BrowserPushSettings';
 
@@ -36,6 +39,15 @@ export async function fetchAdminUrl(path: string | null, fetcher: typeof fetch =
   return url;
 }
 
+function signOutText(accounts: Accounts, id: string) {
+  const others = accounts.list!.filter((a) => a.id !== id);
+  const name = accounts.name(id);
+  return {
+    title: `Sign out of ${name}?`,
+    text: `You will stop getting messages for ${name} in this browser. ${others.length === 1 ? accounts.name(others[0].id) : 'Your other accounts'} and your iPhone stay signed in.`,
+  };
+}
+
 // Settings, as the browser contract lists them (E-1): the account name, plan
 // and billing on the hosted account page, connection status, Devices, how to
 // connect an agent, and Sign out. Nothing the iPhone app lacks (E-2).
@@ -46,9 +58,17 @@ export function Settings(props: {
   onBack: () => void;
   onConnectAgent?: (event: MouseEvent) => void;
   onSignOut: () => void | Promise<void>;
+  account?: string | null;
+  accountSwitch?: AccountSwitch;
 }) {
   const { config, displayName, connection } = props;
-  const [asking, setAsking] = useState(false);
+  const account = props.account ?? null;
+  const accounts = props.accountSwitch?.accounts;
+  useAccounts(accounts);
+  const name = account && accounts ? accounts.name(account) : null;
+  const several = !!accounts?.several;
+  /** The account being signed out of, or true where the site holds only one. */
+  const [asking, setAsking] = useState<string | true | null>(null);
   const [adminUrl, setAdminUrl] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -68,19 +88,23 @@ export function Settings(props: {
         </button>
         <h1 class="page-title">Settings</h1>
         {adminUrl && (
-          <a class="icon-btn page-head-admin" href={adminUrl} target="_blank" rel="noopener" aria-label="Admin" title="Admin">
+          <a class="icon-btn page-head-admin" href={withAccount(adminUrl, account)} target="_blank" rel="noopener" aria-label="Admin" title="Admin">
             <Icon name="shield" />
           </a>
         )}
       </header>
       <main class="page-main">
+        {account && props.accountSwitch && (
+          <AccountsSection config={config} current={account} accountSwitch={props.accountSwitch} onSignOut={setAsking} />
+        )}
         <section class="group" aria-label="Account">
+          {name && <h2 class="label group-title">{name}</h2>}
           {config.accountUrl ? (
             <a class="grow" href={config.accountUrl} target="_blank" rel="noopener">
               <Icon name="user" />
               <span class="grow-l">Account</span>
               <span class="grow-v">
-                {displayName ?? ''} <Icon name="ext" />
+                {name ? '' : displayName ?? ''} <Icon name="ext" />
               </span>
             </a>
           ) : (
@@ -131,14 +155,20 @@ export function Settings(props: {
             </a>
           )}
         </section>
-        {config.flags.browserPush && <BrowserPushSettings apiPath={config.apiPath} />}
+        {config.flags.browserPush && <BrowserPushSettings apiPath={config.apiPath} accounts={accounts?.list?.map((a) => a.id) ?? [account]} />}
         {config.signOutPath && (
-          <button type="button" class="btn btn--bordered btn--block" onClick={() => setAsking(true)}>
-            Sign out
+          <button type="button" class="btn btn--bordered btn--block" onClick={() => setAsking(account ?? true)}>
+            {several ? `Sign out of ${name}` : 'Sign out'}
           </button>
         )}
       </main>
-      {asking && <SignOutDialog action={config.signOutPath} onCancel={() => setAsking(false)} onSubmit={props.onSignOut} />}
+      {asking && <SignOutDialog action={asking === true ? config.signOutPath : withAccount(config.signOutPath, asking)}
+        {...(several && accounts && asking !== true ? signOutText(accounts, asking) : {})}
+        onCancel={() => setAsking(null)}
+        onSubmit={() => {
+          if (asking !== true) accounts?.rename(asking, '');
+          if (asking === true || asking === account) return props.onSignOut();
+        }} />}
     </div>
   );
 }
