@@ -152,6 +152,8 @@ export interface Item {
   created_at_ms?: number;
   /** The item's effective thread group, with its sender the group key; absent outside a group. */
   thread?: string;
+  /** Exact recorded request text; absent on older Servers. */
+  ask?: string;
   availability?: { state: AvailabilityState; last_detached_at_ms?: number };
   terminal?: Terminal | null;
   rank: {
@@ -508,6 +510,7 @@ export function readItem(v: unknown): Item | null {
       ...(replyLevel ? { reply_priority: { level: replyLevel, ...(replyScore !== undefined ? { score: replyScore } : {}) } } : {}),
     },
     ...(int(o.created_at_ms, 0) !== null ? { created_at_ms: o.created_at_ms as number } : {}),
+    ...(typeof o.ask === 'string' ? { ask: o.ask } : {}),
     ...(typeof o.thread === 'string' && o.thread !== '' ? { thread: o.thread } : {}),
     availability: readAvailability(o.availability),
     terminal: readTerminal(o.terminal),
