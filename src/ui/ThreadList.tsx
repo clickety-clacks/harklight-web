@@ -58,13 +58,15 @@ export function ThreadList(p: { scope: ThreadScope; active: boolean; focusMember
     <ol class="thread-timeline">{groups.map(group => <li class="thread-exchange" key={group.members.at(-1)![0]}>
       {group.ask !== undefined && <blockquote class="thread-request">{group.ask}</blockquote>}
       <ol class={group.ask !== undefined ? 'thread-results' : 'thread-unasked'}>{group.members.map(([key, m]) => {
-        const checked = m.terminal?.state === 'answered' || m.terminal?.outcome?.kind === 'seen' || fyiSeen(m);
+        const acknowledged = fyiSeen(m);
+        const checked = m.terminal?.state === 'answered' || acknowledged;
         const type = checked ? 'done' : messageType(m.payload);
+        const acknowledgedFyi = acknowledged && isFyi(m.payload);
         return <li key={key}>
           <button type="button" class={`row thread-member type-${type}`} aria-current={p.selected === key ? 'true' : undefined} onClick={() => p.open(key)}>
             <MessageRowByline message={m} />
             <span class="row-title">
-              <MessageRowMark type={type} checked={checked} />
+              <MessageRowMark type={type} checked={checked && !acknowledgedFyi} />
               <span class="t thread-subject"><Markdown text={title(m)} links={false} /></span>
             </span>
             <MessageRowPreview message={m} />
