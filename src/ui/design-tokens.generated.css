@@ -13,6 +13,7 @@
   --on-fg: #351F37;
   --on-beam: #341E37;
   --panel: #2B272D;
+  --chat-background: #363238;
   --amber: #FFC857;
   --sky: #62B6FF;
   --teal: #5FD3BC;
@@ -140,6 +141,7 @@
     --on-fg: #FAF6E9;
     --on-beam: #FFFFFF;
     --panel: #FFFFFF;
+    --chat-background: #FFFFFF;
     --amber: #7D5100;
     --sky: #125AA8;
     --teal: #0F6657;

@@ -15,7 +15,7 @@ const messageIdTokens = loadTokens(messageIdCommit);
 const colors = {
   bg: 'background', fg: 'text', muted: 'secondary', label: 'label', line: 'line',
   raised: 'raised', field: 'field', 'on-fg': 'onInverse', 'on-beam': 'onBeam',
-  panel: 'panel', amber: 'amber', sky: 'sky', teal: 'teal', violet: 'violet', coral: 'coral',
+  panel: 'panel', 'chat-background': 'chatBackground', amber: 'amber', sky: 'sky', teal: 'teal', violet: 'violet', coral: 'coral',
   'accent-fill': 'accentFill', 'on-accent': 'onAccent', link: 'link',
 };
 const tints = { 'tint-request': 'request', 'tint-info': 'info', 'tint-done': 'done', 'tint-warn': 'warning', 'tint-error': 'error' };
