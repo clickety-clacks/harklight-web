@@ -13,6 +13,7 @@ test('labels Alarm without changing Server rank order, paging or ordinary priori
   });
   await page.route(/\/v2\//, async (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/v2/browser-accounts') return route.fallback();
     if (url.pathname === '/v2/inbox') {
       const nextPage = url.searchParams.has('page');
       const items = nextPage

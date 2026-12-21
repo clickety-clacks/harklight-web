@@ -51,7 +51,7 @@ async function main() {
   } catch {
     // Storage can be unavailable; the flag then stays as configured.
   }
-  if (location.hash === '#preview' || location.hash === '#preview-off') history.replaceState(history.state, '', location.pathname);
+  if (location.hash === '#preview' || location.hash === '#preview-off') history.replaceState(history.state, '', location.pathname + location.search);
   // Typing #preview on an already open page changes only the hash; reload so it applies.
   window.addEventListener('hashchange', () => {
     if (location.hash === '#preview' || location.hash === '#preview-off') location.reload();
@@ -80,25 +80,27 @@ async function main() {
     if (document.visibilityState === 'visible') shown?.session.nudge(true);
   });
 
-  if (!config.flags.severalAccounts) {
+  const accounts = new Accounts(`${config.apiPath}/browser-accounts`);
+  const discovery = await accounts.refresh();
+  if (!named && discovery === 'single-account') {
     const only = shown = openAccount(config, null, onSessionEnded);
     only.session.start();
     draw(only);
     return;
   }
+  if (discovery !== 'listed') {
+    // Older Servers may ignore the account selector entirely.
+    render(<NotConnected />, root());
+    return;
+  }
 
-  const accounts = new Accounts(`${config.apiPath}/browser-accounts`);
-  const listed = accounts.refresh();
-  let opening = named;
+  const opening = named ?? accounts.lastUsed();
   if (!opening) {
-    await listed;
-    opening = accounts.lastUsed();
-    if (!opening) {
-      if (accounts.list) location.assign(config.addAccountPath);
-      else render(<NotConnected />, root());
-      return;
-    }
-    history.replaceState(history.state, '', withAccount(location.pathname + location.search, opening));
+    location.assign(config.addAccountPath);
+    return;
+  }
+  if (!named) {
+    history.replaceState(history.state, '', withAccount(location.pathname + location.search + location.hash, opening));
   }
   const memories = await takeAddAccountDrafts();
   window.addEventListener('pageshow', (event) => {
@@ -167,7 +169,6 @@ async function main() {
   show(opening);
   accounts.subscribe(title);
   title();
-  if (!await listed) return;
   accounts.nameAdded();
   if (config.flags.browserPush && accounts.several) void registerEveryAccount(config.apiPath, accounts.list!.map((a) => a.id));
 }

@@ -62,7 +62,12 @@ for (const [name, data, expected] of [
 
 test('clicking a delivered notification opens its message', async ({ page }) => {
   const { push, shown } = await installedWorker(page);
-  await page.route('**/v2/browser-push/intents/fixture-intent', route => route.fulfill({ json: { item_id: itemId } }));
+  await page.route('**/v2/browser-accounts', route =>
+    route.fulfill({ json: { accounts: [{ person_id: 'fixture-person' }] } }));
+  await page.route('**/v2/browser-push/intents/fixture-intent', route => {
+    expect(route.request().headers()['harklight-account']).toBe('fixture-person');
+    return route.fulfill({ json: { item_id: itemId } });
+  });
   await push(JSON.stringify({ intent_id: 'fixture-intent', title: 'Research agent', body: title, person_id: 'fixture-person' }));
   await expect.poll(async () => (await shown()).length).toBe(1);
   // A script cannot press a system notification or open a window from a made-up
