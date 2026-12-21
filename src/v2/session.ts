@@ -16,7 +16,7 @@ import { answerForm, canReplyToChat, canStartChatSend, fyiSeen, isProgress, seen
 // feed reconnects.
 
 import { withAccount } from '../accounts';
-import type { ShowDestination } from '../client';
+import type { MessageSearchPage, ShowDestination } from '../client';
 import type { Config } from '../config';
 import { parse } from '../state/json';
 import type { LocalAnswer, Store } from '../state/store';
@@ -29,7 +29,7 @@ import { ErrorLog, type ErrorDetails } from './errorLog';
 import { browserDeviceName, FocusReporter, type FocusScreen } from './focus';
 import { ApiError, call, NetworkError, newKey, seg, type ApiDeps, type Response2 } from './http';
 import type { NotificationOpenResult } from './browserPush';
-import { applyEntry, applyItem, applyRemoved, isOwnEntry, itemIdOf, keyOfItem, Model, toWireFile, viewOf, wantThread } from './model';
+import { applyEntry, applyItem, applyRemoved, isOwnEntry, itemIdOf, keyOfItem, Model, toHeld, toWireFile, viewOf, wantThread } from './model';
 import { readShow } from './show';
 import { API_VERSION, SEEN_VERSION } from './version';
 import {
@@ -43,6 +43,7 @@ import {
   readItem,
   readMe,
   readRevisionFiles,
+  readSearchPage,
   readWriteResult,
   type Change,
   type InboxPage,
@@ -722,6 +723,42 @@ export class V2Session {
     while (this.nextPage && !this.stopped && (await this.loadMore())) {
       // A failed page stops this pass. The user can retry from the FYI list.
     }
+  }
+
+  private async searchRead(path: string, op: string, signal: AbortSignal): Promise<Response2> {
+    const generation = this.scopeGeneration;
+    const current = () => !signal.aborted && !this.stopped && generation === this.scopeGeneration;
+    if (!current()) throw new Ended();
+    try {
+      // A person can retry a search failure directly.
+      const response = await call(this.api, path, { op, signal });
+      if (!current()) throw new Ended();
+      return response;
+    } catch (error) {
+      if (current() && error instanceof ApiError && error.status === 401) this.ended();
+      throw error;
+    }
+  }
+
+  async searchMessages(query: string, page: string | undefined, signal: AbortSignal): Promise<MessageSearchPage> {
+    const params = new URLSearchParams({ q: query });
+    if (page !== undefined) params.set('page', page);
+    const response = await this.searchRead(`/search?${params}`, 'search', signal);
+    const result = readSearchPage(response.body);
+    if (!result) throw new ApiError(response.status, 'unknown', response.requestId, false, null, null);
+    return { messages: result.items.map(item => toHeld(item, this.model.personId)), nextPage: result.next_page };
+  }
+
+  async openSearchResult(itemId: string, signal: AbortSignal): Promise<string> {
+    const generation = this.scopeGeneration;
+    const response = await this.searchRead(`/items/${seg(itemId)}`, 'item', signal);
+    const item = readItem((response.body as { item?: unknown } | null)?.item);
+    if (!item || item.item_id !== itemId || signal.aborted || this.stopped || generation !== this.scopeGeneration) throw new Ended();
+    // Only a hit the person opens enters the normal item and conversation store.
+    this.applyItems([item]);
+    const key = keyOfItem(item);
+    if (!this.store.state.messages.has(key)) throw new Ended();
+    return key;
   }
 
   /**

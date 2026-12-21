@@ -246,6 +246,32 @@ dialog[open]:not(.hk-exit)::backdrop {
   align-items: center;
   gap: 8px;
 }
+.search-head {
+  gap: 8px;
+  padding: 10px 12px;
+}
+.search-head input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding-inline: 12px;
+  color: var(--fg);
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  font: inherit;
+}
+.search-head input::placeholder {
+  color: var(--muted);
+}
+.search-status {
+  padding: 16px;
+  text-align: center;
+  color: var(--muted);
+}
+.search-status p {
+  margin: 0 0 12px;
+}
 .brand {
   display: block;
   height: auto;

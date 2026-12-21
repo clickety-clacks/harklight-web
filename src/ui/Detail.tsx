@@ -93,6 +93,7 @@ export interface DetailProps {
   canAct: boolean;
   onPrev: (() => void) | null;
   onNext: (() => void) | null;
+  hideAdjacent?: boolean;
   backLabel?: string;
   onBack: (() => void) | null;
   onChat: () => void;
@@ -305,7 +306,7 @@ export function Detail(p: DetailProps) {
               <Icon name="back" />
             </button>
           )}
-          {!p.phone && (
+          {!p.phone && !p.hideAdjacent && (
             <button
               type="button"
               class="tool tool--square"
@@ -321,7 +322,7 @@ export function Detail(p: DetailProps) {
               {p.position.index} of {p.position.total}
             </span>
           )}
-          {!p.phone && (
+          {!p.phone && !p.hideAdjacent && (
             <button
               type="button"
               class="tool tool--square"

@@ -56,6 +56,7 @@ export const InboxList = memo(function InboxList(props: {
   onTab: (t: Tab) => void;
   onOpen: (key: string) => void;
   onSettings: () => void;
+  onSearch?: () => void;
   onQuestions?: () => void;
   onNearEnd: () => void;
   phone: boolean;
@@ -220,6 +221,9 @@ export const InboxList = memo(function InboxList(props: {
             </button>
           )}
           <SortButton order={props.order} onOrder={props.onOrder} />
+          {props.onSearch && <button type="button" id="message-search-open" class="icon-btn" aria-label="Search messages" title="Search messages" onClick={props.onSearch}>
+            <Icon name="search" />
+          </button>}
           <button type="button" class="icon-btn" aria-label="Settings" onClick={props.onSettings}>
             <Icon name="gear" />
           </button>
@@ -393,7 +397,7 @@ function TabButton(props: { id: string; tab: Tab; label: string; icon: string; c
   );
 }
 
-const MessageRow = memo(function MessageRow(props: {
+export const MessageRow = memo(function MessageRow(props: {
   dateKey: string;
   message: Row['message'];
   messageKey: string;
@@ -411,8 +415,8 @@ const MessageRow = memo(function MessageRow(props: {
   /** The checkmark reads Acknowledged. */
   ack?: boolean;
   line?: ImportanceLine;
-  onMark: (key: string, mark: MarkWrite) => void;
-  canWrite: boolean;
+  onMark?: (key: string, mark: MarkWrite) => void;
+  canWrite?: boolean;
   threadCount?: number;
 }) {
   const ids = useId();
@@ -476,7 +480,7 @@ const MessageRow = memo(function MessageRow(props: {
         <span class="row-meta">
           {labels > 0 && <><span id={`${ids}-label`}>{meta[0]}</span>{' · '}</>}
           <ImportanceWords value={props.line} offer="not_pressing" markedId={`${ids}-marked`} disabled={!props.canWrite}
-            onMark={(value) => props.onMark(props.messageKey, value)} />
+            onMark={(value) => props.onMark?.(props.messageKey, value)} />
           {meta.length > labels && <span id={`${ids}-rest`}> · {meta.slice(labels).join(' · ')}</span>}
         </span>
       )}

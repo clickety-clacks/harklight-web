@@ -575,6 +575,15 @@ export function readInboxPage(v: unknown): InboxPage | null {
   };
 }
 
+export function readSearchPage(v: unknown): Pick<InboxPage, 'items' | 'next_page'> | null {
+  const o = obj(v);
+  if (!o || int(o.rev, 0) === null || !Array.isArray(o.items)) return null;
+  return {
+    items: o.items.map(readItem).filter((item): item is Item => item !== null),
+    ...(typeof o.next_page === 'string' && o.next_page ? { next_page: o.next_page } : {}),
+  };
+}
+
 export function readEntriesPage(v: unknown): EntriesPage | null {
   const o = obj(v);
   const rev = int(o?.rev, 0);

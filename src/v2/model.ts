@@ -63,7 +63,7 @@ function terminalOf(t: Terminal | null | undefined, rev: number): HeldTerminal |
   };
 }
 
-function toHeld(item: Item, personId: string | null): HeldMessage {
+export function toHeld(item: Item, personId: string | null): HeldMessage {
   const files = item.files.map(toWireFile);
   return {
     sender_id: item.sender,
