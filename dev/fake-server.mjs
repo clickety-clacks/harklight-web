@@ -276,7 +276,7 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
         return json(res, 200, {
           accountInfoPath: accounts ? '/api/profile' : '/__fake/me',
           flags: { webClient, attachments, inlineFiles, answerForms: flags.includes('answer-forms'), fyiInbox: flags.includes('fyi-inbox'), progressSeen,
-            ...(accounts ? { severalAccounts: accounts.on, browserPush: accounts.browserPush } : {}) },
+            ...(accounts ? { browserPush: accounts.browserPush } : {}) },
         });
       let answering = world;
       if (accounts) {
@@ -290,6 +290,7 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
         }
         if (p === '/api/profile') return json(res, 200, { display_name: answering.displayName });
       }
+      if (p === '/v2/browser-accounts' && req.method === 'GET') return json(res, 404, { error: 'not_found', retryable: false });
       if (p === '/sign-out' && req.method === 'POST') {
         const body = (await readBody(req)).toString();
         if (body !== 'confirm=sign_out') return json(res, 403, { error: 'Sign out refused' });
@@ -365,7 +366,6 @@ export async function startFakeServer({ port = PORT, vite = USE_VITE, dist = DIS
       case 'accounts': {
         // Two people who can sign in; nobody is signed in yet. `on` is the website's flag.
         accounts = new FakeAccounts();
-        accounts.on = body.on !== false;
         accounts.browserPush = body.push === true;
         accounts.addPerson('dana', world, 'dana@northwind.example');
         const other = createWorld(Date.now(), forms);

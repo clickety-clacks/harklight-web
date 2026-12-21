@@ -25,9 +25,6 @@ export interface Flags {
   browserPush?: boolean;
   /** Answer entered drafts from ranked waiting questions with one Send. */
   waitingQuestions?: boolean;
-  /** Several Hosted accounts signed in at once, with a switcher in Settings.
-   * Needs the Server's and Hosted's parts. A self-hosted Server never turns it on. */
-  severalAccounts?: boolean;
   /** Images and document cards placed in message and Chat text by an
    * attachment:N reference, and placing one from the chat composer. Needs the
    * Server's features.message_files. */
@@ -81,7 +78,7 @@ export const DEFAULT_CONFIG: Config = {
   devicesPath: '/connections',
   accountInfoPath: '/api/profile',
   webSettingsPath: '/account/web-settings.json',
-  flags: { webClient: false, attachments: false, answerForms: false, fyiInbox: true, progressSeen: false, browserPush: false, waitingQuestions: false, severalAccounts: false, inlineFiles: false },
+  flags: { webClient: false, attachments: false, answerForms: false, fyiInbox: true, progressSeen: false, browserPush: false, waitingQuestions: false, inlineFiles: false },
 };
 
 export function mergeConfig(base: Config, override: unknown): Config {

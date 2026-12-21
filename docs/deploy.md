@@ -57,7 +57,7 @@ feed's 25 s heartbeat.
 | `POST /sign-out` | sign-out form (`confirm=sign_out`) |
 | `GET /api/profile` | the account's display name, `{"display_name": ...}` (`accountInfoPath`) |
 | `GET /account/web-settings.json` | hosted only: `{"admin_url": "/account/..." or null}` (`webSettingsPath`); a path under `/account/` shows an Admin button in the Settings header, anything else (null, 401, an error) shows nothing |
-| `GET /v2/browser-accounts` | only with `severalAccounts`: the accounts signed in in this browser, `{"accounts":[{"person_id","display_name","signed_in_as","waiting"}]}`. Reading it also keeps the newest sign-in under its own account |
+| `GET /v2/browser-accounts` | Hosted only: the accounts signed in in this browser, `{"accounts":[{"person_id","display_name","signed_in_as","waiting"}]}`. Reading it also keeps the newest sign-in under its own account |
 
 Pages it links to: `/connections`, `/devices` (when a sign-in ends), `/components`, the hosted account page.
 
@@ -72,13 +72,17 @@ response so the Server can identify a change of browser session before writing.
 
 ### Several accounts
 
-With `severalAccounts` on, each tab shows one account, named by `?account=<person id>`
+On Hosted, each tab shows one account, named by `?account=<person id>`
 in its address. Every request names it too: the `Harklight-Account` header, or
 `?account=` on the live feed, file links, `/sign-out` and the pages the site links
 to. The answer for an account that is not signed in is `401`, never another
 account's. The proxy passes the header to the Server. Hosted returns a sign-in to
-`/inbox?account=<person id>`, and a notification carries `person_id`. A site with
-the flag off names no account and ignores the one in the address.
+`/inbox?account=<person id>`, and a notification carries `person_id`. Hosted discovery returns an empty list
+when nobody is signed in. Standalone and older Servers that lack discovery
+use the existing single-account session and sign-in paths for unnamed URLs.
+These Servers return the v2 `not_found` response, or on older releases an
+authentication or account-pause refusal before routing. A named URL requires
+successful discovery. Temporary failures show the connection retry screen.
 
 `waiting` is the account's `counts.unseen`: open messages, other than Progress,
 whose current version the person has not seen. The iPhone app shows the same number.
@@ -95,7 +99,7 @@ the control that leads there.
 | `apiPath` | `/v2` (Harklight client API v2) |
 | `signOutPath` | `/sign-out` |
 | `sessionEndedPath` | `/devices` (a Server page that sends a signed-out browser to hosted sign-in) |
-| `addAccountPath` | `/account/sign-in?add=1`: hosted sign-in that keeps the accounts already signed in, used only with `severalAccounts` |
+| `addAccountPath` | `/account/sign-in?add=1`: hosted sign-in that keeps the accounts already signed in, used on Hosted |
 | `accountUrl` | `/account/` |
 | `billingUrl` | `/account/billing`; `null`, empty or an empty `accountUrl` hides the Plan and billing row |
 | `componentsPath` | `/components`. Set to `/connect-agent` for the integrated setup route. |
@@ -108,11 +112,19 @@ the control that leads there.
 | `flags.attachments` | `false`: no attach control; files show name and size only |
 | `flags.fyiInbox` | `true`: FYIs are grouped into an Inbox summary and a full list; `false` lists them as ordinary messages |
 | `flags.browserPush` | `false`: question notifications require deployment opt-in, Server support, and the person's explicit browser opt-in |
-| `flags.severalAccounts` | `false`: one account. `true` needs the Server's and Hosted's parts live; never on a self-hosted site |
 
 A tester can preview the web client, custom forms, attachments and FYI Inbox
 by opening `/inbox#preview`. `#preview-off` restores the deployment settings.
 Turning it on for customers is the release.
+
+### Removing the old account flag from a Hosted deployment
+
+Save the previous Web archive and its matching deployed `config.json`.
+Install the new Web archive with the existing config first. The new Web build
+ignores the obsolete `flags.severalAccounts` key. Verify the Hosted account
+flows, then remove only that key from the deployed config. If rolling back,
+restore the saved Web archive and config as a pair so the previous build still
+receives the flag setting it expects.
 
 ## Unknown content and the API version
 

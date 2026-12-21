@@ -186,21 +186,28 @@ export class Accounts {
    * Read the list. The read also has the Server keep the newest sign-in under
    * its own account, so a later sign-in does not replace it.
    */
-  async refresh(): Promise<boolean> {
+  async refresh(): Promise<'listed' | 'single-account' | 'unavailable'> {
     try {
       const response = await fetch(this.path, {
         credentials: 'same-origin', cache: 'no-store', redirect: 'manual',
         // Shared messages are counted too, for the accounts that have them.
         headers: { accept: 'application/json', 'harklight-api-version': API_VERSION, 'harklight-features': 'shared_messages' },
       });
-      const body = response.ok ? await response.json() as { accounts?: unknown } : null;
-      if (!Array.isArray(body?.accounts)) return false;
+      const body = await response.json();
+      // Standalone disables the route. Older Servers authenticate first, so
+      // signed-out and paused sessions can receive their usual v2 refusals.
+      if ((response.status === 404 && body?.error === 'not_found') ||
+          (response.status === 401 && body?.error === 'unauthorized') ||
+          (response.status === 403 && body?.error === 'account_paused')) return 'single-account';
+      if (!response.ok || !Array.isArray(body?.accounts)) return 'unavailable';
+      const list = (body.accounts as unknown[]).map(readAccount).filter((a): a is BrowserAccount => a !== null);
+      if (list.length !== body.accounts.length) return 'unavailable';
       this.readNames();
-      this.list = body.accounts.map(readAccount).filter((a): a is BrowserAccount => !!a);
+      this.list = list;
       this.changed();
-      return true;
+      return 'listed';
     } catch {
-      return false;
+      return 'unavailable';
     }
   }
 
@@ -235,8 +242,7 @@ export class Accounts {
   /** The account an address without one opens: the last used here, if still signed in. */
   lastUsed(): string | null {
     const last = read(local, LAST);
-    if (!this.list) return last;
-    return this.list.find((a) => a.id === last)?.id ?? this.list[0]?.id ?? null;
+    return this.list?.find((a) => a.id === last)?.id ?? this.list?.[0]?.id ?? null;
   }
 
   open(id: string): void {

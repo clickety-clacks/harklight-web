@@ -1,6 +1,6 @@
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 
-// Several Hosted accounts signed in at once (the severalAccounts flag), against
+// Several Hosted accounts signed in at once, against
 // the fake Server's two people. Dana holds the usual sample messages; Mara
 // holds three requests of her own.
 
@@ -25,6 +25,13 @@ const row = (page: Page, title: string) => page.getByTestId('row').filter({ hasT
 const account = (page: Page, name: string) => page.getByTestId('account').filter({ hasText: name });
 const compose = (page: Page) => page.locator('.compose-field');
 const openSettings = (page: Page) => page.getByRole('button', { name: 'Settings' }).click();
+
+async function signInWithoutAccount(page: Page) {
+  const response = await page.request.post('/account/sign-in', { form: { person: 'dana' }, maxRedirects: 0 });
+  expect(response.status()).toBe(303);
+  await page.goto('/inbox');
+  await expect(row(page, DANA)).toBeVisible();
+}
 
 async function signInFirst(page: Page) {
   await page.goto('/account/sign-in');
@@ -473,23 +480,72 @@ test('a notification for the account that is not open opens that account at that
   await expect(page.getByText('This question is unavailable in this account.')).toBeVisible();
 });
 
-// ---------- the flag off ----------
+test('an existing unscoped sign-in opens its own account on the first visit', async ({ page, context }) => {
+  // An older Web tab has the newest sign-in cookie and an unscoped address.
+  await signInWithoutAccount(page);
+  await expect(page).toHaveURL(/\/inbox\?account=dana$/);
+  expect((await context.cookies()).some(({ name }) => name === 'harklight-a-dana')).toBe(true);
+  await addSecond(page);
+  await switchTo(page, 'Northwind');
+  await expect(row(page, DANA)).toBeVisible();
+});
 
-test('with the flag off the site holds one account: no list, no name on requests, and the address is ignored', async ({ page }) => {
-  await act(page, 'accounts', { on: false });
-  const named: string[] = [];
-  const lists: string[] = [];
-  page.on('request', (r) => {
-    const { pathname, searchParams } = new URL(r.url());
-    if (pathname === '/v2/browser-accounts') lists.push(pathname);
-    if (pathname !== '/inbox' && (r.headers()['harklight-account'] || searchParams.has('account'))) named.push(r.url());
+test('an Add account started with the previous config finishes after rollout', async ({ page }) => {
+  await page.route('**/app/config.json', async (route) => {
+    const response = await route.fetch();
+    const config = await response.json();
+    await route.fulfill({ response, json: { ...config, flags: { ...config.flags, severalAccounts: true } } });
   });
   await signInFirst(page);
+  await openSettings(page);
+  await page.getByRole('link', { name: 'Sign in to another account' }).click();
+  await page.unroute('**/app/config.json');
+  await page.getByRole('button', { name: 'Sign in as mara' }).click();
+  await expect(page.getByRole('dialog', { name: 'Name this account' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(row(page, MARA)).toBeVisible();
+  await switchTo(page, 'Northwind');
+  await expect(row(page, DANA)).toBeVisible();
+});
+
+test('an older Server preserves unscoped sign-in and Settings', async ({ page }) => {
+  await page.route('**/v2/browser-accounts', (route) =>
+    route.fulfill({ status: 404, json: { error: 'not_found', retryable: false } }));
+  await signInWithoutAccount(page);
   await openSettings(page);
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole('region', { name: 'Accounts' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Plan and billing' })).toHaveAttribute('href', '/account/billing');
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
-  expect(lists).toEqual([]);
-  expect(named).toEqual([]);
 });
+
+test('a signed-out older Server uses the ordinary session-ended path', async ({ page }) => {
+  await page.route('**/v2/browser-accounts', (route) =>
+    route.fulfill({ status: 401, json: { error: 'unauthorized', retryable: false } }));
+  await page.goto('/inbox');
+  await expect(page).toHaveURL(/\/devices$/);
+});
+
+test('a named URL stays closed if discovery is unavailable on an older Server', async ({ page }) => {
+  await signInFirst(page);
+  await page.route('**/v2/browser-accounts', (route) =>
+    route.fulfill({ status: 404, json: { error: 'not_found', retryable: false } }));
+  await page.goto('/inbox?account=mara');
+  await expect(page.getByRole('heading', { name: 'Harklight could not connect' })).toBeVisible();
+  await expect(page).toHaveURL(/account=mara$/);
+  await expect(row(page, DANA)).toHaveCount(0);
+});
+
+for (const path of ['/inbox', '/inbox?account=dana']) {
+  test(`a temporary discovery error on ${path} offers a retry without changing account`, async ({ page }) => {
+    await signInFirst(page);
+    await page.route('**/v2/browser-accounts', (route) =>
+      route.fulfill({ status: 503, json: { error: 'retry_later', retryable: true } }), { times: 1 });
+    await page.goto(path);
+    await expect(page.getByRole('heading', { name: 'Harklight could not connect' })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${path.replace('?', '\\?')}$`));
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(row(page, DANA)).toBeVisible();
+    await expect(page).toHaveURL(/account=dana$/);
+  });
+}

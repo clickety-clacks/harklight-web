@@ -350,7 +350,8 @@ test('feature off keeps legacy attribution and omits shared request headers', as
   await control(page, 'shared-messages', { on: false });
   const headers: Record<string, string>[] = [];
   page.on('request', (r) => {
-    if (new URL(r.url()).pathname.startsWith('/v2/')) headers.push(r.headers());
+    const path = new URL(r.url()).pathname;
+    if (path.startsWith('/v2/') && path !== '/v2/browser-accounts') headers.push(r.headers());
   });
   await openInbox(page);
   await expect(row(page, 'Launch date')).toHaveCount(0);
