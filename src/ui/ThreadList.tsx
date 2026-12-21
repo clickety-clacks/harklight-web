@@ -45,6 +45,14 @@ export function ThreadList(p: { scope: ThreadScope; active: boolean; focusMember
     }
   }, [p.selected, p.active, p.focusMember, available, p.morePages]);
   const members = threadMembers(p.messages, p.scope);
+  // Dashes are allowed in opaque IDs, but only hex digits count toward 16.
+  // Trim whitespace/newlines for classification; display readable names as supplied.
+  const id = p.scope.name.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+  const opaque = /^[0-9a-f-]+$/i.test(id)
+    && id.replace(/-/g, '').length >= 16;
+  const oldestTitle = members.at(-1)?.[1].payload.title;
+  const heading = !opaque && p.scope.name ? p.scope.name
+    : (typeof oldestTitle === 'string' && oldestTitle) || 'Thread';
   const groups: { ask?: string; members: typeof members }[] = [];
   for (const member of members) {
     const ask = member[1].v2?.ask;
@@ -53,7 +61,7 @@ export function ThreadList(p: { scope: ThreadScope; active: boolean; focusMember
     else groups.push({ ask, members: [member] });
   }
   return <aside ref={list} class="thread-list" aria-label="Thread">
-    <header><button type="button" class="btn" onClick={p.back}>‹ {p.backLabel}</button><h2>{p.scope.name}</h2><small>Thread · {members.length} messages</small></header>
+    <header><button type="button" class="btn" onClick={p.back}>‹ {p.backLabel}</button><h2>{heading}</h2><small>Thread · {members.length} messages</small></header>
     {/* The oldest member anchors each group while newer rows are prepended. */}
     <ol class="thread-timeline">{groups.map(group => <li class="thread-exchange" key={group.members.at(-1)![0]}>
       {group.ask !== undefined && <blockquote class="thread-request">{group.ask}</blockquote>}
