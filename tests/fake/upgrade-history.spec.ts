@@ -18,6 +18,7 @@ for (const version of ['0.2.0', '0.2.16', '0.2.28']) {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.route(/\/v2\//, async (route) => {
       const { pathname } = new URL(route.request().url());
+      if (pathname === '/v2/browser-accounts') return route.fallback();
       if (pathname === '/v2/inbox') return route.fulfill({ json: projections.browser_inbox });
       const match = pathname.match(/^\/v2\/items\/([^/]+)\/entries$/);
       const records: { id: string; entries: object }[] = Object.values(projections.browser_item_reads);
