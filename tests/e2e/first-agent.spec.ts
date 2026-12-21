@@ -27,7 +27,10 @@ for (const width of [390, 1280]) {
     await openInbox(page);
     await expect(prompt(page)).toBeVisible();
     await prompt(page).getByRole('link', { name: 'Connect an agent' }).click();
-    await expect(page).toHaveURL(/\/account\/agents$/);
+    await expect(page).toHaveURL(url => {
+      const address = new URL(url);
+      return address.pathname === '/account/agents' && address.searchParams.has('account');
+    });
     await openInbox(page);
     await expect(prompt(page)).toHaveCount(0);
   });
@@ -44,10 +47,16 @@ test('Not now keeps the Settings entry, which opens the account agent page in th
   await expect(prompt(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Settings' }).click();
   const link = page.getByRole('link', { name: 'Connect an agent' });
-  await expect(link).toHaveAttribute('href', '/account/agents');
+  await expect.poll(async () => {
+    const address = new URL((await link.getAttribute('href'))!, new URL(page.url()).origin);
+    return { pathname: address.pathname, account: address.searchParams.has('account') };
+  }).toEqual({ pathname: '/account/agents', account: true });
   await expect(link).not.toHaveAttribute('target', /.*/);
   await link.click();
-  await expect(page).toHaveURL(/\/account\/agents$/);
+  await expect(page).toHaveURL(url => {
+    const address = new URL(url);
+    return address.pathname === '/account/agents' && address.searchParams.has('account');
+  });
 });
 
 test('an account with a connected agent is not prompted', { tag: ['@hosted-onboarding'] }, async ({ page }) => {
