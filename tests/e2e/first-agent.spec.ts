@@ -8,7 +8,7 @@ import { connectAgent, signUp } from './support/hosted';
 import { expect, test } from './support/stack';
 
 const prompt = (page: Page) => page.getByRole('dialog', { name: 'Connect your first agent' });
-const settingsRead = (page: Page) => page.waitForResponse('**/account/web-settings.json');
+const settingsRead = (page: Page) => page.waitForResponse(r => new URL(r.url()).pathname === '/account/web-settings.json');
 
 /** Load the inbox and wait until the page knows whether to prompt. */
 async function openInbox(page: Page) {
