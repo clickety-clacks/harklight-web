@@ -35,9 +35,12 @@ test('searches the real Server, follows its continuation and opens settled and t
     const url = new URL(response.url());
     return url.pathname === '/v2/search' && url.searchParams.get('q') === query && url.searchParams.has('page');
   });
-  await results.getByRole('button', { name: 'Load more' }).click();
+  const loadMore = results.getByRole('button', { name: 'Load more' });
+  await loadMore.focus();
+  await loadMore.press('Enter');
   expect((await nextResponse).status()).toBe(200);
   await expect(rows).toHaveCount(21);
+  await expect(rows.nth(20)).toBeFocused();
 
   await rows.filter({ hasText: standalone.title }).click();
   await expect(page.getByRole('heading', { name: standalone.title })).toBeVisible();

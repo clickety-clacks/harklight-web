@@ -646,13 +646,16 @@ function AccountApp(props: AppProps) {
 
   const fromList = (key: string) => listContext(s, rows.map((r) => r.key), key, order);
   const open = useEvent((key: string) => {
-    if (showSearch && (history.state as HistoryPane | null)?.chat) {
-      threadNavigation.current = () => open(key);
-      history.back();
-      return;
-    }
     const m = s.messages.get(key);
     const scope = m?.v2?.thread ? { sender: m.sender_id, name: m.v2.thread } : undefined;
+    const previous = history.state as HistoryPane | null;
+    // A thread needs its own list step. Start it from the existing Search entry.
+    const leaveDetail = showSearch && !!scope && !!previous?.selected;
+    if (showSearch && (previous?.chat || leaveDetail)) {
+      threadNavigation.current = () => open(key);
+      history.go(previous?.chat && leaveDetail ? -2 : -1);
+      return;
+    }
     if (scope) {
       setThreadScope(scope);
       history.replaceState({ selected: null, tab, search: showSearch }, '', location.href);

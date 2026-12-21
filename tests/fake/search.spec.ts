@@ -52,13 +52,52 @@ test('a new query wins over a slow one and retries its exact opaque continuation
   await completed.promise;
   await expect(results.getByTestId('row')).toHaveCount(1);
   await expect(results.getByTestId('row')).toContainText(latest.message.title);
-  await results.getByRole('button', { name: 'Load more' }).click();
+  const loadMore = results.getByRole('button', { name: 'Load more' });
+  await loadMore.focus();
+  await loadMore.press('Enter');
   await expect(results.getByText('Could not load more messages.')).toBeVisible();
-  await results.getByRole('button', { name: 'Try again' }).click();
+  const retry = results.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeFocused();
+  await retry.press('Enter');
   await expect(results.getByTestId('row')).toHaveCount(2);
+  await expect(results.getByTestId('row').filter({ hasText: more.message.title })).toBeFocused();
   expect(queries).toEqual([['a', null], [query, null], [query, token], [query, token]]);
   await search.press('Escape');
   await expect(button).toBeFocused();
+});
+
+test('opening a thread from an open search hit leaves one Back step out of search', async ({ page, request }) => {
+  const standalone = 'Standalone search hit';
+  const threaded = 'Threaded search hit';
+  await request.post('/__fake/send', { data: { message: {
+    sender_id: 'agent:notes', message_id: 'search-standalone', title: standalone, message_type: 'request',
+  } } });
+  await request.post('/__fake/send', { data: { message: {
+    sender_id: 'agent:notes', message_id: 'search-threaded', title: threaded, message_type: 'request', thread: 'Search thread',
+  } } });
+  const inbox = await request.get('/v2/inbox', { headers: { 'Harklight-Api-Version': API_VERSION } });
+  const { rev, items } = await inbox.json();
+  await page.route('**/v2/search?**', route => route.fulfill({
+    json: { rev, items: items.filter((item: { message: { title: string } }) => [standalone, threaded].includes(item.message.title)) },
+  }));
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/inbox');
+  const searchButton = page.getByRole('button', { name: 'Search messages' });
+  await searchButton.click();
+  const field = page.getByRole('searchbox', { name: 'Search messages' });
+  await field.fill('search hit');
+  const results = page.getByRole('complementary', { name: 'Message search' });
+  await results.getByTestId('row').filter({ hasText: standalone }).click();
+  await expect(page.getByRole('heading', { name: standalone })).toBeVisible();
+  await results.getByTestId('row').filter({ hasText: threaded }).click();
+  await expect(page.getByRole('heading', { name: threaded })).toBeVisible();
+
+  await page.getByRole('complementary', { name: 'Thread' }).getByRole('button', { name: '‹ Search' }).click();
+  await expect(field).toHaveValue('search hit');
+  await page.getByRole('button', { name: 'Back from search' }).click();
+  await expect(field).toBeHidden();
+  await expect(searchButton).toBeFocused();
 });
 
 test('switching accounts discards the earlier account’s in-flight search', async ({ page, request }) => {

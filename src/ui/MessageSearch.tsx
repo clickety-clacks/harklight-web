@@ -23,6 +23,9 @@ export function MessageSearch(p: {
   const search = useRef<AbortController | null>(null);
   const opening = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
+  const continuationButton = useRef<HTMLButtonElement>(null);
+  const focusRow = useRef<number | undefined>(undefined);
   const lastHit = useRef<HTMLElement | null>(null);
   const dateKey = useDateKey();
 
@@ -35,6 +38,13 @@ export function MessageSearch(p: {
     if (lastHit.current?.isConnected) lastHit.current.focus({ preventScroll: true });
     else input.current?.focus();
   }, [p.active, p.selected]);
+  useLayoutEffect(() => {
+    const index = focusRow.current;
+    focusRow.current = undefined;
+    if (index === undefined) return;
+    const target = rows.current?.querySelectorAll<HTMLButtonElement>('button.row')[index] ?? input.current;
+    target?.focus();
+  }, [results]);
 
   const load = (text: string, page?: string) => {
     search.current?.abort();
@@ -43,6 +53,10 @@ export function MessageSearch(p: {
     setStatus('loading');
     void p.session.searchMessages!(text, page, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
+      if (page !== undefined && document.activeElement === continuationButton.current) {
+        if (result.messages.length) focusRow.current = results.length;
+        else if (result.nextPage === undefined) focusRow.current = results.length - 1;
+      }
       setResults(previous => page === undefined ? result.messages : [...previous, ...result.messages]);
       setNextPage(result.nextPage);
       setStatus('idle');
@@ -88,7 +102,7 @@ export function MessageSearch(p: {
       <input ref={input} type="search" aria-label="Search messages" placeholder="Search messages"
         value={query} onInput={event => change(event.currentTarget.value)} />
     </form>
-    <div class="rows" aria-label="Search results" aria-busy={status === 'loading' || undefined}>
+    <div ref={rows} class="rows" aria-label="Search results" aria-busy={status === 'loading' || undefined}>
       {openFailed && <p class="rows-empty" role="status">Could not open this message.</p>}
       {results.map(message => {
         const key = keyOf(message);
@@ -101,12 +115,12 @@ export function MessageSearch(p: {
       })}
       {status === 'loading' && <p class="rows-empty" role="status">Searching…</p>}
       {status === 'idle' && !!query && !results.length && <p class="rows-empty" role="status">No matching messages.</p>}
-      {status === 'failed' && <div class="search-status">
-        <p role="status">{nextPage ? 'Could not load more messages.' : 'Could not search messages.'}</p>
-        <button type="button" class="btn btn--bordered" onClick={() => load(query, nextPage)}>Try again</button>
-      </div>}
-      {nextPage && status === 'idle' && <div class="search-status">
-        <button type="button" class="btn btn--bordered" onClick={() => load(query, nextPage)}>Load more</button>
+      {(nextPage !== undefined || status === 'failed') && <div class="search-status">
+        {status === 'failed' && <p role="status">{nextPage !== undefined ? 'Could not load more messages.' : 'Could not search messages.'}</p>}
+        <button ref={continuationButton} type="button" class="btn btn--bordered"
+          aria-disabled={status === 'loading' || undefined} onClick={() => {
+            if (status !== 'loading') load(query, nextPage);
+          }}>{status === 'failed' ? 'Try again' : 'Load more'}</button>
       </div>}
     </div>
   </aside>;
