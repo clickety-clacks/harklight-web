@@ -812,6 +812,13 @@ dialog[open]:not(.hk-exit)::backdrop {
   min-height: 0;
   background: var(--bg);
 }
+@media (prefers-color-scheme: dark) {
+  .chat,
+  .chat-modal,
+  .chat-modal .chat {
+    background: var(--chat-background);
+  }
+}
 .chat-head {
   display: flex;
   align-items: center;
