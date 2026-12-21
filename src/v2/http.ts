@@ -104,6 +104,7 @@ export async function call(deps: ApiDeps, path: string, o: CallOptions): Promise
       signal: o.signal,
     });
   } catch {
+    if (o.signal?.aborted) throw o.signal.reason;
     deps.log.record({ op: o.op, status: null, token: 'network', requestId: null });
     throw new NetworkError(o.op);
   }
@@ -121,6 +122,7 @@ export async function call(deps: ApiDeps, path: string, o: CallOptions): Promise
     }
     text = await res.text();
   } catch {
+    if (o.signal?.aborted) throw o.signal.reason;
     deps.log.record({ op: o.op, status: res.status, token: 'network', requestId });
     throw new NetworkError(o.op);
   }

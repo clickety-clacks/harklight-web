@@ -2,7 +2,7 @@
 
 Harklight's attention-based UI in the browser: read and answer your messages,
 with the message list, an open message, answering (choices, grouped questions, your own reply, Seen and No comment), chat with
-files, live updates, settings and sign out. It works in light and dark, at
+files, message search, live updates, settings and sign out. It works in light and dark, at
 desktop, tablet and phone widths.
 
 The client is a static site (Preact and TypeScript, built with Vite). It is

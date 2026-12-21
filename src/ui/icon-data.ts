@@ -5,6 +5,7 @@ const fineStroke = (path: string) => ({
 });
 
 export const ICONS: Record<string, { viewBox: string; body: string }> = {
+  'search': fineStroke('M16.5 16.5 21 21M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z'),
   'row-reply': fineStroke('M4 12h14m-9-5-5 5 5 5m10-13v8'),
   'row-check': fineStroke('m4 12 5 5L20 6'),
   'fyi-back': fineStroke('m15 5-7 7 7 7'),

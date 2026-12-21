@@ -46,6 +46,7 @@ feed's 25 s heartbeat.
 | Path | Use |
 |---|---|
 | `GET /v2/inbox`, `GET /v2/items/<id>`, `GET /v2/items/<id>/entries` | inbox and conversation reads |
+| `GET /v2/search?q=<text>` | search messages in the selected account, including answered messages. Continue with the same query and `page=<next_page>` when returned |
 | `GET /v2/changes?after=<rev>` | the change feed: one `EventSource` (`text/event-stream`), and the JSON batch form after a feed fails |
 | `GET /v2/me` | file limits and the published answer-screen limits |
 | `POST /v2/items/<id>/seen`, `/answer`, `/replies`; `PUT /v2/items/<id>/read-position` | the person's actions, each with an `Idempotency-Key` |
@@ -59,6 +60,11 @@ feed's 25 s heartbeat.
 | `GET /v2/browser-accounts` | only with `severalAccounts`: the accounts signed in in this browser, `{"accounts":[{"person_id","display_name","signed_in_as","waiting"}]}`. Reading it also keeps the newest sign-in under its own account |
 
 Pages it links to: `/connections`, `/devices` (when a sign-in ends), `/components`, the hosted account page.
+
+The Search button in the message list opens a field for the Server's
+case-sensitive text search. Open a result to read the message and its history,
+and return to Search to see the same results. Web search requires a Server
+that admits browser sessions to `GET /v2/search`.
 
 For browser push, the proxy passes `Harklight-Push-Session` with PUT and
 DELETE. The client sends the opaque `session_guard` from the subscription

@@ -9,6 +9,11 @@ import type { NotificationOpenResult } from './v2/browserPush';
 
 export type ShowDestination = { target: 'message' | 'chat'; key: string; from?: 'notification' } | { target: 'url'; url: string };
 
+export interface MessageSearchPage {
+  messages: HeldMessage[];
+  nextPage?: string;
+}
+
 export interface ClientSession {
   start(): void;
   stop(): void | Promise<void>;
@@ -24,6 +29,8 @@ export interface ClientSession {
   tryAgain(): void;
   loadMore(): Promise<boolean>;
   loadAllPages(): Promise<void>;
+  searchMessages?(query: string, page: string | undefined, signal: AbortSignal): Promise<MessageSearchPage>;
+  openSearchResult?(itemId: string, signal: AbortSignal): Promise<string>;
   markFyiSeen(m: HeldMessage): Promise<void>;
   dismissProgress(m: HeldMessage): Promise<void>;
   /** Mark items Seen (viewed) for this person on every client. Agents are

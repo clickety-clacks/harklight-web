@@ -29,6 +29,7 @@ import { ProgressPage, ProgressSummary } from './ProgressPage';
 import { createBarSelector } from '../state/progress';
 import { useEvent } from './listHooks';
 import { InboxList } from './InboxList';
+import { MessageSearch } from './MessageSearch';
 import { fetchWebSettings, Settings } from './Settings';
 import { FirstAgentDialog } from './FirstAgentDialog';
 import { NameAccountDialog } from './NameAccountDialog';
@@ -79,6 +80,7 @@ function useLayout(): Layout {
 type Page = 'inbox' | 'settings' | 'connect-agent';
 
 interface HistoryPane {
+  search?: boolean;
   threadScope?: ThreadScope;
   threadSelection?: string | null;
   questions?: boolean;
@@ -204,15 +206,26 @@ function AccountApp(props: AppProps) {
   const recordAgentSetupOpened = useCallback(() => recordFirstAgentAction('opened'), [recordFirstAgentAction]);
   const [restoredFyi] = useState(() => {
     const state = history.state as HistoryPane | null;
-    return (state?.fyi || state?.progress || state?.threadScope) && state.selected ? state : null;
+    return !state?.search && (state?.fyi || state?.progress || state?.threadScope) && state.selected ? state : null;
   });
   const [threadSelection, setThreadSelection] = useState<string | null>((history.state as HistoryPane | null)?.threadSelection ?? restoredFyi?.selected ?? null);
-  const [threadScope, setThreadScope] = useState<ThreadScope | undefined>(() => (history.state as HistoryPane | null)?.threadScope);
+  const [threadScope, setThreadScope] = useState<ThreadScope | undefined>(() => {
+    const state = history.state as HistoryPane | null;
+    return state?.search ? undefined : state?.threadScope;
+  });
   const [tab, setTab] = useState<Tab>(restoredFyi?.tab ?? 'inbox');
   const [orders, setOrders] = useState<Record<Tab, ListOrder>>({ inbox: 'priority', replied: 'priority' });
   const [showFyi, setShowFyi] = useState(!!restoredFyi?.fyi);
   const [showProgress, setShowProgress] = useState(!!restoredFyi?.progress);
   const [showQuestions, setShowQuestions] = useState(() => !!config.flags.waitingQuestions && !!(history.state as HistoryPane | null)?.questions);
+  const [showSearch, setShowSearch] = useState(false);
+  const restoreSearchFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!showSearch && restoreSearchFocus.current) {
+      restoreSearchFocus.current = false;
+      document.getElementById('message-search-open')?.focus();
+    }
+  }, [showSearch]);
   const questionDrafts = useRef<QuestionsMemory | null>(null);
   if (config.flags.waitingQuestions && !questionDrafts.current) questionDrafts.current = memory.questions ??= questionsMemory();
   const questionsFocus = useRef(false);
@@ -303,6 +316,8 @@ function AccountApp(props: AppProps) {
       if (wasQuestions) questionsFocus.current = true;
       setShowQuestions(!!config.flags.waitingQuestions && !!(history.state as HistoryPane | null)?.questions);
       let st = history.state as HistoryPane | null;
+      if (document.querySelector('.search-head') && !st?.search) restoreSearchFocus.current = true;
+      setShowSearch(!!st?.search);
       setThreadScope(st?.threadScope);
       if (st?.threadScope) {
         const leaving = current.current.selected && store.state.messages.get(current.current.selected);
@@ -332,7 +347,7 @@ function AccountApp(props: AppProps) {
       setShown(!!st?.shown);
       if (sel && !st?.shown) session.opened?.();
       if (sel && !store.state.loaded) unchecked.current = sel;
-      if (sel && store.state.loaded && now.split && !st?.threadScope && sel !== now.selected && !progressDismissed(store.state.messages.get(sel)) && !onTab(store.state, sel, to, now.groupFyi)) {
+      if (sel && store.state.loaded && now.split && !st?.search && !st?.threadScope && sel !== now.selected && !progressDismissed(store.state.messages.get(sel)) && !onTab(store.state, sel, to, now.groupFyi)) {
         history.replaceState({ selected: null, chat: false, fyi: !!st?.fyi, progress: !!st?.progress, tab: to }, '', location.href);
         setSelected(null);
         setChatWanted(false);
@@ -351,7 +366,8 @@ function AccountApp(props: AppProps) {
     }
     // The first entry records its tab, so Back to it restores that tab.
     const first = history.state as HistoryPane | null;
-    if (!first?.tab) history.replaceState({ ...first, tab: restoredFyi?.tab ?? 'inbox' }, '', location.href);
+    if (first?.search) history.replaceState({ tab: first.tab ?? 'inbox' }, '', location.href);
+    else if (!first?.tab) history.replaceState({ ...first, tab: restoredFyi?.tab ?? 'inbox' }, '', location.href);
     window.addEventListener('popstate', on);
     return () => window.removeEventListener('popstate', on);
   }, []);
@@ -362,7 +378,8 @@ function AccountApp(props: AppProps) {
     if (!shown) session.opened?.();
     setShown(shown);
     const previous = history.state as HistoryPane | null;
-    let scope = openingThread ?? previous?.threadScope;
+    const search = !!previous?.search && p === 'inbox' && !!sel && !shown;
+    let scope = openingThread ?? (previous?.search && !search ? undefined : previous?.threadScope);
     const target = sel ? store.state.messages.get(sel) : undefined;
     if (scope && target && (target.sender_id !== scope.sender || target.v2?.thread !== scope.name)) scope = undefined;
     if (scope && previous?.chat && !chat && p === 'inbox' && layout !== 'phone') {
@@ -380,10 +397,11 @@ function AccountApp(props: AppProps) {
       ? chat ? previous?.progressBack && previous.progressBack + 1 : 1
       : undefined;
     if (scope && !previous?.selected && sel) history.replaceState({ ...previous, threadSelection: sel }, '', location.href);
-    const writeHistory = scope && previous?.selected && !chat && !previous.chat && p === 'inbox' && layout !== 'phone'
+    const writeHistory = (scope || search) && previous?.selected && !chat && !previous.chat && p === 'inbox' && layout !== 'phone'
       ? history.replaceState.bind(history) : history.pushState.bind(history);
-    writeHistory({ threadScope: scope, threadSelection: sel ?? previous?.threadSelection, selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget, shown, ...(progress ? { progress, progressBack } : {}) }, '', withAccount(`${base}/${p}`, account));
+    writeHistory({ search, threadScope: scope, threadSelection: sel ?? previous?.threadSelection, selected: sel, chat, viaReply: fromReply, fyi, tab, fyiBack, replyTarget, shown, ...(progress ? { progress, progressBack } : {}) }, '', withAccount(`${base}/${p}`, account));
     setPage(p);
+    setShowSearch(search);
     setShowQuestions(false);
     setShowFyi(fyi);
     setShowProgress(progress);
@@ -490,7 +508,7 @@ function AccountApp(props: AppProps) {
   useLayoutEffect(() => {
     const sel = unchecked.current;
     if (!s.loaded || !sel) return;
-    if (sel === selected && !threadScope && layout !== 'phone' && s.messages.has(sel) && !progressDismissed(s.messages.get(sel)) && !onTab(s, sel, tab, groupFyi, listEntries)) {
+    if (sel === selected && !showSearch && !threadScope && layout !== 'phone' && s.messages.has(sel) && !progressDismissed(s.messages.get(sel)) && !onTab(s, sel, tab, groupFyi, listEntries)) {
       history.replaceState({ selected: null, chat: false, fyi: showFyi, progress: showProgress, tab }, '', location.href);
       setSelected(null);
       setChatWanted(false);
@@ -619,38 +637,53 @@ function AccountApp(props: AppProps) {
     void session.markSeen?.([message]);
   }, [shown, progressPage, s.personSeen, message?.sender_id, message?.message_id, message?.revision, page, viewed]);
 
+  const focusSearchDetail = showSearch && layout === 'phone';
   useLayoutEffect(() => {
-    if (page === 'inbox' && (showFyi || showProgress) && message) document.querySelector<HTMLElement>('.detail .msg-title')?.focus();
-  }, [page, showFyi, showProgress, message?.message_id]);
+    if (page === 'inbox' && (showFyi || showProgress || focusSearchDetail) && message) {
+      document.querySelector<HTMLElement>('.detail .msg-title')?.focus();
+    }
+  }, [page, showFyi, showProgress, focusSearchDetail, message?.message_id]);
 
   const fromList = (key: string) => listContext(s, rows.map((r) => r.key), key, order);
   const open = useEvent((key: string) => {
+    if (showSearch && (history.state as HistoryPane | null)?.chat) {
+      threadNavigation.current = () => open(key);
+      history.back();
+      return;
+    }
     const m = s.messages.get(key);
     const scope = m?.v2?.thread ? { sender: m.sender_id, name: m.v2.thread } : undefined;
     if (scope) {
       setThreadScope(scope);
-      history.replaceState({ selected: null, tab }, '', location.href);
-      history.pushState({ selected: null, tab, threadScope: scope, threadSelection: key }, '', location.href);
-      if (phone && repliedThreads?.has(key)) {
+      history.replaceState({ selected: null, tab, search: showSearch }, '', location.href);
+      history.pushState({ selected: null, tab, search: showSearch, threadScope: scope, threadSelection: key }, '', location.href);
+      if (!showSearch && phone && repliedThreads?.has(key)) {
         setThreadSelection(key);
         setSelected(null);
         return;
       }
     }
-    go('inbox', key, false, false, false, undefined, false, false, fromList(key), scope);
+    go('inbox', key, false, false, false, undefined, false, false, showSearch ? { via: 'other' } : fromList(key), scope);
   });
+  const backSteps = () => 1 + Number(!!selected) + Number((history.state as HistoryPane | null)?.chat === true);
   const backToInbox = () => {
+    if (showSearch) { history.go(-backSteps()); return; }
     if (phone) { history.back(); return; }
     setThreadScope(undefined);
     history.replaceState({ ...history.state, threadScope: undefined }, '', location.href);
   };
 
+  const openSearch = useEvent(() => {
+    go('inbox', null, false);
+    history.replaceState({ ...history.state, search: true }, '', location.href);
+    setShowSearch(true);
+  });
   const openQuestions = useEvent(() => {
     go('inbox', null, false);
     history.replaceState({ ...history.state, questions: true }, '', location.href);
     setShowQuestions(true);
   });
-  const navigationRows = threadScope ? threadMembers(s.messages, threadScope).map(([key]) => ({ key })) : rows;
+  const navigationRows = threadScope ? threadMembers(s.messages, threadScope).map(([key]) => ({ key })) : showSearch ? [] : rows;
   const openAdjacent = (key: string) => threadScope ? go('inbox', key, false) : open(key);
   const selectedRow = selected && (repliedThreads?.get(selected)?.newest ?? selected);
   const index = selected ? navigationRows.findIndex((r) => r.key === (threadScope ? selected : selectedRow)) : -1;
@@ -834,8 +867,8 @@ function AccountApp(props: AppProps) {
   // A screen arriving slides in a little, from the side that matches the way
   // the person is going: deeper (list, then a message) from the right, back
   // out to the left. Live updates keep the same screen, so they never move it.
-  const screenId = `${page}|${showQuestions}|${showFyi}|${showProgress}|${selected ?? ''}`;
-  const screenDepth = page === 'settings' || page === 'connect-agent' || showQuestions ? 1 : selected ? 2 : showFyi || showProgress ? 1 : 0;
+  const screenId = `${page}|${showQuestions}|${showSearch}|${showFyi}|${showProgress}|${selected ?? ''}`;
+  const screenDepth = page === 'settings' || page === 'connect-agent' || showQuestions ? 1 : selected ? 2 : showFyi || showProgress || showSearch ? 1 : 0;
   const lastScreen = useRef<{ id: string; depth: number } | null>(null);
   useLayoutEffect(() => {
     const was = lastScreen.current;
@@ -923,6 +956,7 @@ function AccountApp(props: AppProps) {
       onTab={selectTab}
       onOpen={open}
       onSettings={openSettings}
+      onSearch={session.searchMessages && session.openSearchResult ? openSearch : undefined}
       onQuestions={config.flags.waitingQuestions ? openQuestions : undefined}
       onNearEnd={loadMore}
       phone={phone}
@@ -930,8 +964,15 @@ function AccountApp(props: AppProps) {
   );
 
   const threadList = threadScope && <ThreadList scope={threadScope} active={!message || layout !== 'phone'} focusMember={!message} morePages={s.morePages} messages={s.messages} selected={selected ?? threadSelection}
-    open={(key) => go('inbox', key, false)} back={backToInbox} backLabel={tab === 'replied' ? 'Replied' : 'Inbox'} />;
-  const inboxPane = <><div class="inbox-preserved" hidden={!!threadScope}>{list}</div>{threadList}</>;
+    open={(key) => go('inbox', key, false)} back={backToInbox} backLabel={showSearch ? 'Search' : tab === 'replied' ? 'Replied' : 'Inbox'} />;
+  const inboxPane = <>
+    <div class="inbox-preserved" hidden={!!threadScope || showSearch}>{list}</div>
+    {showSearch && <div class="inbox-preserved" hidden={!!threadScope}>
+      <MessageSearch session={session} active={!threadScope && (!phone || !message)} phone={phone}
+        selected={selected} onOpen={open} onBack={() => history.go(-backSteps())} />
+    </div>}
+    {threadList}
+  </>;
 
   // Keyed by message and revision: a different message or a new revision
   // starts a fresh draft.
@@ -959,8 +1000,9 @@ function AccountApp(props: AppProps) {
       canAct={canWrite}
       onPrev={index > 0 ? () => openAdjacent(navigationRows[index - 1].key) : null}
       onNext={index >= 0 && index < navigationRows.length - 1 ? () => openAdjacent(navigationRows[index + 1].key) : null}
-      backLabel={threadScope ? 'Back to thread' : showFyi ? 'Back to FYIs' : showProgress ? 'Back to Progress' : undefined}
-      onBack={showFyi ? backToFyi : showProgress ? backToProgress : phone ? () => history.back() : null}
+      hideAdjacent={showSearch && !threadScope}
+      backLabel={threadScope ? 'Back to thread' : showSearch ? 'Back to search' : showFyi ? 'Back to FYIs' : showProgress ? 'Back to Progress' : undefined}
+      onBack={showFyi ? backToFyi : showProgress ? backToProgress : phone || (showSearch && !threadScope) ? () => history.back() : null}
       progressSeen={progressPage}
       onChat={() => {
         setPanelClosed(false);
@@ -1030,7 +1072,7 @@ function AccountApp(props: AppProps) {
   );
 
   const firstAgentPrompt = !props.notificationIntent && firstAgentEligible && !firstAgentDismissed && s.connection === 'connected' &&
-    tab === 'inbox' && !message && !showFyi && !showProgress && <FirstAgentDialog href={config.componentsPath} onOpen={openAgentSetup}
+    tab === 'inbox' && !message && !showSearch && !showFyi && !showProgress && <FirstAgentDialog href={config.componentsPath} onOpen={openAgentSetup}
       onDismiss={() => recordFirstAgentAction('dismissed')} />;
 
   const downloadBytes = (id: string) => session.downloadBytes?.(id);
