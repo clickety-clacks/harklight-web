@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 const uuid = 'A1B2C3D4-1234-ABCD-9876-0123456789AB';
 const cases = [
   { name: 'UUID', value: uuid, oldest: 'Plan the release', heading: 'Plan the release' },
+  { name: 'padded UUID', value: ` \t${uuid}\r\n `, oldest: 'Plan the release', heading: 'Plan the release' },
   { name: 'hex run', value: 'a1b2c3d4e5f60718ab', oldest: 'Plan the release', heading: 'Plan the release' },
   { name: 'dashed hex boundary', value: 'a1b2-c3d4-e5f6-0718', oldest: 'Plan the release', heading: 'Plan the release' },
   { name: 'readable name', value: 'Release planning', oldest: 'Plan the release', heading: 'Release planning' },

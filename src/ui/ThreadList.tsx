@@ -46,8 +46,10 @@ export function ThreadList(p: { scope: ThreadScope; active: boolean; focusMember
   }, [p.selected, p.active, p.focusMember, available, p.morePages]);
   const members = threadMembers(p.messages, p.scope);
   // Dashes are allowed in opaque IDs, but only hex digits count toward 16.
-  const opaque = /^[0-9a-f-]+$/i.test(p.scope.name)
-    && p.scope.name.replace(/-/g, '').length >= 16;
+  // Trim whitespace/newlines for classification; display readable names as supplied.
+  const id = p.scope.name.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+  const opaque = /^[0-9a-f-]+$/i.test(id)
+    && id.replace(/-/g, '').length >= 16;
   const oldestTitle = members.at(-1)?.[1].payload.title;
   const heading = !opaque && p.scope.name ? p.scope.name
     : (typeof oldestTitle === 'string' && oldestTitle) || 'Thread';
