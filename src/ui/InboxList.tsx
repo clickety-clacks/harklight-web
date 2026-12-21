@@ -7,13 +7,14 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'preact/h
 import type { ClientSession } from '../client';
 import type { Entry, ListOrder, ReplyRow, Row, Tab } from '../state/inbox';
 import type { Dismissal } from '../state/store';
-import { answerForm, body, friendlyTime, initials, isProgress, isProcessNotice, messageType, postedAt, seenKeepsOpen, senderLabel, title, TYPE_ICON, viaSuffix } from '../state/message';
+import { answerForm, friendlyTime, isProgress, messageType, seenKeepsOpen, senderLabel, title, viaSuffix } from '../state/message';
 import { DismissProgress } from './DismissProgress';
 import type { ImportanceLine } from '../state/importance';
 import { ImportanceWords, RowShell, type MarkWrite } from './QuietControl';
 import { Icon } from './Icon';
 import { SortButton } from './SortButton';
 import { useDateKey } from './listHooks';
+import { MessageRowByline, MessageRowMark, MessageRowPreview } from './MessageRowParts';
 
 export const InboxList = memo(function InboxList(props: {
   dismissals: import('../state/store').State['dismissals'];
@@ -422,11 +423,7 @@ export const MessageRow = memo(function MessageRow(props: {
   const ids = useId();
   const m = props.message;
   const type = messageType(m.payload);
-  const sender = senderLabel(m);
   const replied = props.tab === 'replied';
-  const request = type === 'request';
-  const rowIcon = replied ? 'row-check' : request ? 'row-reply' : TYPE_ICON[type];
-  const tile = replied ? 'check' : request ? 'request' : null;
   const cls = ['row', `type-${type}`];
   if (props.priority === 'alarm' || props.priority === 'urgent') cls.push('row--urgent');
   else if (props.priority === 'high') cls.push('row--high');
@@ -451,17 +448,9 @@ export const MessageRow = memo(function MessageRow(props: {
       onClick: () => props.onOpen(props.messageKey),
       'data-testid': 'row',
     }}>
-      <span class="row-head" id={`${ids}-head`}>
-        <span class="initials" aria-hidden="true">
-          {initials(sender)}
-        </span>
-        <span class="sender">{sender}{viaSuffix(sender, m.v2?.via)}{isProcessNotice(m) && ' · Automated notice'}</span>
-        <span class="time">{friendlyTime(postedAt(m))}</span>
-      </span>
+      <MessageRowByline message={m} id={`${ids}-head`} />
       <span class="row-title" id={`${ids}-title`}>
-        <span class={tile ? `row-symbol row-tile row-tile--${tile}` : 'row-symbol'}>
-          <Icon name={rowIcon} />
-        </span>
+        <MessageRowMark type={type} checked={replied} />
         <span class="t"><Markdown text={title(m)} links={false} /></span>
         {(props.unseen || props.unread) && <span class="unseen-dot" aria-hidden="true" />}
         {props.seen && props.ack && <Icon name="check" class="seen" />}
@@ -484,7 +473,7 @@ export const MessageRow = memo(function MessageRow(props: {
           {meta.length > labels && <span id={`${ids}-rest`}> · {meta.slice(labels).join(' · ')}</span>}
         </span>
       )}
-      {body(m) && <span class="row-body" id={`${ids}-body`}><Markdown text={body(m)} links={false} /></span>}
+      <MessageRowPreview message={m} id={`${ids}-body`} />
     </RowShell>
   );
 });

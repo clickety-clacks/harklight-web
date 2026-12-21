@@ -62,10 +62,10 @@ test('a thread made up entirely of acknowledged FYIs is listed in Replied', asyn
   await expect(timeline.locator('.thread-member small')).toHaveText(titles.map(() => 'Acknowledged'));
 });
 
-for (const width of [1280, 390]) {
-  test(`Replied groups a fully answered thread, with member details and Back at ${width}`, async ({ page }) => {
+for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark'] as const) {
+  test(`Replied thread marks, member details and Back at ${width} ${colorScheme}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 844 });
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await seed(page);
     await page.goto('/inbox');
     await expect(row(page, 'First open request')).toHaveCount(1);
@@ -88,6 +88,41 @@ for (const width of [1280, 390]) {
     await expect(timeline.locator('.thread-request')).toHaveText([...asks].reverse());
     await expect(timeline.locator('[aria-current=true]')).toContainText(titles[3]);
     await expect(timeline).not.toContainText('Another sender');
+    const acknowledged = timeline.getByRole('button', { name: /Follow-up note.*Acknowledged/ });
+    const answered = timeline.getByRole('button', { name: /Choose a color.*Answered/ });
+    const plain = acknowledged.locator('.row-symbol');
+    const tile = answered.locator('.row-symbol.row-tile--check');
+    const dark = colorScheme === 'dark';
+    if (width === 1280) {
+      const closeChat = page.getByRole('button', { name: 'Close chat', exact: true });
+      if (await closeChat.isVisible()) await closeChat.click();
+    }
+    await page.mouse.move(width - 1, 0);
+    await expect(acknowledged).toHaveAttribute('aria-current', 'true');
+    await expect(plain.locator('svg circle')).toHaveCount(1);
+    await expect(plain.locator('svg path')).toHaveAttribute('d', 'm7.8 12.4 2.9 2.9 5.6-6.2');
+    await expect(plain).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(plain).toHaveCSS('color', dark ? 'rgb(53, 31, 55)' : 'rgb(255, 255, 255)');
+    await expect(plain.locator('svg')).toHaveCSS('width', '17px');
+    await expect(tile.locator('svg path')).toHaveAttribute('d', 'm4 12 5 5L20 6');
+    const tileFill = dark ? 'rgb(45, 64, 49)' : 'rgb(225, 233, 223)';
+    const tileInk = dark ? 'rgb(195, 223, 201)' : 'rgb(56, 89, 67)';
+    await expect(tile).toHaveCSS('background-color', tileFill);
+    await expect(tile).toHaveCSS('color', tileInk);
+    await expect(acknowledged).toBeInViewport({ ratio: 1 });
+    await expect(answered).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath(`acknowledged-selected-${width}-${colorScheme}.png`) });
+    await answered.click();
+    if (width === 390) await page.goBack();
+    await page.mouse.move(width - 1, 0);
+    await expect(answered).toHaveAttribute('aria-current', 'true');
+    await expect(plain).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(plain).toHaveCSS('color', dark ? 'rgb(95, 211, 188)' : 'rgb(15, 102, 87)');
+    await expect(tile).toHaveCSS('background-color', tileFill);
+    await expect(tile).toHaveCSS('color', tileInk);
+    await expect(acknowledged).toBeInViewport({ ratio: 1 });
+    await expect(answered).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath(`answered-selected-${width}-${colorScheme}.png`) });
     for (const title of titles) {
       await timeline.getByRole('button', { name: new RegExp(title) }).click();
       await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();

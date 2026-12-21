@@ -8,10 +8,13 @@ const row = (page: Page, title: string) => page.getByTestId('row').filter({ hasT
 async function fixture(page: Page) {
   await page.request.post('/__fake/reset');
   for (const [i, title] of [...titles, 'Other sender result', 'Standalone result'].entries()) {
-    await page.request.post('/__fake/send', { data: { chat: true, message: {
+    const response = await page.request.post('/__fake/send', { data: { chat: true, message: {
       sender_id: i === 6 ? 'sender:other' : 'sender:release', message_id: `thread-${i}`, title,
       display_name: 'Release assistant', message_type: 'request', created_at: Date.now() - i * 60000,
+      ...(i === 0 ? { body: 'The **release notes** are ready. [Read the draft](https://example.com/draft).' }
+        : i === 1 ? { body: 'The previous build passed its smoke checks.' } : {}),
     } } });
+    expect(response.ok()).toBe(true);
   }
   await page.route(/\/v2\/inbox(?:\?|$)/, async route => {
     const url = new URL(route.request().url());
@@ -24,7 +27,7 @@ async function fixture(page: Page) {
       if (i >= 0) {
         item.created_at_ms = 1800000000000 - i * 60000;
         if (asks[i] !== undefined) item.ask = asks[i];
-        if (i === 1) { item.seen = true; }
+        if (i === 1) { item.message.message_type = 'fyi'; item.acknowledged = false; item.seen = true; }
         if (i === 3) { item.acknowledged = false; item.seen = true; }
         if (i === 4) { item.message.message_type = 'fyi'; item.acknowledged = false; item.seen = true; }
         if (i === 2) item.terminal = { state: 'answered', answer: { kind: 'reply', text: 'Region selected' } };
@@ -35,7 +38,7 @@ async function fixture(page: Page) {
 }
 
 for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark'] as const) {
-  test(`thread order, scope, selection and Back at ${width} ${colorScheme}`, async ({ page }, testInfo) => {
+  test(`padded thread rows, order, scope, selection and Back at ${width} ${colorScheme}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await fixture(page);
@@ -59,6 +62,10 @@ for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark'] as 
       await expect(page.getByRole('button', { name: 'Next message', exact: true })).toBeEnabled();
       await page.getByRole('button', { name: 'Next message', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Earlier result', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Previous message', exact: true }).click();
+      await expect(page.getByRole('heading', { name: titles[0], exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Close chat', exact: true }).click();
+      await expect(page.getByRole('region', { name: 'Chat', exact: true })).toHaveCount(0);
     } else await page.goBack();
     const thread = page.getByRole('complementary', { name: 'Thread', exact: true });
     await expect(thread).toBeVisible();
@@ -68,11 +75,49 @@ for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark'] as 
     await expect(thread.getByRole('button', { name: /Other request result/ })).toContainText('Answered · Region selected');
     await expect(thread.getByRole('button', { name: /Repeated request result/ }).locator('small')).toHaveText('Needs an answer');
     await expect(thread.getByRole('button', { name: /Without a request/ }).locator('small')).toHaveText('FYI');
+    const firstGroup = thread.locator('.thread-exchange').first();
+    const pair = firstGroup.locator('.thread-member');
+    await expect(pair).toHaveCount(2);
+    await expect(pair.locator('.sender')).toHaveText(['Release assistant', 'Release assistant']);
+    await expect(pair.locator('.time')).toHaveText([/\S/, /\S/]);
+    await expect(pair.first().locator('.row-tile--request svg')).toHaveCount(1);
+    await expect(pair.last().locator('.row-symbol svg')).toHaveCount(1);
+    await expect(pair.first().locator('.row-body strong')).toHaveText('release notes');
+    await expect(pair.first().locator('.row-body')).toContainText('Read the draft');
+    await expect(pair.first().getByRole('link')).toHaveCount(0);
+    await expect(thread.getByRole('button', { name: /Other request result/ }).locator('.row-body')).toHaveCount(0);
+    const selected = firstGroup.locator('.thread-member[aria-current]');
+    const tinted = firstGroup.locator('.thread-member:not([aria-current])');
+    await expect(selected).toContainText(titles[0]);
+    await page.mouse.move(width - 1, 0);
+    const dark = colorScheme === 'dark';
+    await expect(selected).toHaveCSS('background-color', dark ? 'rgb(255, 185, 128)' : 'rgb(118, 52, 80)');
+    for (const selector of ['.thread-subject', '.sender', '.time', '.row-body', '.row-meta']) {
+      await expect(selected.locator(selector)).toHaveCSS('color', dark ? 'rgb(53, 31, 55)' : 'rgb(255, 255, 255)');
+    }
+    await expect(tinted).toHaveCSS('background-color', dark ? 'rgb(11, 33, 51)' : 'rgb(218, 242, 255)');
+    await expect(thread.getByRole('button', { name: /Other request result/ }))
+      .toHaveCSS('background-color', dark ? 'rgb(0, 38, 31)' : 'rgb(211, 248, 239)');
+    await expect(thread.getByRole('button', { name: /Without a request/ }))
+      .toHaveCSS('background-color', dark ? 'rgb(11, 33, 51)' : 'rgb(218, 242, 255)');
+    await page.evaluate(() => document.fonts.ready);
+    const gaps = await thread.locator('.thread-timeline').evaluate(el => {
+      const [first, second] = el.querySelectorAll('.thread-member');
+      const secondAsk = el.children[1].querySelector('.thread-request')!;
+      return {
+        withinAsk: second.getBoundingClientRect().top - first.getBoundingClientRect().bottom,
+        betweenAsks: secondAsk.getBoundingClientRect().top - second.getBoundingClientRect().bottom,
+        connector: getComputedStyle(el.firstElementChild!, '::before').left,
+        branch: getComputedStyle(first, '::before').left,
+      };
+    });
+    expect(gaps).toEqual({ withinAsk: 4, betweenAsks: 18, connector: '0px', branch: '-18px' });
+    await testInfo.attach('measured gaps', { body: JSON.stringify(gaps), contentType: 'application/json' });
+    await page.screenshot({ path: testInfo.outputPath(`thread-${width}-${colorScheme}.png`) });
     await thread.getByRole('button', { name: /Oldest result/ }).click();
     await expect(page.getByRole('heading', { name: 'Oldest result', exact: true })).toBeVisible();
     if (width === 390) await page.goBack();
     else await expect(thread.locator('[aria-current=true]')).toContainText('Oldest result');
-    await page.screenshot({ path: testInfo.outputPath(`thread-${width}-${colorScheme}.png`), fullPage: true });
     await thread.getByRole('button', { name: '‹ Inbox', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'Inbox', exact: true })).toBeVisible();
     await expect(thread).toHaveCount(0);
@@ -287,7 +332,7 @@ for (const width of [390, 1280]) for (const ask of [undefined, 'One recorded req
     await row(page, 'First').click();
     if (width === 390) await page.goBack();
     const thread = page.getByRole('complementary', { name: 'Thread', exact: true });
-    const second = thread.getByRole('button', { name: /^Second/ });
+    const second = thread.getByRole('button', { name: /Second/ });
     await second.focus();
     const original = await second.elementHandle();
     const top = await thread.evaluate(el => el.scrollTop);
