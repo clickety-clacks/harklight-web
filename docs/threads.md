@@ -32,8 +32,11 @@ repository checks with `npm run build`, `npm test`, and `npm run test:e2e`.
 `tests/fake/done-threads.spec.ts` covers gathering answered and acknowledged
 messages, opening each from Replied, and preserving open and standalone rows.
 
-The selected member uses the theme accent fill and contrasting text. The Inbox
-control stays visible while scrolling. Back restores keyboard focus to the
+Thread members share Inbox typography, sender and posting-time bylines, type
+marks and noninteractive message previews. The timeline uses muted type tints
+and the selected member uses the theme accent fill and contrasting text. The
+connector runs through the 4 CSS px gaps within an ask and the 18 CSS px breaks
+before the next ask. The Inbox control stays visible while scrolling. Back restores keyboard focus to the
 selected member, and deep selections scroll into the thread viewport without
 changing Inbox position. Thread selection is retained in browser history across
 reload and Forward/Back. Layout changes retain the detail and Chat return path.
