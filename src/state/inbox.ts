@@ -25,6 +25,7 @@ export interface MessageRow {
   message: HeldMessage;
   priority: Priority;
   history: boolean;
+  threadCount?: number;
 }
 
 export interface ReplyRow {
@@ -101,6 +102,37 @@ export function inReplied(s: State, key: string): boolean {
   return placement(m).replied || localAnswered(s, key);
 }
 
+type DoneThread = { newest: string; count: number };
+
+/** Match the timeline's sender and thread scope. Wait for every page before
+ * deciding that no member is still open. Acknowledged FYIs also count as done. */
+export function doneThreads(s: State): Map<string, DoneThread> {
+  const result = new Map<string, DoneThread>();
+  if (s.morePages) return result;
+  const threads = new Map<string, { keys: string[]; done: boolean; newest: string; at: number }>();
+  for (const [key, message] of s.messages) {
+    const thread = message.v2?.thread;
+    if (!thread) continue;
+    const scope = JSON.stringify([message.sender_id, thread]);
+    const at = postedAt(message) ?? 0;
+    const group = threads.get(scope) ?? { keys: [], done: true, newest: key, at };
+    group.keys.push(key);
+    const p = placement(message);
+    group.done &&= p.visible && !p.progress && (inReplied(s, key) || (p.fyi && p.fyiSeen));
+    if (at > group.at || (at === group.at && key.localeCompare(group.newest) < 0)) {
+      group.newest = key;
+      group.at = at;
+    }
+    threads.set(scope, group);
+  }
+  for (const group of threads.values()) {
+    if (!group.done || group.keys.length < 2) continue;
+    const thread = { newest: group.newest, count: group.keys.length };
+    for (const key of group.keys) result.set(key, thread);
+  }
+  return result;
+}
+
 /**
  * The FYI list that holds this message: Replied's once marked Seen, Inbox's
  * while it waits for that. Null for one that is not an FYI, or that ended or
@@ -168,7 +200,7 @@ function sameMembers(a: MessageRow[], b: MessageRow[]): boolean {
 
 function stableMessageRow(row: MessageRow): MessageRow {
   const held = messageRowsOf.get(row.message);
-  const same = held?.find((r) => r.key === row.key && r.priority === row.priority && r.history === row.history);
+  const same = held?.find((r) => r.key === row.key && r.priority === row.priority && r.history === row.history && r.threadCount === row.threadCount);
   if (same) return same;
   messageRowsOf.set(row.message, [...(held ?? []).slice(-3), row]);
   return row;
@@ -203,13 +235,26 @@ export function messageRows(list: Entry[]): MessageRow[] {
   return out;
 }
 
-export function entries(s: State, tab: Tab, groupFyi = false, order: ListOrder = 'priority'): Entry[] {
+export function entries(s: State, tab: Tab, groupFyi = false, order: ListOrder = 'priority', threads?: Map<string, DoneThread>): Entry[] {
   const items = s.view?.listItems;
   const priority = items
-    ? fromListItems(s, tab, items, s.view!.freeOrder && tab === 'inbox', groupFyi)
-    : fallback(s, tab, groupFyi);
+    ? fromListItems(s, tab, items, s.view!.freeOrder && tab === 'inbox', groupFyi, threads)
+    : fallback(s, tab, groupFyi, threads);
   const ordered = order === 'priority' ? priority : byDate(priority);
-  if (tab !== 'inbox') return ordered;
+  if (tab !== 'inbox') {
+    if (!threads?.size) return ordered;
+    const listed = new Set<DoneThread>();
+    return ordered.flatMap(entry => {
+      const thread = entry.type === 'message' ? threads.get(entry.key) : undefined;
+      if (!thread) return [entry];
+      if (listed.has(thread)) return [];
+      listed.add(thread);
+      return [stableMessageRow({
+        type: 'message', key: thread.newest, message: s.messages.get(thread.newest)!,
+        priority: null, history: false, threadCount: thread.count,
+      })];
+    });
+  }
   const current: Entry[] = [];
   const retracted: MessageRow[] = [];
   for (const entry of ordered) {
@@ -247,7 +292,7 @@ function messageRow(s: State, key: string, m: HeldMessage, sc: ReturnType<typeof
   return stableMessageRow({ type: 'message', key, message: m, priority: open ? mark : null, history });
 }
 
-function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean, groupFyi: boolean): Entry[] {
+function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean, groupFyi: boolean, threads?: Map<string, DoneThread>): Entry[] {
   const sc = rowDetails(s);
   const flat: (MessageRow | ReplyRow | Heading)[] = [];
   const withdrawn: MessageRow[] = [];
@@ -262,11 +307,12 @@ function fromListItems(s: State, tab: Tab, items: ListItem[], freeOrder: boolean
   for (const it of items) {
     if (it.kind === 'message') {
       const m = s.messages.get(it.key);
-      if (!m || !placement(m).visible || (progressPage && placement(m).progress) || (groupFyi && fyiTab(s, it.key) !== null)) continue;
+      const grouped = threads?.has(it.key);
+      if (!m || !placement(m).visible || (progressPage && placement(m).progress) || (!grouped && groupFyi && fyiTab(s, it.key) !== null)) continue;
       // Shared settlements and FYIs answered some other way belong to Replied,
       // even when the Server's free-order Inbox includes resolved items.
       if (tab === 'inbox' && (m.v2?.shared || (groupFyi && placement(m).fyi)) && inReplied(s, it.key)) continue;
-      if (!freeOrder && (tab === 'replied') !== inReplied(s, it.key)) continue;
+      if (!grouped && !freeOrder && (tab === 'replied') !== inReplied(s, it.key)) continue;
       if (tab === 'inbox' && m.terminal?.retracted) {
         withdrawn.push(messageRow(s, it.key, m, sc, false));
         continue;
@@ -327,13 +373,14 @@ function speakerLine(speaker: Speaker, via: Via | undefined): string {
 }
 
 /** Without a view: open messages first, newest first; finished ones after. */
-function fallback(s: State, tab: Tab, groupFyi: boolean): Entry[] {
+function fallback(s: State, tab: Tab, groupFyi: boolean, threads?: Map<string, DoneThread>): Entry[] {
   const sc = rowDetails(s);
   const out: MessageRow[] = [];
   for (const m of s.messages.values()) {
     const key = keyOf(m);
-    if (!placement(m).visible || (progressPage && placement(m).progress) || (groupFyi && fyiTab(s, key) !== null)) continue;
-    if ((tab === 'replied') !== inReplied(s, key)) continue;
+    const grouped = threads?.has(key);
+    if (!placement(m).visible || (progressPage && placement(m).progress) || (!grouped && groupFyi && fyiTab(s, key) !== null)) continue;
+    if (!grouped && (tab === 'replied') !== inReplied(s, key)) continue;
     out.push(messageRow(s, key, m, sc, false));
   }
   const rank = new Map<string, number>();
