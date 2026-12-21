@@ -18,11 +18,19 @@ verbatim. Only adjacent equal strings share a request heading. A missing field
 leaves the message visible in order without a heading; older Servers remain
 compatible. Inbox sorting, sections and individual message rows are unchanged.
 
+In Replied, a thread with at least two messages and every member answered or
+acknowledged gets one row with its newest message and a count. Its FYIs are
+included in the thread instead of the separate Acknowledged FYIs summary.
+Opening the row shows the same timeline and all of its members. Narrow screens
+show the timeline first. Back returns to Replied.
+
 `tests/fake/thread.spec.ts` covers wide/narrow light/dark presentation, paged
 history, repeated separated asks, absent asks, selection, browser and page Back,
 Inbox restoration, standalone messages, sender separation and account switching.
 It writes synthetic screenshots to the Playwright output directory. Run the
 repository checks with `npm run build`, `npm test`, and `npm run test:e2e`.
+`tests/fake/done-threads.spec.ts` covers gathering answered and acknowledged
+messages, opening each from Replied, and preserving open and standalone rows.
 
 The selected member uses the theme accent fill and contrasting text. The Inbox
 control stays visible while scrolling. Back restores keyboard focus to the

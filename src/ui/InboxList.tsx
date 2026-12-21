@@ -350,7 +350,7 @@ function RowWithActions(props: {
       <MessageRow
         dateKey={props.dateKey} message={r.message} messageKey={r.key} priority={r.priority} line={props.line} onMark={props.onMark} canWrite={props.canWrite} history={r.history}
         selected={props.selected} unread={props.unread} seen={props.seen} needsAnswer={props.needsAnswer}
-        tab={props.tab} submission={props.submission} onOpen={props.onOpen} ack={!!split}
+        tab={props.tab} submission={props.submission} onOpen={props.onOpen} ack={!!split} threadCount={r.threadCount}
         unseen={split ? !split.viewed : !props.seen && r.message.terminal === null && (answerForm(r.message.payload).kind === 'seen' || seenKeepsOpen(r.message))}
       />
       {split && (!split.viewed || split.canAck) && (
@@ -413,6 +413,7 @@ const MessageRow = memo(function MessageRow(props: {
   line?: ImportanceLine;
   onMark: (key: string, mark: MarkWrite) => void;
   canWrite: boolean;
+  threadCount?: number;
 }) {
   const ids = useId();
   const m = props.message;
@@ -429,6 +430,7 @@ const MessageRow = memo(function MessageRow(props: {
   if (props.history) cls.push('row--history');
   if (props.unseen) cls.push('row--unseen');
   const meta: string[] = [];
+  if (props.threadCount) meta.push(`Thread · ${props.threadCount} messages`);
   if (props.priority === 'alarm') meta.push('Alarm');
   else if (props.priority === 'urgent') meta.push('Urgent');
   if (props.priority === 'high') meta.push('High priority');
@@ -469,7 +471,7 @@ const MessageRow = memo(function MessageRow(props: {
         {props.seen && props.ack && <span class="visually-hidden">Acknowledged</span>}
         {props.unseen && <span class="visually-hidden">Unseen</span>}
       </span>
-      {!props.line ? meta.length > 0 && <span class="row-meta">{meta.join(' · ')}</span> : (
+      {!props.line ? meta.length > 0 && <span class="row-meta" id={props.threadCount ? `${ids}-label` : undefined}>{meta.join(' · ')}</span> : (
         // The control sits right after the priority label, so both stay on its line.
         <span class="row-meta">
           {labels > 0 && <><span id={`${ids}-label`}>{meta[0]}</span>{' · '}</>}

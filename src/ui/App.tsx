@@ -14,7 +14,7 @@ import { listContext, rowImportance, viewImportance, type OpenContext } from '..
 import { markOf } from '../v2/model';
 import type { Priority } from '../state/message';
 import type { MarkWrite } from './QuietControl';
-import { onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
+import { doneThreads, onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
 import { answerForm, canStartChatSend, chatClosesIn, personSeen, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
 import { chatOpen, hasUnread, type State, type Store } from '../state/store';
 import type { WireFile } from '../state/types';
@@ -467,13 +467,18 @@ function AccountApp(props: AppProps) {
   const bars = useMemo(() => progressPage ? selectBars(s) : [], [s.messages, progressPage, selectBars]);
   current.current = { tab, selected, split: layout !== 'phone', groupFyi };
   const selectFyi = useMemo(() => createFyiSelector(), []);
-  const fyis = useMemo(() => groupFyi ? selectFyi(s, tab) : [], [s.messages, s.answers, groupFyi, tab, selectFyi]);
+  const repliedThreads = useMemo(() => tab === 'replied' ? doneThreads(s) : undefined, [tab, s.messages, s.answers, s.morePages]);
+  const fyis = useMemo(() => {
+    const items = groupFyi ? selectFyi(s, tab) : [];
+    return repliedThreads?.size ? items.filter(item => !repliedThreads.has(item.key)) : items;
+  }, [s.messages, s.answers, groupFyi, tab, selectFyi, repliedThreads]);
   const order = orders[tab];
-  const listEntries = useMemo(() => entriesFor(s, tab, groupFyi, order), [s.messages, s.answers, s.view, s.threads, tab, groupFyi, order]);
+  const listEntries = useMemo(() => entriesFor(s, tab, groupFyi, order, repliedThreads), [s.messages, s.answers, s.view, s.threads, tab, groupFyi, order, repliedThreads]);
   const rows = useMemo(() => messageRows(listEntries), [listEntries]);
+  const readThreadHistory = tab === 'replied' && s.morePages && [...s.messages.values()].some(m => m.v2?.thread);
   useEffect(() => {
-    if ((groupFyi || threadScope) && s.loaded && page === 'inbox') void session.loadAllPages();
-  }, [groupFyi, threadScope, s.loaded, page, session]);
+    if ((groupFyi || threadScope || readThreadHistory) && s.loaded && page === 'inbox') void session.loadAllPages();
+  }, [groupFyi, threadScope, readThreadHistory, s.loaded, page, session]);
   useLayoutEffect(() => {
     if (!showFyi && restoreFyiFocus.current) {
       restoreFyiFocus.current = false;
@@ -626,6 +631,11 @@ function AccountApp(props: AppProps) {
       setThreadScope(scope);
       history.replaceState({ selected: null, tab }, '', location.href);
       history.pushState({ selected: null, tab, threadScope: scope, threadSelection: key }, '', location.href);
+      if (phone && repliedThreads?.has(key)) {
+        setThreadSelection(key);
+        setSelected(null);
+        return;
+      }
     }
     go('inbox', key, false, false, false, undefined, false, false, fromList(key), scope);
   });
@@ -642,7 +652,8 @@ function AccountApp(props: AppProps) {
   });
   const navigationRows = threadScope ? threadMembers(s.messages, threadScope).map(([key]) => ({ key })) : rows;
   const openAdjacent = (key: string) => threadScope ? go('inbox', key, false) : open(key);
-  const index = selected ? navigationRows.findIndex((r) => r.key === selected) : -1;
+  const selectedRow = selected && (repliedThreads?.get(selected)?.newest ?? selected);
+  const index = selected ? navigationRows.findIndex((r) => r.key === (threadScope ? selected : selectedRow)) : -1;
   const thread = selected ? s.threads.get(selected) : undefined;
   const unread = useCallback((k: string) => hasUnread(s, k), [s.messages, s.threads]);
   const seen = useCallback(
@@ -898,7 +909,7 @@ function AccountApp(props: AppProps) {
       fyiSummary={fyiSummary}
       summaryEmpty={!bars.length && !fyiDigest}
       entries={listEntries}
-      selected={selected}
+      selected={selectedRow}
       replyText={replyText}
       onOpenReply={openListReply}
       morePages={s.morePages}
@@ -919,7 +930,7 @@ function AccountApp(props: AppProps) {
   );
 
   const threadList = threadScope && <ThreadList scope={threadScope} active={!message || layout !== 'phone'} focusMember={!message} morePages={s.morePages} messages={s.messages} selected={selected ?? threadSelection}
-    open={(key) => go('inbox', key, false)} back={backToInbox} />;
+    open={(key) => go('inbox', key, false)} back={backToInbox} backLabel={tab === 'replied' ? 'Replied' : 'Inbox'} />;
   const inboxPane = <><div class="inbox-preserved" hidden={!!threadScope}>{list}</div>{threadList}</>;
 
   // Keyed by message and revision: a different message or a new revision

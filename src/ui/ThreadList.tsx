@@ -27,7 +27,7 @@ function memberStatus(m: HeldMessage): string {
 }
 
 /** Only adjacent identical asks share a heading; send order always wins. */
-export function ThreadList(p: { scope: ThreadScope; active: boolean; focusMember: boolean; morePages: boolean; messages: Map<string, HeldMessage>; selected: string | null; open: (key: string) => void; back: () => void }) {
+export function ThreadList(p: { scope: ThreadScope; active: boolean; focusMember: boolean; morePages: boolean; messages: Map<string, HeldMessage>; selected: string | null; open: (key: string) => void; back: () => void; backLabel: string }) {
   const list = useRef<HTMLElement>(null);
   const available = !!p.selected && p.messages.has(p.selected);
   useLayoutEffect(() => {
@@ -52,7 +52,7 @@ export function ThreadList(p: { scope: ThreadScope; active: boolean; focusMember
     else groups.push({ ask, members: [member] });
   }
   return <aside ref={list} class="thread-list" aria-label="Thread">
-    <header><button type="button" class="btn" onClick={p.back}>‹ Inbox</button><h2>{p.scope.name}</h2><small>Thread · {members.length} messages</small></header>
+    <header><button type="button" class="btn" onClick={p.back}>‹ {p.backLabel}</button><h2>{p.scope.name}</h2><small>Thread · {members.length} messages</small></header>
     {/* The oldest member anchors each group while newer rows are prepended. */}
     <ol class="thread-timeline">{groups.map(group => <li class="thread-exchange" key={group.members.at(-1)![0]}>
       {group.ask !== undefined && <blockquote class="thread-request">{group.ask}</blockquote>}
