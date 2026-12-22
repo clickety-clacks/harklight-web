@@ -2400,7 +2400,7 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
 .thread-list { min-height: 0; overflow: auto; background: var(--bg); color: var(--fg); border-right: 1px solid var(--line); }
 .app--phone .thread-list { flex: 1; }
 .thread-list header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 16px 22px; }
-.thread-list h2 { margin: 12px 0 4px; font-size: 22px; }
+.thread-list h2 { margin: 12px 0 4px; font: 700 28px/34px var(--sans); letter-spacing: -0.018em; }
 .thread-list small { display: block; color: var(--label); }
 .thread-timeline, .thread-results, .thread-unasked { list-style: none; margin: 0; padding: 0; }
 .thread-timeline {
@@ -2428,9 +2428,8 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
   position: relative;
   margin: 0;
   padding: 0 0 9px;
-  font-size: 15px;
-  line-height: 1.4;
-  font-weight: 600;
+  font: 600 20px/25px var(--sans);
+  letter-spacing: -0.01em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2470,7 +2469,6 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
 .thread-member:hover .thread-subject { text-decoration: underline; text-underline-offset: 3px; }
 .thread-member .row-meta { overflow-wrap: anywhere; }
 .thread-list header > button { background: none; color: var(--fg); border: 0; padding: 0; min-height: 44px; }
-.thread-list h2 { font-family: var(--serif); font-weight: 400; }
 .thread-exchange:last-child :is(.thread-request, .thread-member)::after { left: -18px; }
 .thread-exchange:last-child .thread-member::after { bottom: calc(-1 * var(--line-width)); }
 .thread-exchange:last-child .thread-results > li + li .thread-member::after { top: calc(-1 * var(--thread-row-gap)); }
