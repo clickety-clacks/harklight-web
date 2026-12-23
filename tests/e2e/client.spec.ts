@@ -430,7 +430,8 @@ test('a chat reply row opens the chat over its message, and closing it returns t
   await expect(page.getByRole('dialog', { name: 'Chat with Research agent' })).toBeVisible();
   await page.getByRole('button', { name: 'Close chat' }).click();
   await expect(page.getByRole('heading', { name: 'Which hotel should I book for Lisbon?' })).toBeVisible();
-  await expect(page.getByTestId('row')).toHaveCount(0);
+  // The inbox stays mounted, hidden, behind the message at phone width.
+  await expect(page.getByTestId('row').filter({ visible: true })).toHaveCount(0);
 });
 
 test('shows a new message live', { tag: ['@feed'] }, async ({ page, world }) => {
@@ -447,9 +448,9 @@ test('phone width shows one column at a time', { tag: ['@inbox'] }, async ({ pag
   await openInbox(page);
   await expect(page.getByRole('tab', { name: 'Inbox' })).toBeVisible();
   await openRow(page, 'Which hotel should I book for Lisbon?');
-  await expect(page.getByTestId('row')).toHaveCount(0);
+  await expect(page.getByTestId('row').filter({ visible: true })).toHaveCount(0);
   await openChat(page);
-  await expect(page.getByText('Yes. Every room has a desk and wired internet.')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('Yes. Every room has a desk and wired internet.')).toBeVisible();
   await page.getByRole('button', { name: 'Close chat' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Which hotel should I book for Lisbon?' })).toBeVisible();
