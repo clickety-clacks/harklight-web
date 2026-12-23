@@ -436,15 +436,22 @@ function AccountApp(props: AppProps) {
     if (scope) {
       // The item's thread, positioned at the item: beside its detail where
       // there's room, otherwise the thread list itself.
-      if (layout !== 'phone') { go('inbox', key, false, false, false, undefined, false, true, context, scope); return; }
+      if (layout !== 'phone') {
+        // The thread's own list step first, as opening a member does, so Back
+        // to thread returns to it after a resize to the phone layout.
+        history.pushState({ selected: null, tab, threadScope: scope, threadSelection: key, shown: true }, '', withAccount(`${base}/inbox`, account));
+        go('inbox', key, false, false, false, undefined, false, true, context, scope);
+        return;
+      }
       go('inbox', null, false, false, false, undefined, false, true, context, scope);
       history.replaceState({ ...history.state, threadSelection: key }, '', location.href);
       setThreadSelection(key);
       return;
     }
-    // A message Show (or a thread Show of an item without a thread) lands on
-    // the message itself: an open Chat closes, the side panel included.
-    if (panel) setPanelClosed(true);
+    // A remote message Show (or a thread Show of an item without a thread)
+    // lands on the message itself: an open Chat closes, the side panel
+    // included. A browser notification open keeps the panel default.
+    if (panel && destination.from !== 'notification') setPanelClosed(true);
     go('inbox', key, false, false, false, undefined, false, true, context);
   });
   useEffect(() => session.onShow?.(showDestination), [session, showDestination]);

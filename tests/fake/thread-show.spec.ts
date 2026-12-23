@@ -83,3 +83,27 @@ for (const width of [390, 1280]) {
     if (width === 390) await expect(page.getByRole('dialog')).toBeVisible();
   });
 }
+
+test('a thread Show at a wide width keeps the thread list as the Back destination after a resize', async ({ page }) => {
+  const id = await setup(page, 1280);
+  await show(page, id('Middle of thread'), 'thread-resize', 'thread');
+  await expect(title(page)).toHaveText('Middle of thread');
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.getByRole('button', { name: 'Back to thread', exact: true }).click();
+  await expect(threadList(page)).toBeVisible();
+  await expect(threadList(page).locator('[aria-current=true]')).toContainText('Middle of thread');
+  await expect(title(page)).toHaveCount(0);
+});
+
+test('a browser notification open keeps the wide Chat panel open', async ({ page }) => {
+  const id = await setup(page, 1280);
+  await page.route('**/app/config.json', async route => {
+    const response = await route.fetch();
+    const config = await response.json();
+    await route.fulfill({ response, json: { ...config, flags: { ...config.flags, browserPush: true } } });
+  });
+  await page.route('**/v2/browser-push/intents/thread-show-intent', route => route.fulfill({ json: { item_id: id('Standalone message') } }));
+  await page.goto('/inbox?notification=thread-show-intent#preview');
+  await expect(title(page)).toHaveText('Standalone message');
+  await expect(draft(page)).toBeVisible();
+});
