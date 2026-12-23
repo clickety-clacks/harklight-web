@@ -324,7 +324,7 @@ export class V2Session {
   }
 
   /** Prepare navigation without holding the Focus PUT lock across the item read. */
-  private async prepareShow(itemId: string, target: 'message' | 'chat', owns: () => boolean,
+  private async prepareShow(itemId: string, target: 'message' | 'chat' | 'thread', owns: () => boolean,
     freshQuestion = false, from?: 'notification'): Promise<(() => void) | undefined> {
     if (!owns() || !this.showNavigation || this.stopped) return;
     const generation = this.scopeGeneration;

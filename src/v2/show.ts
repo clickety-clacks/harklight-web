@@ -9,7 +9,7 @@ interface ShowEnvelope {
 }
 
 export type Show = ShowEnvelope & (
-  | { target: 'message' | 'chat'; item_id: string }
+  | { target: 'message' | 'chat' | 'thread'; item_id: string }
   | { target: 'url'; url: string }
 );
 
@@ -23,7 +23,7 @@ export function readShow(value: unknown): Show | null {
   if (s.target === 'url' && typeof s.url === 'string' && s.url) {
     return { ...envelope, target: 'url', url: s.url };
   }
-  if ((s.target === 'message' || s.target === 'chat') && typeof s.item_id === 'string' && s.item_id) {
+  if ((s.target === 'message' || s.target === 'chat' || s.target === 'thread') && typeof s.item_id === 'string' && s.item_id) {
     return { ...envelope, target: s.target, item_id: s.item_id };
   }
   return null;
