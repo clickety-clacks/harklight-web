@@ -241,10 +241,18 @@ dialog[open]:not(.hk-exit)::backdrop {
   justify-content: space-between;
   padding: 10px 8px 6px 16px;
 }
+.side-head picture {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.side-head .brand {
+  max-width: 100%;
+}
 .side-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+  flex: none;
 }
 .search-head {
   gap: 8px;
