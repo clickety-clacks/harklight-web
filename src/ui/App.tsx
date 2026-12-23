@@ -382,7 +382,8 @@ function AccountApp(props: AppProps) {
     let scope = openingThread ?? (previous?.search && !search ? undefined : previous?.threadScope);
     const target = sel ? store.state.messages.get(sel) : undefined;
     if (scope && target && (target.sender_id !== scope.sender || target.v2?.thread !== scope.name)) scope = undefined;
-    if (scope && previous?.chat && !chat && p === 'inbox' && layout !== 'phone') {
+    if (scope && previous?.chat && !chat && p === 'inbox' && layout !== 'phone' &&
+        previous.threadScope?.sender === scope.sender && previous.threadScope.name === scope.name) {
       // Return to this thread's list, then push the new detail. The push drops
       // the discarded member's detail and Chat from the forward history.
       threadNavigation.current = () => go(p, sel, chat, fromReply, fyi, replyTarget, progress, shown, context, scope);
@@ -427,8 +428,24 @@ function AccountApp(props: AppProps) {
       setPanelClosed(false);
       // Closing a cross-item Chat returns to its own detail, then to the prior screen.
       if (page !== 'inbox' || selected !== key) go('inbox', key, false, false, false, undefined, false, true, context);
+      go('inbox', key, true, false, false, undefined, false, true, context);
+      return;
     }
-    go('inbox', key, target === 'chat', false, false, undefined, false, true, context);
+    const m = target === 'thread' ? store.state.messages.get(key) : undefined;
+    const scope = m?.v2?.thread ? { sender: m.sender_id, name: m.v2.thread } : undefined;
+    if (scope) {
+      // The item's thread, positioned at the item: beside its detail where
+      // there's room, otherwise the thread list itself.
+      if (layout !== 'phone') { go('inbox', key, false, false, false, undefined, false, true, context, scope); return; }
+      go('inbox', null, false, false, false, undefined, false, true, context, scope);
+      history.replaceState({ ...history.state, threadSelection: key }, '', location.href);
+      setThreadSelection(key);
+      return;
+    }
+    // A message Show (or a thread Show of an item without a thread) lands on
+    // the message itself: an open Chat closes, the side panel included.
+    if (panel) setPanelClosed(true);
+    go('inbox', key, false, false, false, undefined, false, true, context);
   });
   useEffect(() => session.onShow?.(showDestination), [session, showDestination]);
   const showUrlNotice = blockedShowUrl && <div class="banner banner--show-url" role="status">

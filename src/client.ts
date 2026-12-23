@@ -7,7 +7,7 @@ import type { ChatSend, HeldMessage, Json, WireFile } from './state/types';
 import type { FocusScreen } from './v2/focus';
 import type { NotificationOpenResult } from './v2/browserPush';
 
-export type ShowDestination = { target: 'message' | 'chat'; key: string; from?: 'notification' } | { target: 'url'; url: string };
+export type ShowDestination = { target: 'message' | 'chat' | 'thread'; key: string; from?: 'notification' } | { target: 'url'; url: string };
 
 export interface MessageSearchPage {
   messages: HeldMessage[];
