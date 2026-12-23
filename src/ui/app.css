@@ -241,10 +241,23 @@ dialog[open]:not(.hk-exit)::backdrop {
   justify-content: space-between;
   padding: 10px 8px 6px 16px;
 }
+.side-head picture {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.side-head .brand {
+  max-width: 100%;
+}
 .side-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: none;
+}
+/* Beside the message pane the inbox column is 340px wide: a tighter gap
+   keeps every header control inside it. */
+.app--wide .side-actions, .app--medium .side-actions {
+  gap: 4px;
 }
 .search-head {
   gap: 8px;
