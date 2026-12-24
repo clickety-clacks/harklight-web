@@ -3,6 +3,9 @@ import { expect, test, type Page } from '@playwright/test';
 // The top safe area (under a phone's status bar) shows the surface at the top
 // of the screen, not the page background, and the controls start below it.
 // Opening a message moves focus to its title without drawing a focus ring.
+// Without an inset (a Home Screen app, where the system draws the status bar
+// itself), the colour it is given (theme-color, and the root background)
+// follows the surface at the top of the screen.
 
 test.use({ deviceScaleFactor: 2 });
 
@@ -109,3 +112,85 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(next).toHaveCSS('outline-style', 'solid');
   });
 }
+
+/** What the page tells the browser to draw above it. */
+const topColor = (page: Page) => page.evaluate(() => ({
+  theme: document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content,
+  root: getComputedStyle(document.documentElement).backgroundColor,
+}));
+const rgb = (p: number[]) => `rgb(${p.join(', ')})`;
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`the top strip colour follows the surface at the top of the screen (${colorScheme})`, async ({ page }) => {
+    await page.request.post('/__fake/reset');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await page.goto('/inbox');
+    await expect(page.getByTestId('row').first()).toBeVisible();
+
+    const inbox = rgb(await pixel(page, 200, 2));
+    await expect.poll(() => topColor(page)).toEqual({ theme: inbox, root: inbox });
+
+    // A request message, in its kind's tint.
+    await page.getByTestId('row').filter({ hasText: 'Which hotel should I book for Lisbon?' }).first().click();
+    await expect(page.locator('.detail.type-request')).toBeVisible();
+    const request = rgb(await pixel(page, 200, 2));
+    expect(request).not.toBe(inbox);
+    await expect(page.locator('.detail')).toHaveCSS('background-color', request);
+    await expect.poll(() => topColor(page)).toEqual({ theme: request, root: request });
+
+    // Back to the inbox, and on to a message of another kind.
+    await page.getByRole('button', { name: 'Back to inbox' }).click();
+    await expect.poll(() => topColor(page)).toEqual({ theme: inbox, root: inbox });
+    await page.getByTestId('row').filter({ hasText: 'Quarterly report is ready' }).first().click();
+    await expect(page.locator('.detail:not(.type-request)')).toBeVisible();
+    const other = rgb(await pixel(page, 200, 2));
+    expect(other).not.toBe(request);
+    await expect.poll(() => topColor(page)).toEqual({ theme: other, root: other });
+
+    // The other appearance: the colour changes with it.
+    await page.emulateMedia({ colorScheme: colorScheme === 'light' ? 'dark' : 'light' });
+    const flipped = rgb(await pixel(page, 200, 2));
+    expect(flipped).not.toBe(other);
+    await expect.poll(() => topColor(page)).toEqual({ theme: flipped, root: flipped });
+  });
+
+  test(`the top strip colour follows next and previous (${colorScheme})`, async ({ page }) => {
+    await page.request.post('/__fake/reset');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await page.goto('/inbox');
+    await page.getByTestId('row').filter({ hasText: 'Which hotel should I book for Lisbon?' }).first().click();
+    const detail = page.locator('.detail');
+    await expect(detail).toHaveClass(/type-request/);
+    const surface = () => detail.evaluate((el) => getComputedStyle(el).backgroundColor);
+    // Wide: the middle of the top edge is the message column.
+    await expect.poll(async () => (await topColor(page)).theme).toBe(await surface());
+    for (const step of ['Next message', 'Previous message', 'Next message']) {
+      const before = await page.locator('.detail .msg-title').textContent();
+      await page.getByRole('button', { name: step }).click();
+      await expect(page.locator('.detail .msg-title')).not.toHaveText(before!);
+      await expect.poll(async () => (await topColor(page)).theme).toBe(await surface());
+      expect((await topColor(page)).root).toBe(await surface());
+    }
+  });
+}
+
+test('the top strip colour follows the phone Chat sheet over its dimmed message', async ({ page }) => {
+  await page.request.post('/__fake/reset');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.goto('/inbox');
+  await page.getByTestId('row').filter({ hasText: 'Which hotel should I book for Lisbon?' }).first().click();
+  const request = rgb(await pixel(page, 200, 2));
+  await page.locator('.detail, .fab').getByRole('button', { name: /^Chat/ }).first().click();
+  await expect(page.locator('.chat-modal')).toBeVisible();
+  const dimmed = await pixel(page, 200, 2);
+  expect(rgb(dimmed)).not.toBe(request);
+  // Blending the scrim rounds a little differently from the screen.
+  const off = async () => {
+    const theme = (await topColor(page)).theme!.match(/\d+/g)!.map(Number);
+    return Math.max(...theme.map((c, i) => Math.abs(c - dimmed[i])));
+  };
+  await expect.poll(off).toBeLessThanOrEqual(3);
+});
