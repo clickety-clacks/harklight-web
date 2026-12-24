@@ -78,6 +78,39 @@ const byPosted = (a: Item, b: Item) =>
   (postedAt(b.message) ?? -Infinity) - (postedAt(a.message) ?? -Infinity) || compareCodePoints(a.key, b.key);
 const priority = { now: 3, high: 2, normal: 1, low: 0 } as const;
 const level = (item: Item) => priority[item.message.v2?.level ?? 'normal'];
+const byRank = (a: Item, b: Item) => level(b) - level(a) || (b.message.v2?.score ?? 0) - (a.message.v2?.score ?? 0);
+
+/** The thread view's identity: the sender and the item's thread. */
+const threadOf = (item: Item) => item.message.v2?.thread ? JSON.stringify([item.message.sender_id, item.message.v2.thread]) : null;
+
+/**
+ * FYIs from one thread form a group, newest first; a lone FYI is a group of
+ * one. Posted orders groups by their newest FYI. Priority orders them by their
+ * highest-ranked FYI not yet seen, then their newest FYI; groups with nothing
+ * left unseen come last.
+ */
+function fyiGroups(items: Item[], order: ListOrder, unseen: (item: Item) => boolean): Item[][] {
+  const byThread = new Map<string, Item[]>();
+  const groups: Item[][] = [];
+  for (const item of items) {
+    const thread = threadOf(item);
+    const held = thread === null ? undefined : byThread.get(thread);
+    if (held) held.push(item);
+    else {
+      const group = [item];
+      groups.push(group);
+      if (thread !== null) byThread.set(thread, group);
+    }
+  }
+  for (const group of groups) group.sort(byPosted);
+  if (order === 'posted') return groups.sort((a, b) => byPosted(a[0], b[0]));
+  const top = new Map(groups.map((group) => [group, group.filter(unseen).sort(byRank)[0]]));
+  return groups.sort((a, b) => {
+    const x = top.get(a), y = top.get(b);
+    if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1) || byPosted(a[0], b[0]);
+    return byRank(x, y) || byPosted(a[0], b[0]);
+  });
+}
 
 export const FyiSummary = memo(function FyiSummary({ tab, items, incomplete, open, split }: { tab: Tab; items: Item[]; incomplete: boolean; open: () => void; split?: boolean | 'viewable' }) {
   // With Seen kept apart from Acknowledged, the count is of FYIs not yet viewed.
@@ -158,8 +191,9 @@ export const FyiList = memo(function FyiList(p: {
     // When Seen removed the row, the heading is the next stable focus target.
     (opener ?? heading.current)?.focus({ preventScroll: true });
   }, [p.active]);
-  const items = useMemo(() => [...p.items].sort(order === 'posted' ? byPosted :
-    (a, b) => level(b) - level(a) || (b.message.v2?.score ?? 0) - (a.message.v2?.score ?? 0) || byPosted(a, b)), [p.items, order]);
+  const groups = useMemo(() => fyiGroups(p.items, order, (item) => p.split ? !item.viewed : !item.seen), [p.items, order, p.split]);
+  // The list as shown: groups in order, each group's FYIs in order.
+  const items = useMemo(() => groups.flat(), [groups]);
   const unseen = useMemo(() => p.tab === 'inbox' ? items.filter((item) => !item.seen) : [], [items, p.tab]);
   const unviewed = useMemo(() => items.filter((item) => !item.viewed), [items]);
   const bulkAction = p.split ? (p.viewable ? 'viewed' : null) : p.tab === 'inbox' ? 'acknowledge' : null;
@@ -246,14 +280,18 @@ export const FyiList = memo(function FyiList(p: {
       </button>}
       {!items.length && !p.incomplete && <p class="fyi-empty">{p.tab === 'inbox' ? (p.split ? 'All FYIs are acknowledged' : 'All FYIs are seen') : p.split ? 'No acknowledged FYIs yet' : 'No seen FYIs yet'}</p>}
       <ul class="fyi-entries">
-        {items.map(item => {
-          // Buried carries the High mark, which a ranked Server serves as a score alone.
-          const buried = item.message.v2?.importanceMark === 'buried' ? markOf(null, item.message.v2.score) : null;
-          const priority = item.message.v2?.level === 'now' ? 'urgent' : item.message.v2?.level === 'high' ? 'high' : buried;
-          return <FyiRow priority={priority} line={p.importance?.line(item.key, priority)} onMark={onMark} {...item} key={item.key} messageKey={item.key} dateKey={dateKey}
-          canWrite={p.canWrite} marking={marking} session={p.session} split={!!p.split} viewable={!!p.viewable}
-          progressDismissal={p.progressDismissal} dismissal={p.dismissals.get(item.key)}
-          onOpen={open} onSeenFocus={onSeenFocus} onViewFocus={onViewFocus} onDismissFocus={onDismissFocus} />;
+        {groups.map(group => {
+          const rows = group.map(item => {
+            // Buried carries the High mark, which a ranked Server serves as a score alone.
+            const buried = item.message.v2?.importanceMark === 'buried' ? markOf(null, item.message.v2.score) : null;
+            const priority = item.message.v2?.level === 'now' ? 'urgent' : item.message.v2?.level === 'high' ? 'high' : buried;
+            return <FyiRow priority={priority} line={p.importance?.line(item.key, priority)} onMark={onMark} {...item} key={item.key} messageKey={item.key} dateKey={dateKey}
+            canWrite={p.canWrite} marking={marking} session={p.session} split={!!p.split} viewable={!!p.viewable}
+            progressDismissal={p.progressDismissal} dismissal={p.dismissals.get(item.key)}
+            onOpen={open} onSeenFocus={onSeenFocus} onViewFocus={onViewFocus} onDismissFocus={onDismissFocus} />;
+          });
+          // FYIs from one thread share a card.
+          return group.length === 1 ? rows[0] : <li class="fyi-group" key={threadOf(group[0])!}><ul>{rows}</ul></li>;
         })}
       </ul>
       {askingSeen && canConfirmSeen && <ConfirmAllSeen

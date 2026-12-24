@@ -1653,6 +1653,30 @@ a.grow:hover .grow-l {
   overflow-wrap: anywhere;
 }
 
+/* FYIs from one thread share a card; the icon badge carries each row's tint. */
+.fyi-group {
+  margin: 18px 12px;
+  background: var(--panel);
+  border: var(--line-width) solid var(--panel-edge);
+  border-radius: 15px;
+  overflow: hidden;
+}
+.fyi-group > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fyi-group .fyi-item {
+  border-bottom: 0;
+}
+.fyi-group li + li .fyi-item {
+  border-top: var(--line-width) solid var(--line);
+}
+.fyi-group .row-symbol {
+  border-radius: 5px;
+  background: var(--t-bg);
+}
+
 .fyi-item-heading {
   display: flex;
   align-items: start;
