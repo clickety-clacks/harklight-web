@@ -12,8 +12,11 @@ import { Store } from './state/store';
 import { App, appMemory, NotYet, type AccountSwitch } from './ui/App';
 import { NotConnected } from './ui/NotConnected';
 import { setProgressPage } from './state/inbox';
+import { followTopColor } from './ui/topColor';
 
 const root = () => document.getElementById('app')!;
+
+followTopColor();
 
 /** One account's messages, connection and unsent text in this tab. Null: the only account. */
 function openAccount(deployment: Config, account: string | null, ended: (config: Config) => void) {
