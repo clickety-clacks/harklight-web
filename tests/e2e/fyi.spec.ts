@@ -96,10 +96,12 @@ test('FYI preview, full list, Seen and Acknowledge at phone width using the keyb
   // Two Seen writes, the person's alone: one for the row, one for the rest.
   expect(writes.map((url) => new URL(url).pathname)).toEqual([expect.stringMatching(/\/seen$/), expect.stringMatching(/\/seen$/)]);
   // Acknowledge is the answer the agent hears; each one leaves the list, and focus
-  // goes to the Acknowledge that took its place (the list opened again in priority order).
-  await page.getByRole('button', { name: 'Acknowledge: The hosting card expires next month' }).press('Enter');
+  // goes to the Acknowledge that took its place. The list opened again in priority
+  // order, where seen FYIs don't count, so with both seen the newest leads.
+  await expect(rows.first()).toHaveAccessibleName('Quarterly report is ready');
+  await page.getByRole('button', { name: 'Acknowledge: Quarterly report is ready' }).press('Enter');
   await expect(rows).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Acknowledge: Quarterly report is ready' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Acknowledge: The hosting card expires next month' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(rows).toHaveCount(0);
   expect(writes.slice(2).map((url) => new URL(url).pathname.split('/').at(-1))).toEqual(['answer', 'answer']);

@@ -47,3 +47,17 @@ becomes available. Inbox keeps the same mounted list across layout changes;
 thread scrolling and responsive Chat history do not replace its saved position.
 A live prepend preserves the existing focused member element, including inside
 an adjacent-ask group, so Enter still opens that member rather than the selection.
+
+## FYIs from one thread in the FYI list
+
+In the FYI list, FYIs with the same sender and explicit `Item.thread` share one
+card, newest first, separated by hairlines; the type icon sits on a badge in the
+row's tint. An FYI with no other FYI from its thread in the list stays on its
+own, as before. No thread name or ID is shown. Each FYI keeps its own open,
+Seen and Acknowledge controls; acknowledging one removes only that FYI.
+
+A lone FYI counts as a group of one. Posted orders groups by their newest FYI.
+Priority orders them by their highest-ranked FYI not yet seen (level, then the
+Server's score), then by their newest FYI; groups with every FYI seen come last.
+`tests/fake/fyi-threads.spec.ts` covers grouping, both orders, opening and
+acknowledging single FYIs in a group, light and dark, at phone and desktop width.
