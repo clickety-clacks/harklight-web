@@ -176,21 +176,31 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-test('the top strip colour follows the phone Chat sheet over its dimmed message', async ({ page }) => {
-  await page.request.post('/__fake/reset');
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
-  await page.goto('/inbox');
-  await page.getByTestId('row').filter({ hasText: 'Which hotel should I book for Lisbon?' }).first().click();
-  const request = rgb(await pixel(page, 200, 2));
-  await page.locator('.detail, .fab').getByRole('button', { name: /^Chat/ }).first().click();
-  await expect(page.locator('.chat-modal')).toBeVisible();
-  const dimmed = await pixel(page, 200, 2);
-  expect(rgb(dimmed)).not.toBe(request);
-  // Blending the scrim rounds a little differently from the screen.
-  const off = async () => {
-    const theme = (await topColor(page)).theme!.match(/\d+/g)!.map(Number);
-    return Math.max(...theme.map((c, i) => Math.abs(c - dimmed[i])));
-  };
-  await expect.poll(off).toBeLessThanOrEqual(3);
-});
+for (const [from, to] of [['light', 'dark'], ['dark', 'light']] as const) {
+  test(`the top strip colour follows the phone Chat sheet over its dimmed message (${from}, then ${to})`, async ({ page }) => {
+    await page.request.post('/__fake/reset');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: from, reducedMotion: 'reduce' });
+    await page.goto('/inbox');
+    await page.getByTestId('row').filter({ hasText: 'Which hotel should I book for Lisbon?' }).first().click();
+    const request = rgb(await pixel(page, 200, 2));
+    await page.locator('.detail, .fab').getByRole('button', { name: /^Chat/ }).first().click();
+    await expect(page.locator('.chat-modal')).toBeVisible();
+    // Blending the scrim rounds a little differently from the screen.
+    const off = async (seen: number[]) => {
+      const theme = (await topColor(page)).theme!.match(/\d+/g)!.map(Number);
+      return Math.max(...theme.map((c, i) => Math.abs(c - seen[i])));
+    };
+    const dimmed = await pixel(page, 200, 2);
+    expect(rgb(dimmed)).not.toBe(request);
+    await expect.poll(() => off(dimmed)).toBeLessThanOrEqual(3);
+
+    // The appearance changes while Chat stays open.
+    await page.emulateMedia({ colorScheme: to });
+    await expect(page.locator('.chat-modal')).toBeVisible();
+    const after = await pixel(page, 200, 2);
+    expect(rgb(after)).not.toBe(rgb(dimmed));
+    await expect.poll(() => off(after)).toBeLessThanOrEqual(3);
+    expect((await topColor(page)).root).toBe((await topColor(page)).theme);
+  });
+}

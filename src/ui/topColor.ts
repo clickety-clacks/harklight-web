@@ -19,26 +19,31 @@ export function followTopColor(doc: Document = document) {
   const g = canvas.getContext('2d', { willReadFrequently: true });
   if (!g) return;
 
-  /** The last colour read with no modal dialog open: what a dialog's backdrop dims. */
-  let under: string | null = null;
+  /** The surfaces read last with no modal dialog open: what a dialog's backdrop
+   * dims. Kept as elements, so their colour is read again when it changes, as
+   * with the light/dark appearance. */
+  let under: Element[] = [];
   /** The background layers at the top centre of the screen, topmost first, down to the first opaque one. */
   const layers = () => {
     const x = Math.floor(win.innerWidth / 2);
     const found: string[] = [];
+    const hit: Element[] = [];
     for (const el of doc.elementsFromPoint(x, 0)) {
       const box = el.getBoundingClientRect();
       // A modal dialog hit outside its box is its backdrop. The page under it
       // is inert and can't be hit, so the backdrop dims the colour read before it opened.
       if (el instanceof HTMLDialogElement && el.matches(':modal') && (box.top > 0 || box.bottom <= 0 || x < box.left || x >= box.right)) {
         found.push(win.getComputedStyle(el, '::backdrop').backgroundColor);
-        if (under) found.push(under);
-        return { found, modal: true };
+        for (const below of under.filter((e) => e.isConnected)) found.push(win.getComputedStyle(below).backgroundColor);
+        return found;
       }
       const color = win.getComputedStyle(el).backgroundColor;
       found.push(color);
+      hit.push(el);
       if (alpha(color) === 255) break;
     }
-    return { found, modal: false };
+    under = hit;
+    return found;
   };
   const alpha = (color: string) => {
     g.clearRect(0, 0, 1, 1);
@@ -47,16 +52,14 @@ export function followTopColor(doc: Document = document) {
     return g.getImageData(0, 0, 1, 1).data[3];
   };
   const sample = () => {
-    const { found, modal } = layers();
+    const found = layers();
     g.clearRect(0, 0, 1, 1);
     for (const color of found.reverse()) {
       g.fillStyle = color;
       g.fillRect(0, 0, 1, 1);
     }
     const [r, gr, b, a] = g.getImageData(0, 0, 1, 1).data;
-    const color = a ? `rgb(${r}, ${gr}, ${b})` : null;
-    if (color && !modal) under = color;
-    return color;
+    return a ? `rgb(${r}, ${gr}, ${b})` : null;
   };
 
   let queued = false;
