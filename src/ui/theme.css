@@ -50,8 +50,14 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* The page is laid out edge to edge (viewport-fit=cover), so the top safe
+   area under the status bar shows the surface at the top of the screen rather
+   than the page background. #app keeps the other edges clear, as before, and
+   each surface at the top of the screen takes the top inset itself (app.css,
+   "Top safe area"). */
 #app {
   height: 100%;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 button {
