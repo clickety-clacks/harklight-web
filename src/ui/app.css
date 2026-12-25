@@ -2556,3 +2556,8 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
 
 .app--phone .main-col { display: contents; }
 .app--phone .main-col > .banner { order: -1; }
+
+/* A later FYI in a thread card from the same sender: time and dot only, right-aligned. */
+.fyi-group .row-head--same-sender {
+  justify-content: flex-end;
+}

@@ -281,11 +281,13 @@ export const FyiList = memo(function FyiList(p: {
       {!items.length && !p.incomplete && <p class="fyi-empty">{p.tab === 'inbox' ? (p.split ? 'All FYIs are acknowledged' : 'All FYIs are seen') : p.split ? 'No acknowledged FYIs yet' : 'No seen FYIs yet'}</p>}
       <ul class="fyi-entries">
         {groups.map(group => {
-          const rows = group.map(item => {
+          const rows = group.map((item, i) => {
             // Buried carries the High mark, which a ranked Server serves as a score alone.
             const buried = item.message.v2?.importanceMark === 'buried' ? markOf(null, item.message.v2.score) : null;
             const priority = item.message.v2?.level === 'now' ? 'urgent' : item.message.v2?.level === 'high' ? 'high' : buried;
-            return <FyiRow priority={priority} line={p.importance?.line(item.key, priority)} onMark={onMark} {...item} key={item.key} messageKey={item.key} dateKey={dateKey}
+            // Later FYIs in a card drop the sender header when it matches the one above.
+            const sameSender = i > 0 && senderHeader(item.message) === senderHeader(group[i - 1].message);
+            return <FyiRow sameSender={sameSender} priority={priority} line={p.importance?.line(item.key, priority)} onMark={onMark} {...item} key={item.key} messageKey={item.key} dateKey={dateKey}
             canWrite={p.canWrite} marking={marking} session={p.session} split={!!p.split} viewable={!!p.viewable}
             progressDismissal={p.progressDismissal} dismissal={p.dismissals.get(item.key)}
             onOpen={open} onSeenFocus={onSeenFocus} onViewFocus={onViewFocus} onDismissFocus={onDismissFocus} />;
@@ -333,8 +335,12 @@ function ConfirmAllSeen(p: { onCancel: () => void; onConfirm: () => void; restor
   </dialog>;
 }
 
+/** The sender header as displayed, so a per-message display name counts. */
+const senderHeader = (message: Item['message']) =>
+  `${senderLabel(message)}${viaSuffix(senderLabel(message), message.v2?.via)}${isProcessNotice(message) ? ' · Automated notice' : ''}`;
+
 const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
-  messageKey: string; dateKey: string; canWrite: boolean; marking: boolean; session: ClientSession; split: boolean; viewable: boolean;
+  messageKey: string; sameSender: boolean; dateKey: string; canWrite: boolean; marking: boolean; session: ClientSession; split: boolean; viewable: boolean;
   progressDismissal: boolean; dismissal: Dismissal | undefined;
   priority: 'urgent' | 'high' | null; line: ImportanceLine | undefined; onMark: (key: string, mark: MarkWrite) => void;
   onOpen: (key: string) => void; onSeenFocus: (key: string) => void; onViewFocus: (key: string) => void; onDismissFocus: (key: string) => void;
@@ -351,9 +357,11 @@ const FyiRow = memo(function FyiRow(p: Omit<Item, 'key'> & {
             class: 'fyi-open', 'aria-label': unseen ? `${visibleText(title(message))}, Unseen` : visibleText(title(message)), 'data-fyi-key': key,
             onClick: () => p.onOpen(key),
           }}>
-            <span class="row-head">
-              <span class="initials" aria-hidden="true">{initials(senderLabel(message))}</span>
-              <span class="sender">{senderLabel(message)}{viaSuffix(senderLabel(message), message.v2?.via)}{isProcessNotice(message) && ' · Automated notice'}</span>
+            <span class={p.sameSender ? 'row-head row-head--same-sender' : 'row-head'}>
+              {!p.sameSender && <>
+                <span class="initials" aria-hidden="true">{initials(senderLabel(message))}</span>
+                <span class="sender">{senderHeader(message)}</span>
+              </>}
               <time class="time">{friendlyTime(postedAt(message))}</time>
             </span>
             <span class="row-title">

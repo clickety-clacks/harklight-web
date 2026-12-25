@@ -53,7 +53,10 @@ an adjacent-ask group, so Enter still opens that member rather than the selectio
 In the FYI list, FYIs with the same sender and explicit `Item.thread` share one
 card, newest first, separated by hairlines; the type icon sits on a badge in the
 row's tint. An FYI with no other FYI from its thread in the list stays on its
-own, as before. No thread name or ID is shown. Each FYI keeps its own open,
+own, as before. The first FYI in a card shows the sender's avatar, name and
+"via"; a later FYI whose displayed sender header (name and via) matches the one
+above it shows only its time, right-aligned, and a different header is shown
+again. No thread name or ID is shown. Each FYI keeps its own open,
 Seen and Acknowledge controls; acknowledging one removes only that FYI.
 
 A lone FYI counts as a group of one. Posted orders groups by their newest FYI.
