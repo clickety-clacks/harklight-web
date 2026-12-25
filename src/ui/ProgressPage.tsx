@@ -102,10 +102,16 @@ function ProgressPlan({ steps, currentStep, doneSteps, blocked }: Plan & { block
           const done = doneSteps ? index < steps.length && doneSteps.includes(step) : index < before;
           // A current step that is done shows as any other done row.
           const isCurrent = index === current && !done;
+          // A blocked bar is not being worked on, so its current step keeps the plain circle.
+          const working = isCurrent && !blocked;
           return (
             <li key={index} class={isCurrent ? 'progress-plan-current' : undefined} aria-current={isCurrent ? 'step' : undefined}>
-              <svg class={done ? 'progress-plan-mark progress-plan-mark--done' : 'progress-plan-mark'} viewBox="0 0 12 12" aria-hidden="true">
-                {done ? <path d="M2.2 6.4l2.4 2.4 5.2-5.6" /> : <circle cx="6" cy="6.2" r="3.6" />}
+              <svg
+                class={done ? 'progress-plan-mark progress-plan-mark--done' : working ? 'progress-plan-mark progress-plan-mark--working' : 'progress-plan-mark'}
+                viewBox="0 0 12 12"
+                aria-hidden="true"
+              >
+                {done ? <path d="M2.2 6.4l2.4 2.4 5.2-5.6" /> : working ? <path d="M6 2.6a3.6 3.6 0 1 1-3.6 3.6" /> : <circle cx="6" cy="6.2" r="3.6" />}
               </svg>
               <span>
                 {done && <span class="progress-plan-done">Done: </span>}
