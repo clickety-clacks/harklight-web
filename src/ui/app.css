@@ -2118,6 +2118,12 @@ span.fyi-seen {
 .pw-static-plan ol { margin: 8px 0 0 24px; padding: 0; font-size: 15px; display: grid; gap: 4px; }
 .pw-static-plan li { padding-left: 4px; overflow-wrap: anywhere; }
 .pw-static-plan li::marker { color: var(--pw-quiet); font-size: 13px; }
+.pw-static-steps { list-style: none; margin: 8px 0 0; padding: 0; font-size: 15px; display: grid; gap: 4px; }
+.pw-static-steps li { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+.pw-static-steps li.pw-row--active, .pw-static-steps li.pw-row--blocked { color: var(--state); font-weight: 650; }
+.pw-static-steps li.pw-row--later { color: var(--pw-quiet); }
+.pw-static-plan .pw-mark { font-size: inherit; }
+.pw-context--single { min-height: 30px; display: flex; align-items: center; }
 .pw--empty .pw-rail { border-bottom: 0; }
 
 .pw-log { padding-top: 8px; }

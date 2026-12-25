@@ -395,6 +395,75 @@ test('a report whose step matches no plan step, or lacks plan_revision, links on
   await expect(slider(page)).toHaveAttribute('aria-valuenow', '3');
 });
 
+test('one report keeps its note and its blocker reason; only the history controls go', async ({ page }) => {
+  await open(page, 'one', {
+    progress: {
+      percent: 35, stage: 'Uploading', note: 'Wait for operator before proceeding.', blocked: 'Approval required', updated_at: t('12-25T09:15:00'),
+      plan: { steps: ['Prepare', 'Upload', 'Check'], current_step: 'Upload' },
+      segments: [{ reported_percent: 35, delta: 35, width: 35, stage: 'Uploading', note: 'Wait for operator before proceeding.', visit_at: t('12-25T09:15:00') }],
+    },
+  });
+  await expect(widget(page).locator('.pw-status')).toHaveText(/Blocked\s*Approval required/);
+  await expect(note(page).locator('.pw-headline')).toHaveText('Uploading');
+  await expect(note(page).locator('.pw-copy')).toHaveText('Wait for operator before proceeding.');
+  await expect(slider(page)).toHaveCount(0);
+  await expect(note(page).getByRole('button', { name: /update/ })).toHaveCount(0);
+  await expect(widget(page).getByRole('button', { name: /updates$/ })).toHaveCount(0);
+  // A step with no report explains itself.
+  await rows(page).nth(2).click();
+  await expect(note(page).locator('.pw-headline')).toHaveText('Check');
+  await expect(note(page).locator('.pw-copy')).toHaveText(/This step hasn’t started/);
+});
+
+test('with no reports yet, the plan and the deadline still show', async ({ page }) => {
+  await open(page, 'one', { progress: { stage: 'Queued', plan: { steps: ['A', 'B'] }, segments: [] } });
+  await expect(widget(page).locator('.pw-percent')).toHaveText('—');
+  await expect(widget(page).locator('.pw-static-plan li')).toHaveText(['A', 'B']);
+  await expect(widget(page).locator('.pw-static-plan')).toContainText('Current step not reported');
+  await expect(widget(page).locator('.pw-due')).toHaveText(/^Next update by /);
+  // With a current step, each step shows its state.
+  await open(page, 'one', { progress: { stage: 'Queued', plan: { steps: ['A', 'B', 'C'], current_step: 'B' }, segments: [] } });
+  await expect(widget(page).locator('.pw-status')).toHaveText(/In progress\s*B/);
+  expect(await widget(page).locator('.pw-static-steps li').evaluateAll((els) => els.map((e) => e.querySelector('svg')?.getAttribute('data-mark')))).toEqual(['done', 'active', 'later']);
+  await expect(widget(page).locator('.pw-static-steps li[aria-current="step"]')).toHaveText(/^B/);
+});
+
+test('reports with only widths never show their drawing position as a percentage', async ({ page }) => {
+  await open(page, 'noplan', {
+    progress: {
+      percent: 50, stage: 'Second', plan: { steps: ['A', 'B'], current_step: 'B' },
+      segments: [{ width: 30, stage: 'First' }, { width: 0, stage: 'Pause' }, { width: 40, stage: 'Second' }],
+    },
+  });
+  // The latest step's caption has no percentage either.
+  await expect(rows(page).nth(1).locator('.pw-place')).toHaveText('Now');
+  await expect(rows(page).nth(1)).toHaveAttribute('aria-label', 'B, In progress');
+  await slider(page).focus();
+  await page.keyboard.press('Home');
+  await expect(note(page).locator('.pw-headline')).toHaveText('First');
+  await expect(note(page).locator('.pw-stack')).toHaveText('2 here');
+  await expect(widget(page)).not.toContainText('21.4');
+});
+
+test('a snapshot naming the off-list current step stays unassigned', async ({ page }) => {
+  await open(page, 'noplan', {
+    progress: {
+      percent: 50, stage: 'Second', plan: { steps: ['New label'], current_step: 'Old label' },
+      segments: [
+        { reported_percent: 20, delta: 20, width: 20, stage: 'First', step: 'Old label', plan_revision: 1, visit_at: '2026-12-24T09:00:00Z' },
+        { reported_percent: 50, delta: 30, width: 30, stage: 'Second', step: 'Old label', plan_revision: 1, visit_at: '2026-12-24T10:00:00Z' },
+      ],
+    },
+  });
+  await expect(rows(page)).toHaveText([/New label/, /Old label/]);
+  await expect(widget(page).locator('.pw-row[aria-pressed="true"]')).toHaveCount(0);
+  await expect(rows(page).nth(1).locator('.pw-point')).toHaveCount(0);
+  await rows(page).nth(1).click();
+  await expect(note(page).locator('.pw-headline')).toHaveText('Old label');
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '2');
+  await expect(widget(page).locator('.pw-pin')).toHaveCount(0);
+});
+
 test('the page keeps its Seen-free Progress actions and blocked text', async ({ page }) => {
   await open(page, 'blocked');
   await expect(page.getByRole('button', { name: /^(Seen|Acknowledge)$/ })).toHaveCount(0);

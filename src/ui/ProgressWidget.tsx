@@ -90,9 +90,11 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
 
   const stepIndex = (label: string | null): number | null => {
     if (label === null) return null;
-    const first = rows.indexOf(label);
-    // Renamed or repeated labels stay unassigned.
-    return first < 0 || rows.lastIndexOf(label) !== first ? null : first;
+    // Only the plan's own steps take snapshots: the extra off-list current row
+    // is for display. Renamed or repeated labels stay unassigned.
+    const steps = rows.slice(0, plan?.count ?? 0);
+    const first = steps.indexOf(label);
+    return first < 0 || steps.lastIndexOf(label) !== first ? null : first;
   };
   const stepOf = (r: Report): number | null => {
     if (observed && r.step !== null) return stepIndex(r.step);
@@ -150,11 +152,31 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
     else if (what === 'note') inView(note.current);
   });
 
+  const dueAt = bar.message.v2?.progressDueAt;
   if (!last) {
+    // No reports yet: the plan and the deadline still show, without anything to browse.
+    const current = plan && !listOnly && plan.current >= 0 ? plan.rows[plan.current] : '';
     return (
-      <section class="pw" data-state={state} aria-label="Progress">
-        <Head bar={bar} state={state} reason={bar.blocked || (state === 'done' ? 'Complete' : '')} hasPlan={false} />
+      <section class={`pw pw--none${rows.length ? '' : ' pw--empty'}`} data-state={state} aria-label="Progress">
+        <Head bar={bar} state={state} reason={bar.blocked || current || (state === 'done' ? 'Complete' : '')} hasPlan={rows.length > 0} />
         <div class="pw-track pw-track--simple"><span class="pw-paint"><span class="pw-bar" /><span class="pw-fill" style={{ width: `${end}%` }} /></span></div>
+        {plan && (
+          <div class="pw-static-plan">
+            <strong>Plan</strong><span> · {listOnly ? 'Current step not reported' : `${plan.done.slice(0, plan.count).filter(Boolean).length} of ${plan.count} done`}</span>
+            {listOnly
+              ? <ol>{plan.rows.map((label, i) => <li key={i}>{label}</li>)}</ol>
+              : (
+                <ul class="pw-static-steps">
+                  {plan.rows.map((label, i) => (
+                    <li key={i} class={`pw-row--${stateFor(i)}`} aria-current={plan.current === i && !plan.done[i] ? 'step' : undefined}>
+                      <span class="pw-mark"><Glyph name={stateFor(i)} /></span>{label}<span class="pw-sr">, {LABELS[stateFor(i)]}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+          </div>
+        )}
+        {dueAt !== undefined && <Due at={dueAt} />}
       </section>
     );
   }
@@ -306,9 +328,8 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
   } as Record<string, string | number>;
 
   const doneCount = plan ? plan.done.slice(0, plan.count).filter(Boolean).length : 0;
-  const reason = single ? last.stage
+  const reason = single ? bar.blocked || last.stage
     : bar.blocked || (state === 'done' && hasRows ? 'All steps finished' : plan && plan.current >= 0 && !listOnly ? rows[plan.current] : `Updated ${stamp(last.time)}`);
-  const dueAt = bar.message.v2?.progressDueAt;
 
   return (
     <section ref={widget} class={`pw pw--${kind}${hasRows ? '' : ' pw--empty'}`} data-state={state} style={style} aria-label="Progress" onKeyDown={onWidgetKey}>
@@ -342,12 +363,12 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
         </div>
       </div>
       {single && last.time !== null && <p class="pw-single-time">Updated {stamp(last.time)}</p>}
-      {!single && (
+      {(!single || unplaced || !!body || !!bar.blocked) && (
         <section class="pw-note" ref={note} aria-label="Selected update">
-          <div class="pw-note-head">
+          {!single && <div class="pw-note-head">
             <div class="pw-context">
               <button ref={stackButton} type="button" class="pw-stack" hidden={stackHidden} aria-expanded={openIndex === 'point'} onClick={() => toggleIndex('point')}>
-                <Glyph name="stack" />{group.length} at {pct(selected.at)}%<Glyph name="down" class="pw-caret" />
+                <Glyph name="stack" />{selected.percent === null ? `${group.length} here` : `${group.length} at ${pct(selected.percent)}%`}<Glyph name="down" class="pw-caret" />
               </button>
               <span class="pw-stamp" hidden={stampHidden || !context}>{context}</span>
             </div>
@@ -356,7 +377,8 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
               <button type="button" class="pw-latest" aria-label="Go to latest update" title="Go to latest update" aria-disabled={latest} onClick={() => select(last)}>{latest ? 'Latest' : 'Now'}</button>
               <button type="button" aria-label="Next update" title="Next update" disabled={latest} onClick={() => walk(1)}><Glyph name="right" /></button>
             </div>
-          </div>
+          </div>}
+          {single && unplaced && <div class="pw-context pw-context--single"><span class="pw-stamp">{context}</span></div>}
           {openIndex === 'point' && (
             <div
               ref={strip}
@@ -386,7 +408,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
             </div>
           )}
           {!noteStepHidden && step !== null && <div class="pw-note-step">{rows[step]}</div>}
-          <h2 class="pw-headline">{headline}</h2>
+          {!(single && !unplaced && !bar.blocked) && <h2 class="pw-headline">{headline}</h2>}
           {body && (
             <p class="pw-copy">
               <span>{words}</span>
@@ -398,7 +420,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
               Read last note{previousNote.time === null ? '' : ` · ${clockFmt.format(previousNote.time)}`}
             </button>
           )}
-          {!whenHidden && <time class="pw-when">{latest ? 'Latest update' : `Update ${selected.index + 1} of ${reports.length}`} · {stamp(selected.time)}</time>}
+          {!whenHidden && !single && <time class="pw-when">{latest ? 'Latest update' : `Update ${selected.index + 1} of ${reports.length}`} · {stamp(selected.time)}</time>}
         </section>
       )}
       {(!single || hasRows) && (
@@ -461,12 +483,19 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
       {(interactive || dueAt !== undefined) && (
         <footer class="pw-foot">
           {interactive && <span class="pw-hint"><Glyph name="scrub" />{hasRows ? 'Drag the bar or tap a step' : 'Drag the bar to read updates'}</span>}
-          {dueAt !== undefined && <span class="pw-due"><Glyph name="time" />Next update by {new Date(dueAt).toDateString() === new Date().toDateString() ? clockFmt.format(dueAt) : stampFmt.format(dueAt)}</span>}
+          {dueAt !== undefined && <DueText at={dueAt} />}
         </footer>
       )}
       <div class="pw-sr" role="status" aria-atomic="true">{reader}</div>
     </section>
   );
+}
+
+function DueText({ at }: { at: number }) {
+  return <span class="pw-due"><Glyph name="time" />Next update by {new Date(at).toDateString() === new Date().toDateString() ? clockFmt.format(at) : stampFmt.format(at)}</span>;
+}
+function Due({ at }: { at: number }) {
+  return <footer class="pw-foot"><DueText at={at} /></footer>;
 }
 
 function Head({ bar, state, reason, hasPlan }: { bar: Bar; state: State; reason: string; hasPlan: boolean }) {
@@ -498,17 +527,22 @@ function StepRow(p: {
   onChoose: (clientX: number, onPath: boolean, width: number, left: number) => void;
 }) {
   const path = useRef<HTMLSpanElement>(null);
+  // Positions (`at`) draw the points; only reported percentages are written as text.
   const values = [...new Set(p.points.map((r) => r.at))];
+  const known = [...new Set(p.points.flatMap((r) => (r.percent === null ? [] : [r.percent])))];
+  const written = (r: Report | undefined) => (r && r.percent !== null ? `${pct(r.percent)}%` : '');
+  const reports = p.points.length === 1 ? '1 report' : `${p.points.length} reports`;
   let caption: string = LABELS[p.state];
   let desc = '';
   if (p.observed) {
-    desc = values.length ? `Reported at ${values.map(pct).join('%, ')}%` : 'No linked reports';
-    caption = values.length
-      ? (p.on && p.selected ? `${pct(p.selected.at)}%` : p.points.length === 1 ? `${pct(values[0])}%` : `${p.points.length} reports`)
+    desc = !p.points.length ? 'No linked reports' : known.length ? `Reported at ${known.map(pct).join('%, ')}%` : reports;
+    caption = p.points.length
+      ? (p.on && p.selected ? written(p.selected) || reports : p.points.length === 1 ? written(p.points[0]) || reports : reports)
       : p.state === 'done' ? 'No report' : LABELS[p.state];
-  } else if (values.length) {
-    desc = `at ${pct(values[0])}%`;
-    caption = `Now · ${pct(values[0])}%`;
+  } else if (p.points.length) {
+    const now = written(p.points[p.points.length - 1]);
+    desc = now ? `at ${now}` : '';
+    caption = now ? `Now · ${now}` : 'Now';
   } else if (p.state === 'later' && p.index === p.plan.current + 1 && p.plan.current >= 0) caption = 'Next';
   const shown = p.observed ? values : values.slice(0, 1);
   const mark: IconName = p.state;
