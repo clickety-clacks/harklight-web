@@ -44,8 +44,9 @@ page's cards and the Inbox entry keep their small segmented bars.
   verbatim) and `plan_revision` (the item revision that appended the segment).
   The Server stamps both on a newly appended report; both are absent on older
   reports. When reports carry it, each step's row marks the points
-  where it was current. A label that is missing from the plan, or appears in
-  it more than once, stays unassigned.
+  where it was current. A label that is missing from `plan.steps`, or appears
+  in it more than once, stays unassigned; the extra current-step row never
+  takes snapshots.
 - `next_update_due_at_ms` for the deadline in the footer.
 
 ## Sparse and older data
@@ -54,14 +55,18 @@ page's cards and the Inbox entry keep their small segmented bars.
   current step has a position, at the current value; the other rows show their
   state. Tapping a step with no linked reports explains that its reports
   weren't linked to the plan.
-- **One report:** the stage, percentage and time, with no history controls.
+- **One report:** the stage, percentage and time, its note and any blocker
+  reason, with no history controls.
+- **No reports yet:** the plan (a plain ordered list when no step is current)
+  and the next-update time, with nothing to browse.
 - **Every report at one percentage:** the reports read through the time strip,
   and a report with no note offers the last note before it.
 - **A list with no current step and nothing done:** a plain ordered list; the
   reports take the full width.
 - **No plan:** the reports take the full width.
 - **Older entries with only `width`:** each report sits at the end of its drawn
-  segment for navigation; unknown percentages, changes and times are left out.
+  segment for navigation and drawing; that position is never written as a
+  percentage, and unknown percentages, changes and times are left out.
 
 ## Keyboard and motion
 
