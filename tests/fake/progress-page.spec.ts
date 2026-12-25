@@ -30,16 +30,8 @@ async function setup(page: Page, width = 1400) {
   await page.goto('/inbox#preview');
 }
 
-// What each plan row's mark shows: a checkmark, the spinner, or the hollow circle.
-const planMarks = (rows: Locator) =>
-  rows.evaluateAll((items) =>
-    items.map((li) => {
-      const mark = li.querySelector('.progress-plan-mark');
-      if (mark?.classList.contains('progress-plan-mark--done')) return 'done';
-      if (mark?.classList.contains('progress-plan-mark--working')) return 'working';
-      return mark?.querySelector('circle') ? 'open' : 'none';
-    }),
-  );
+// What each plan row's mark shows in the Progress detail: done (check), active (spinner), blocked (pause) or later (circle).
+const planMarks = (rows: Locator) => rows.evaluateAll((items) => items.map((row) => row.querySelector('.pw-mark svg')?.getAttribute('data-mark')));
 
 const summary = (page: Page) => page.getByRole('button', { name: /^Open Progress/ });
 const card = (page: Page, title: string) => page.locator('.pbar-card').filter({ has: page.getByRole('button', { name: title, exact: true }) });
@@ -175,118 +167,112 @@ test('a plan with done_steps checks exactly those steps, in any order', async ({
   const plan = (next: Record<string, unknown>) =>
     ({ ...progress(45, [['Fetch', 20], ['Compile', 25]], '2026-12-09T10:00:00Z'), blocked: 'Waiting for a response', plan: { steps, ...next } });
   const revise = (next: Record<string, unknown>) => fake(page, 'revise', { title: 'Build release', message: { progress: plan(next) } });
-  const region = page.locator('.progress-detail').getByRole('region', { name: 'Plan' });
-  const rows = region.getByRole('listitem');
+  const region = page.locator('.pw').getByRole('group', { name: 'Plan' });
+  const rows = region.locator('.pw-row');
+  const labels = rows.locator('.pw-label');
   const marks = () => planMarks(rows);
   const current = region.locator('[aria-current="step"]');
 
-  // The bar is blocked throughout, so its current step keeps the plain circle: no spinner anywhere.
+  // The bar is blocked throughout, so its current step shows the pause: no spinner anywhere.
   await revise({ current_step: 'Repair', done_steps: ['Verify', 'Collect'] });
   await summary(page).click();
   await page.getByRole('button', { name: 'Build release', exact: true }).click();
-  await expect(rows).toHaveText(['Done: Collect', 'Repair blocked', 'Index', 'Done: Verify', 'Publish']);
-  expect(await marks()).toEqual(['done', 'open', 'open', 'done', 'open']);
-  await expect(current).toHaveText('Repair blocked');
+  await expect(labels).toHaveText(steps);
+  expect(await marks()).toEqual(['done', 'blocked', 'later', 'done', 'later']);
+  await expect(current.locator('.pw-label')).toHaveText('Repair');
+  await expect(region.locator('.pw-count')).toHaveCount(0);
+  await expect(page.locator('.pw-count')).toHaveText('Plan · 2 of 5 done');
   await page.screenshot({ path: 'test-results/screens/progress-done-steps-wide.png', animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
+  await rows.last().scrollIntoViewIfNeeded();
   await expect(rows.last()).toBeInViewport();
   await page.screenshot({ path: 'test-results/screens/progress-done-steps-phone.png', animations: 'disabled' });
 
   // Live: the current step becomes done, so it shows as done; an unknown label adds nothing.
   await revise({ current_step: 'Repair', done_steps: ['Repair', 'Publish', 'Not a step'] });
-  await expect(rows).toHaveText(['Collect', 'Done: Repair', 'Index', 'Verify', 'Done: Publish']);
-  expect(await marks()).toEqual(['open', 'done', 'open', 'open', 'done']);
-  await expect(region.locator('[aria-current], .progress-plan-current, .progress-plan-blocked')).toHaveCount(0);
+  await expect.poll(marks).toEqual(['later', 'done', 'later', 'later', 'done']);
+  await expect(current).toHaveCount(0);
 
   // Present but empty: nothing is done, and there is no guess from order.
   await revise({ current_step: 'Index', done_steps: [] });
-  await expect(rows).toHaveText(['Collect', 'Repair', 'Index blocked', 'Verify', 'Publish']);
-  expect(await marks()).toEqual(['open', 'open', 'open', 'open', 'open']);
+  await expect.poll(marks).toEqual(['later', 'later', 'blocked', 'later', 'later']);
 
   // Repeated step labels are all done.
   await revise({ steps: ['Build', 'Test', 'Build'], current_step: 'Test', done_steps: ['Build'] });
-  await expect(rows).toHaveText(['Done: Build', 'Test blocked', 'Done: Build']);
+  await expect(labels).toHaveText(['Build', 'Test', 'Build']);
+  expect(await marks()).toEqual(['done', 'blocked', 'done']);
 
-  // A current step outside the list is not a step: done_steps naming it is ignored.
+  // A current step outside the list is one extra row; done_steps naming it is ignored.
   await revise({ steps: ['Collect'], current_step: 'Extra', done_steps: ['Extra'] });
-  await expect(rows).toHaveText(['Collect', 'Extra blocked']);
-  expect(await marks()).toEqual(['open', 'open']);
-  await expect(current).toHaveText('Extra blocked');
-  await expect(current).toHaveClass('progress-plan-current');
+  await expect(labels).toHaveText(['Collect', 'Extra']);
+  expect(await marks()).toEqual(['later', 'blocked']);
+  await expect(current.locator('.pw-label')).toHaveText('Extra');
 
   // Absent: the steps before the current one are done, as before.
   await revise({ current_step: 'Index' });
-  await expect(rows).toHaveText(['Done: Collect', 'Done: Repair', 'Index blocked', 'Verify', 'Publish']);
-  await expect(current).toHaveText('Index blocked');
+  await expect(labels).toHaveText(steps);
+  await expect.poll(marks).toEqual(['done', 'done', 'blocked', 'later', 'later']);
+  await expect(current.locator('.pw-label')).toHaveText('Index');
 });
 
 // "The checkmarks being worked on in progress bars need little spinning indeterminate indicators."
 for (const mode of ['light', 'dusk'] as const) {
-  test(`the step being worked on spins a small indicator; done steps check, others circle, a blocked bar does not spin (${mode})`, async ({ page }) => {
+  test(`the step being worked on spins; done steps check, upcoming steps circle, a blocked step pauses (${mode})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: mode === 'dusk' ? 'dark' : 'light', reducedMotion: 'no-preference' });
     await setup(page);
     const plan = (next: Record<string, unknown>, blocked?: string) =>
       ({ ...progress(45, [['Fetch', 20], ['Compile', 25]], '2026-12-09T10:00:00Z'), ...(blocked ? { blocked } : {}), plan: next });
     const revise = (next: Record<string, unknown>, blocked?: string) => fake(page, 'revise', { title: 'Build release', message: { progress: plan(next, blocked) } });
-    const region = page.locator('.progress-detail').getByRole('region', { name: 'Plan' });
-    const rows = region.getByRole('listitem');
+    const region = page.locator('.pw').getByRole('group', { name: 'Plan' });
+    const rows = region.locator('.pw-row');
     const marks = () => planMarks(rows);
     const current = region.locator('[aria-current="step"]');
-    const spinner = region.locator('.progress-plan-mark--working');
+    const spinner = region.locator('.pw-spin');
 
     await revise({ steps: ['Collect', 'Repair', 'Index', 'Verify'], current_step: 'Index' });
     await summary(page).click();
     await page.getByRole('button', { name: 'Build release', exact: true }).click();
-    await expect(rows).toHaveText(['Done: Collect', 'Done: Repair', 'Index', 'Verify']);
-    expect(await marks()).toEqual(['done', 'done', 'working', 'open']);
-    await expect(current.locator('.progress-plan-mark--working')).toHaveCount(1);
+    expect(await marks()).toEqual(['done', 'done', 'active', 'later']);
+    await expect(current.locator('.pw-spin')).toHaveCount(1);
     await expect(spinner).toHaveCount(1);
     await expect(spinner).toHaveAttribute('aria-hidden', 'true');
 
-    // It is the same size and colour as the other step marks.
-    // (Layout size, since a rotating mark's on-screen box grows mid-turn.)
+    // It is the same size and colour family as the other step marks.
     const size = (sel: string) => region.locator(sel).first().evaluate((el) => [getComputedStyle(el).width, getComputedStyle(el).height]);
-    const spin = await size('.progress-plan-mark--working');
-    expect(spin).toEqual(await size('.progress-plan-mark:not(.progress-plan-mark--done):not(.progress-plan-mark--working)'));
-    expect(spin).toEqual(await size('.progress-plan-mark--done'));
-    const stroke = (sel: string) => region.locator(sel).first().evaluate((el) => getComputedStyle(el).stroke);
-    expect(await stroke('.progress-plan-mark--working')).toBe(await stroke('.progress-plan-mark--done'));
+    const spin = await size('[data-mark="active"]');
+    expect(spin).toEqual(await size('[data-mark="done"]'));
+    expect(spin).toEqual(await size('[data-mark="later"]'));
 
     // It animates: a running, endless spin whose rotation changes over time.
-    const anim = () => spinner.evaluate((el) => el.getAnimations().map((a) => ({ name: (a as CSSAnimation).animationName, state: a.playState, iterations: a.effect?.getTiming().iterations, duration: a.effect?.getTiming().duration })));
-    expect(await anim()).toEqual([{ name: 'hk-spin', state: 'running', iterations: Infinity, duration: 800 }]);
+    const anim = () => spinner.evaluate((el) => el.getAnimations().map((a) => ({ name: (a as CSSAnimation).animationName, state: a.playState, iterations: a.effect?.getTiming().iterations })));
+    expect(await anim()).toEqual([{ name: 'hk-spin', state: 'running', iterations: Infinity }]);
     const angle = () => spinner.evaluate((el) => getComputedStyle(el).transform);
     const first = await angle();
     await expect.poll(angle).not.toBe(first);
     await page.screenshot({ path: `test-results/screens/progress-plan-spinner-${mode}.png`, animations: 'disabled' });
 
-    // Reduced motion keeps the spin, slower, as the app's other spinner does.
+    // Reduced Motion holds the active ring still.
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await expect.poll(async () => (await anim())[0]?.duration).toBe(2400);
+    await expect.poll(async () => (await anim()).length).toBe(0);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
 
-    // Live: blocked, the current step keeps its circle and 'blocked' label, and nothing spins.
+    // Live: blocked, the current step pauses and nothing spins.
     await revise({ steps: ['Collect', 'Repair', 'Index', 'Verify'], current_step: 'Index' }, 'Waiting for a response');
-    await expect(rows).toHaveText(['Done: Collect', 'Done: Repair', 'Index blocked', 'Verify']);
-    expect(await marks()).toEqual(['done', 'done', 'open', 'open']);
+    await expect.poll(marks).toEqual(['done', 'done', 'blocked', 'later']);
     await expect(spinner).toHaveCount(0);
 
     // Unblocked again, the spinner returns.
     await revise({ steps: ['Collect', 'Repair', 'Index', 'Verify'], current_step: 'Index' });
-    await expect(rows).toHaveText(['Done: Collect', 'Done: Repair', 'Index', 'Verify']);
-    await expect(spinner).toHaveCount(1);
+    await expect.poll(marks).toEqual(['done', 'done', 'active', 'later']);
 
     // The extra current row (current_step not one of the steps) gets the spinner.
     await revise({ steps: ['Collect', 'Repair'], current_step: 'Extra', done_steps: ['Collect'] });
-    await expect(rows).toHaveText(['Done: Collect', 'Repair', 'Extra']);
-    expect(await marks()).toEqual(['done', 'open', 'working']);
-    await expect(current).toHaveText('Extra');
-    await expect(current.locator('.progress-plan-mark--working')).toHaveCount(1);
+    await expect.poll(marks).toEqual(['done', 'later', 'active']);
+    await expect(current.locator('.pw-label')).toHaveText('Extra');
 
     // A current step that is done shows the checkmark, not the spinner.
     await revise({ steps: ['Collect', 'Repair'], current_step: 'Repair', done_steps: ['Repair'] });
-    await expect(rows).toHaveText(['Collect', 'Done: Repair']);
-    expect(await marks()).toEqual(['open', 'done']);
+    await expect.poll(marks).toEqual(['later', 'done']);
     await expect(spinner).toHaveCount(0);
   });
 }

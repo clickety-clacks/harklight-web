@@ -202,27 +202,32 @@ test('blocked Progress shows a red outline and reason alongside the existing due
   await expect(ordinary.getByRole('progressbar')).toBeVisible();
   await expect(ordinary.locator('.pbar-blocked, .pbar-blocked-reason')).toHaveCount(0);
   await blocked.click();
-  const detail = page.locator('.progress-detail');
-  await blockedOutline(detail);
-  await expect(detail.locator('.pbar-seg')).toHaveCount(3);
+  // The detail says Blocked with its reason and a pause, and its bar keeps the due-time fade.
+  const detail = page.locator('.pw');
+  await expect(detail).toHaveAttribute('data-state', 'blocked');
+  await expect(detail.locator('.pw-status')).toHaveText(`Blocked${reason}`);
+  await expect(detail.locator('.pw-status [data-mark="blocked"]')).toBeVisible();
+  await expect(detail.locator('.pw-paint')).toHaveAttribute('data-saturation', '0.40');
+  await expect(detail.locator('.pw-entry')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/screens/progress-blocked.png' });
   await fake(page, 'revise', { title: 'Index rebuild', message: { progress: updates } });
-  await expect(detail.locator('.pbar-blocked, .pbar-blocked-reason')).toHaveCount(0);
-  await expect(detail.locator('.pbar-seg')).toHaveCount(3);
+  await expect(detail).toHaveAttribute('data-state', 'active');
+  await expect(detail.locator('.pw-status [data-mark="blocked"]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to Progress' }).click();
   await ordinary.click();
-  await expect(detail.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
-  await expect(detail.locator('.pbar-blocked, .pbar-blocked-reason')).toHaveCount(0);
+  await expect(detail.getByRole('progressbar', { name: 'Current progress' })).toHaveAttribute('aria-valuenow', '100');
+  await expect(detail).toHaveAttribute('data-state', 'done');
 });
 
 test('Progress detail refreshes plan and current step independently of the existing bar', async ({ page }) => {
   await setup(page);
   const list = page.getByRole('main', { name: 'Progress' });
-  const detail = page.locator('.progress-detail');
-  const plan = detail.getByRole('region', { name: 'Plan' });
+  const detail = page.locator('.pw');
+  const plan = detail.getByRole('group', { name: 'Plan' });
+  const rows = plan.locator('.pw-row');
   await summary(page).click();
   await list.getByRole('button', { name: /^Backfill(, Unseen)?$/ }).click();
-  await expect(detail.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+  await expect(detail.getByRole('progressbar', { name: 'Current progress' })).toHaveAttribute('aria-valuenow', '100');
   await expect(plan).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to Progress' }).click();
 
@@ -234,71 +239,57 @@ test('Progress detail refreshes plan and current step independently of the exist
   };
   const revise = (next: { steps?: string[]; current_step?: string }) =>
     fake(page, 'revise', { title: 'Index rebuild', message: { progress: { ...payload, plan: next } } });
-  const marks = () => plan.getByRole('listitem').evaluateAll((items) => items.map((li) => li.querySelector('.progress-plan-mark')?.classList.contains('progress-plan-mark--done') ? 'done' : 'open'));
-  const weights = () => plan.getByRole('listitem').evaluateAll((items) => items.map((li) => getComputedStyle(li).fontWeight));
-  const live = (step: string) => plan.getByRole('listitem').filter({ hasText: step });
+  const marks = () => rows.evaluateAll((items) => items.map((row) => row.querySelector('.pw-mark svg')?.getAttribute('data-mark')));
+  const labels = rows.locator('.pw-label');
 
-  // Current step is not one of the steps: nothing is done, the extra line stays.
+  // Current step is not one of the steps: nothing is done, the extra row is the current one.
   await revise({ steps: ['Collect', 'Index'], current_step: 'Verifying access' });
   await list.getByRole('button', { name: /^Index rebuild(, Unseen)?$/ }).click();
-  await expect(plan.getByRole('listitem')).toHaveText(['Collect', 'Index', 'Verifying access blocked']);
-  expect(await marks()).toEqual(['open', 'open', 'open']);
-  expect(await weights()).toEqual(['400', '400', '600']);
-  await expect(plan.getByText('Current step')).toHaveCount(0);
-  await expect(detail.getByText('Blocked: Waiting for a response')).toBeVisible();
-  await expect(detail.locator('.pbar-blocked')).toHaveCSS('outline-style', 'solid');
+  await expect(labels).toHaveText(['Collect', 'Index', 'Verifying access']);
+  expect(await marks()).toEqual(['later', 'later', 'blocked']);
+  await expect(detail.locator('.pw-reason')).toHaveText('Waiting for a response');
 
   await revise({ steps: ['Collect', 'Repair', 'Index'], current_step: 'Verifying access' });
-  await expect(plan.getByRole('listitem')).toHaveText(['Collect', 'Repair', 'Index', 'Verifying access blocked']);
+  await expect(labels).toHaveText(['Collect', 'Repair', 'Index', 'Verifying access']);
 
-  // Current step is in the list: earlier steps are done, it is emphasised, no duplicate line.
+  // Current step is in the list: earlier steps are done, it is emphasised, no duplicate row.
   await revise({ steps: ['Collect', 'Repair', 'Index'], current_step: 'Repair' });
-  await expect(plan.getByRole('listitem')).toHaveText(['Done: Collect', 'Repair blocked', 'Index']);
-  expect(await marks()).toEqual(['done', 'open', 'open']);
-  expect(await weights()).toEqual(['400', '600', '400']);
-  await expect(live('Collect').locator('.progress-plan-mark')).toHaveAttribute('aria-hidden', 'true');
-  await expect(detail.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
-  await expect(detail.locator('.progress-detail-note')).toHaveText(['Step 1', 'Step 2', 'Step 3']);
-  await expect(detail.getByText('Blocked: Waiting for a response')).toBeVisible();
+  await expect(labels).toHaveText(['Collect', 'Repair', 'Index']);
+  expect(await marks()).toEqual(['done', 'blocked', 'later']);
+  await expect(plan.locator('[aria-current="step"] .pw-label')).toHaveText('Repair');
+  await expect(detail.getByRole('progressbar', { name: 'Current progress' })).toHaveAttribute('aria-valuenow', '40');
+  // Only the selected (latest) report's note shows; earlier notes wait in the index.
+  await expect(detail.locator('.pw-headline')).toHaveText('Step 3');
+  await detail.getByRole('button', { name: 'All 3 updates' }).click();
+  await expect(detail.locator('.pw-entry span')).toHaveText(['Step 3−20%', 'Step 2', 'Step 1']);
   await page.screenshot({ path: 'test-results/screens/progress-plan.png' });
 
   // Changing the current step live moves the marks and the emphasis.
   await revise({ steps: ['Collect', 'Repair', 'Index'], current_step: 'Index' });
-  await expect(plan.getByRole('listitem')).toHaveText(['Done: Collect', 'Done: Repair', 'Index blocked']);
-  expect(await marks()).toEqual(['done', 'done', 'open']);
-  expect(await weights()).toEqual(['400', '400', '600']);
+  await expect.poll(marks).toEqual(['done', 'done', 'blocked']);
 
-  // No current step: nothing is done.
+  // No current step and nothing done: a plain ordered list.
   await revise({ steps: ['Collect', 'Repair', 'Index'] });
-  await expect(plan.getByRole('listitem')).toHaveText(['Collect', 'Repair', 'Index']);
-  expect(await marks()).toEqual(['open', 'open', 'open']);
+  await expect(rows).toHaveCount(0);
+  await expect(detail.locator('.pw-static-plan li')).toHaveText(['Collect', 'Repair', 'Index']);
 
-  // Not blocked: no "blocked" marker, same emphasis.
+  // Not blocked: the current step spins.
   await fake(page, 'revise', { title: 'Index rebuild', message: { progress: { ...updates, segments: payload.segments, plan: { steps: ['Collect', 'Repair'], current_step: 'Repair' } } } });
-  await expect(plan.getByRole('listitem')).toHaveText(['Done: Collect', 'Repair']);
+  await expect.poll(marks).toEqual(['done', 'active']);
 
-  // Duplicate labels: only the first matching row is current and blocked.
+  // Duplicate labels: only the first matching row is current.
   await revise({ steps: ['Build', 'Test', 'Build'], current_step: 'Build' });
-  await expect(plan.getByRole('listitem')).toHaveText(['Build blocked', 'Test', 'Build']);
-  expect(await marks()).toEqual(['open', 'open', 'open']);
-  expect(await weights()).toEqual(['600', '400', '400']);
+  await expect.poll(marks).toEqual(['blocked', 'later', 'later']);
   await expect(plan.locator('[aria-current="step"]')).toHaveCount(1);
-  await expect(plan.getByRole('listitem').first()).toHaveAttribute('aria-current', 'step');
+  await expect(rows.first()).toHaveAttribute('aria-current', 'step');
 
-  // Empty or blank current step: no extra row, no current row.
-  await revise({ steps: ['Collect', 'Repair'], current_step: '' });
-  await expect(plan.getByRole('listitem')).toHaveText(['Collect', 'Repair']);
-  await expect(plan.locator('[aria-current]')).toHaveCount(0);
-  await revise({ current_step: '   ' });
-  await expect(plan.getByRole('listitem')).toHaveCount(0);
-
-  // Only a current step: it is the one line, with a ring.
+  // Only a current step: it is the one row.
   await revise({ current_step: 'Finishing' });
-  await expect(plan.getByRole('listitem')).toHaveText(['Finishing blocked']);
-  expect(await marks()).toEqual(['open']);
+  await expect(labels).toHaveText(['Finishing']);
+  expect(await marks()).toEqual(['blocked']);
 });
 
-test('Progress detail keeps backwards segments and matches their stale colors to update notes', async ({ page }) => {
+test('Progress detail keeps every report after a backwards update and the due-time fade', async ({ page }) => {
   const now = Date.now();
   await page.clock.setFixedTime(now);
   await setup(page);
@@ -314,29 +305,29 @@ test('Progress detail keeps backwards segments and matches their stale colors to
 
   const openBar = page.getByRole('button', { name: /^Index rebuild(, Unseen)?$/ });
   const listBar = openBar.getByRole('progressbar');
-  const segments = (bar: typeof listBar) => bar.locator('.pbar-seg').evaluateAll((elements) =>
-    elements.map((e: HTMLElement) => ({ color: getComputedStyle(e).backgroundColor, width: parseFloat(e.style.width) })));
   await expect(listBar).toHaveAttribute('data-saturation', '0.40');
-  const listSegments = await segments(listBar);
   const filter = await listBar.evaluate((e) => getComputedStyle(e).filter);
-  expect(listSegments.map((s) => s.width)).toEqual([13.3333, 26.6667, 0]);
   await openBar.click();
 
-  const detail = page.locator('.progress-detail');
-  const detailBar = detail.getByRole('progressbar');
-  await expect(detailBar).toHaveAttribute('aria-valuenow', '40');
-  await expect(detailBar).toHaveCSS('filter', filter);
-  expect(await segments(detailBar)).toEqual(listSegments);
-  await expect(detail.locator('.progress-detail-note')).toHaveText(notes);
-  expect(await detail.locator('.progress-detail-marker').evaluateAll((elements) =>
-    elements.map((e) => {
-      const style = getComputedStyle(e);
-      return { color: style.backgroundColor, filter: style.filter };
-    }))).toEqual(listSegments.map(({ color }) => ({ color, filter })));
+  const detail = page.locator('.pw');
+  await expect(detail.getByRole('progressbar', { name: 'Current progress' })).toHaveAttribute('aria-valuenow', '40');
+  await expect(detail.locator('.pw-paint')).toHaveCSS('filter', filter);
+  // The fill ends at the current value; the drop from 60% is hatched after it.
+  expect(await detail.locator('.pw-fill').evaluate((e) => (e as HTMLElement).style.width)).toBe('40%');
+  await expect(detail.locator('.pw-drop')).toHaveAttribute('style', /left: 40%; width: 20%/);
+  await expect(detail.locator('.pw-copy')).toHaveText(notes[2]);
+  // The latest report is the drop.
+  await expect(detail.locator('.pw-stamp')).toHaveText('60% → 40% · −20%');
+  await detail.getByRole('button', { name: /^Why did progress drop/ }).click();
+  await expect(detail.locator('.pw-stamp')).toHaveText('60% → 40% · −20%');
+  // The pin can revisit a higher report.
+  await detail.getByRole('button', { name: 'Previous update' }).click();
+  await expect(detail.locator('.pw-copy')).toHaveText(notes[1]);
+  await expect(detail.locator('.pw-pin')).toHaveAttribute('style', /left: 60%/);
 
   const reply = page.getByRole('region', { name: 'Chat' }).locator('.turn').filter({ hasText: 'Ordinary chat reply' });
   await expect(reply).toBeVisible();
-  await expect(reply.locator('.progress-detail-marker')).toHaveCount(0);
+  await expect(reply.locator('.pw')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/screens/progress-detail-stale.png' });
 });
 

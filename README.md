@@ -31,6 +31,10 @@ entry. Opening it shows what a progress bar looks like, explains it, and offers
 the prompt to ask an agent for one, with a Copy button. The first real bar takes
 its place.
 
+A Progress item's own page shows one interactive bar with the selected report's
+note under it and the plan's steps on the same scale; see
+[docs/progress-detail.md](docs/progress-detail.md).
+
 ## Develop
 
 ```sh

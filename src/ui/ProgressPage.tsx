@@ -6,6 +6,7 @@ import { latestBar, pageOrder, saturation, type Bar } from '../state/progress';
 import type { State } from '../state/store';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
+import { ProgressWidget } from './ProgressWidget';
 import { useDateKey } from './listHooks';
 
 /** Segment colours, one per update in turn: the design system's accent hues. */
@@ -56,74 +57,9 @@ function SegmentedBar({ bar, small, colour }: { bar: Bar; small?: boolean; colou
   return bar.blocked !== null ? <span class="pbar-blocked">{track}</span> : track;
 }
 
+/** The Progress detail on a bar's own page: the interactive Progress widget. */
 export function ProgressDetail({ bar }: { bar: Bar }) {
-  const colour = saturation(bar, useMinute());
-  return (
-    <div class="progress-detail">
-      <div class="progress-detail-header">
-        <SegmentedBar bar={bar} colour={colour} />
-        <span class="progress-percent" aria-hidden="true">{percentText(bar)}</span>
-      </div>
-      {bar.blocked !== null && <p class="pbar-blocked-reason">{blockedText(bar)}</p>}
-      {bar.segments.map(({ note }, i) => note && (
-        <p class="progress-detail-note" key={i}>
-          <span class="progress-detail-marker" aria-hidden="true" style={{ background: segmentColour(i), filter: colourFilter(colour) }} />
-          {note}
-        </p>
-      ))}
-      {bar.plan && <ProgressPlan {...bar.plan} blocked={bar.blocked !== null} />}
-    </div>
-  );
-}
-
-/** Which row is current: the first step equal to current_step, or the extra row
- * appended after the steps when it isn't one of them; -1 when there is none. */
-function currentIndex(steps: string[], currentStep: string | null): number {
-  if (currentStep === null || !currentStep.trim()) return -1;
-  const at = steps.indexOf(currentStep);
-  return at < 0 ? steps.length : at;
-}
-
-type Plan = NonNullable<Bar['plan']>;
-
-/** A step is done when done_steps names its label; the extra row is not a step.
- * Without done_steps, the rows before the current step are done. */
-function ProgressPlan({ steps, currentStep, doneSteps, blocked }: Plan & { blocked: boolean }) {
-  const current = currentIndex(steps, currentStep);
-  // A current step that isn't one of the steps is shown as one extra line at the end.
-  const lines = current === steps.length && currentStep !== null ? [...steps, currentStep] : steps;
-  if (!lines.length) return null;
-  const before = current < 0 || current >= steps.length ? 0 : current;
-  return (
-    <section class="progress-plan" aria-label="Plan">
-      <h3>Plan</h3>
-      <ol>
-        {lines.map((step, index) => {
-          const done = doneSteps ? index < steps.length && doneSteps.includes(step) : index < before;
-          // A current step that is done shows as any other done row.
-          const isCurrent = index === current && !done;
-          // A blocked bar is not being worked on, so its current step keeps the plain circle.
-          const working = isCurrent && !blocked;
-          return (
-            <li key={index} class={isCurrent ? 'progress-plan-current' : undefined} aria-current={isCurrent ? 'step' : undefined}>
-              <svg
-                class={done ? 'progress-plan-mark progress-plan-mark--done' : working ? 'progress-plan-mark progress-plan-mark--working' : 'progress-plan-mark'}
-                viewBox="0 0 12 12"
-                aria-hidden="true"
-              >
-                {done ? <path d="M2.2 6.4l2.4 2.4 5.2-5.6" /> : working ? <path d="M6 2.6a3.6 3.6 0 1 1-3.6 3.6" /> : <circle cx="6" cy="6.2" r="3.6" />}
-              </svg>
-              <span>
-                {done && <span class="progress-plan-done">Done: </span>}
-                {step}
-                {blocked && isCurrent && <>{' '}<span class="progress-plan-blocked">blocked</span></>}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
+  return <ProgressWidget bar={bar} />;
 }
 
 /** The main list's Progress entry: the latest bar, small, and how many bars are
