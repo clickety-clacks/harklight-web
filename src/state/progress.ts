@@ -122,10 +122,10 @@ const timeOf = (v: Json | undefined): number | null => {
   return Number.isNaN(t) ? null : t;
 };
 
-/** The step label the Server stamped on a report when it arrived (absent on older reports). */
+/** The step label the Server stamped on a report when it arrived: the segment's
+ * `step` (with its `plan_revision`). Absent on older reports and unlinked ones. */
 export function stepSnapshot(s: JsonObject): string | null {
-  const snap = s.plan_step;
-  return isObject(snap) && typeof snap.label === 'string' && snap.label.trim() ? snap.label : null;
+  return typeof s.step === 'string' && s.step.trim() ? s.step : null;
 }
 
 /**

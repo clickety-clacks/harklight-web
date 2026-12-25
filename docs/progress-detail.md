@@ -40,9 +40,10 @@ page's cards and the Inbox entry keep their small segmented bars.
 - `plan.steps`, `plan.current_step` and `plan.done_steps`. Without
   `done_steps`, the steps before the current step are done. A current step
   that isn't one of the steps is shown as one extra row.
-- A segment's optional step snapshot, `plan_step: { label, plan_revision }`,
-  which the Server stamps on a newly appended report with the plan's current
-  step at that moment. When reports carry it, each step's row marks the points
+- A segment's optional step snapshot: `step` (the plan's `current_step` label,
+  verbatim) and `plan_revision` (the item revision that appended the segment).
+  The Server stamps both on a newly appended report; both are absent on older
+  reports. When reports carry it, each step's row marks the points
   where it was current. A label that is missing from the plan, or appears in
   it more than once, stays unassigned.
 - `next_update_due_at_ms` for the deadline in the footer.

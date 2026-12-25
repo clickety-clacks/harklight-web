@@ -131,7 +131,7 @@ function payload(c: Case, snapshots: boolean) {
   const segments = c.visits.map(([p, s, at, stage, note]) => {
     const seg: Record<string, unknown> = { stage, width: Math.max(0, p - previous), reported_percent: p, delta: p - previous, visit_at: at };
     if (note) seg.note = note;
-    if (snapshots && s !== null) seg.plan_step = { label: c.steps[s], plan_revision: 1 };
+    if (snapshots && s !== null) Object.assign(seg, { step: c.steps[s], plan_revision: 1 });
     previous = p;
     return seg;
   });
