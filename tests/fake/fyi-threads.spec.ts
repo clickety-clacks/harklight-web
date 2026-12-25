@@ -197,3 +197,29 @@ test('FYIs from one thread share a card without the Progress page flag', async (
     ['Bridge inspection booked'],
   ]);
 });
+
+// A later FYI in a card drops the sender header when it matches the item above.
+for (const { name, size, scheme } of [...combos, { name: 'phone, Light', size: PHONE, scheme: 'light' as const }, { name: 'desktop, Dusk', size: DESKTOP, scheme: 'dark' as const }]) {
+  test(`a thread card shows the sender header only when it changes (${name})`, async ({ page }) => {
+    await setup(page, size, scheme);
+    const heads = (title: string) => page.locator('.fyi-group').filter({ hasText: title }).locator('.fyi-item')
+      .evaluateAll((rows) => rows.map((r) => ({ sender: r.querySelector('.sender')?.textContent ?? null, time: !!r.querySelector('.row-head .time'), dot: !!r.querySelector('.unseen-dot') })));
+    // The first keeps its header; the later one under the same sender has none, yet keeps time and dot.
+    const [first, second] = await heads('Detour map ready');
+    expect(first.sender).toContain('trail');
+    expect(second).toEqual({ sender: null, time: true, dot: true });
+    await expect(page.locator('.fyi-group').first().locator('.fyi-item').nth(1).locator('.initials')).toHaveCount(0);
+    // Single FYIs keep their header.
+    await expect(page.locator('.fyi-entries > li:not(.fyi-group) .sender')).toHaveCount(2);
+
+    // A different via on a newer FYI shows its header again.
+    await page.request.post('/__fake/send', { data: { chat: true, via: { kind: 'connector', label: 'Release desk', id: 'c1' }, message: { message_type: 'fyi', answer_ui: SEEN_ACTION, sender_id: 'agent:trail', message_id: 'viafyi', title: 'Via FYI with a deliberately long title that wraps across several lines on a phone', body: 'b', thread: 'West trail' } } });
+    await page.request.get('/v2/inbox');
+    await page.reload();
+    await page.getByRole('button', { name: /^Open FYIs/ }).click();
+    await expect.poll(async () => (await heads('Via FYI')).map((h) => h.sender !== null)).toEqual([true, true, false]);
+    expect((await heads('Via FYI'))[0].sender).toContain('Release desk');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
+    await page.screenshot({ path: `test-results/screens/fyi-sender-${size === PHONE ? 'phone' : 'desktop'}-${scheme}.png`, fullPage: true });
+  });
+}
