@@ -19,12 +19,31 @@ export interface Segment {
   width: number;
 }
 
+/** One report (update) as the Progress detail navigates it, in arrival order. */
+export interface Report {
+  index: number;
+  /** The percent the report gave; null for older entries that only carry a width. */
+  percent: number | null;
+  /** Where the report sits on the 0–100 bar: its percent, else the end of its drawn segment. */
+  at: number;
+  /** Change from the previous report; null when unknown. */
+  delta: number | null;
+  /** When it was sent; null when unknown. */
+  time: number | null;
+  stage: string;
+  note: string;
+  /** The plan step the Server recorded as current when the report arrived, if any. */
+  step: string | null;
+}
+
 export interface Bar {
   key: string;
   message: HeldMessage;
   /** 0–100, or null when the Progress cannot be read. */
   percent: number | null;
   segments: Segment[];
+  /** Every report, oldest first, for the Progress detail. */
+  reports: Report[];
   /** The latest update's words: its stage and note. */
   update: string;
   blocked: string | null;
@@ -96,6 +115,66 @@ export function drawnSegments(progress: Json | undefined): { percent: number | n
   return { percent, segments };
 }
 
+const clamp = (n: number) => Math.min(100, Math.max(0, n));
+const timeOf = (v: Json | undefined): number | null => {
+  if (typeof v !== 'string') return null;
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? null : t;
+};
+
+/** The step label the Server stamped on a report when it arrived: the segment's
+ * `step` (with its `plan_revision`). Absent on older reports and unlinked ones. */
+export function stepSnapshot(s: JsonObject): string | null {
+  return typeof s.step === 'string' && s.step.trim() ? s.step : null;
+}
+
+/**
+ * Every report in arrival order. Reports with `reported_percent` keep their
+ * own percent, change and time; older entries with only a width are placed at
+ * the end of their drawn segment, with no percent, change or time. When the
+ * Server's segments stop short of the current value (an older Server sends
+ * one), the latest update is one more report at the current value.
+ */
+export function reportsOf(progress: Json | undefined, drawn: Segment[], percent: number | null, updated: number | null): Report[] {
+  if (!isObject(progress)) return [];
+  const listed = (Array.isArray(progress.segments) ? progress.segments : []).filter(isObject);
+  const text = (v: Json | undefined) => (typeof v === 'string' ? v.trim() : '');
+  const out: Report[] = [];
+  if (listed.length && listed.every((s) => num(s.reported_percent) >= 0)) {
+    let previous: number | null = null;
+    for (const s of listed) {
+      const p = clamp(num(s.reported_percent));
+      const given = num(s.delta);
+      out.push({
+        index: out.length, percent: p, at: p,
+        delta: previous === null ? (Number.isFinite(given) ? given : p) : p - previous,
+        time: timeOf(s.visit_at), stage: text(s.stage), note: text(s.note), step: stepSnapshot(s),
+      });
+      previous = p;
+    }
+  } else {
+    // Width-only entries: navigate by the drawn segment and leave the rest unknown.
+    let end = 0;
+    const usable = listed.filter((s) => num(s.width) >= 0);
+    usable.forEach((s, i) => {
+      end += drawn[i]?.width ?? 0;
+      out.push({ index: out.length, percent: null, at: clamp(end), delta: null, time: timeOf(s.visit_at), stage: text(s.stage), note: text(s.note), step: stepSnapshot(s) });
+    });
+  }
+  const last = out[out.length - 1];
+  if (percent !== null && (!last || percent - last.at > 0.000001)) {
+    out.push({
+      index: out.length, percent, at: percent,
+      delta: last ? (last.percent === null ? null : percent - last.percent) : percent,
+      time: updated, stage: text(progress.stage), note: text(progress.note), step: null,
+    });
+  } else if (last && last.time === null && last.percent !== null && out.length === listed.length) {
+    // The latest report's time is the bar's update time when the segment has none.
+    last.time = updated;
+  }
+  return out;
+}
+
 function updateText(progress: Json | undefined): string {
   if (!isObject(progress)) return '';
   const stage = typeof progress.stage === 'string' ? progress.stage.trim() : '';
@@ -148,6 +227,7 @@ export function barOf(key: string, m: HeldMessage): Bar {
     message: m,
     percent,
     segments,
+    reports: reportsOf(progress, segments, percent, updated),
     update: updateText(progress),
     blocked: isObject(progress) && typeof progress.blocked === 'string' ? progress.blocked : null,
     plan: plan && {
