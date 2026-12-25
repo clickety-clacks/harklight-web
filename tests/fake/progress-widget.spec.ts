@@ -358,6 +358,43 @@ test('older entries with only widths navigate by drawn segment and omit unknown 
   await expect(widget(page).locator('.pw-entry').last()).toHaveText('Stage');
 });
 
+test('the hero shows the current percentage, and the pin stays on the scrubbed report while it holds', async ({ page }) => {
+  await open(page, 'blocked');
+  await expect(widget(page).locator('.pw-percent')).toHaveText('96%');
+  await slider(page).focus();
+  await page.keyboard.press('Home');
+  await expect(widget(page).locator('.pw-pin')).toHaveAttribute('style', /left: 10%/);
+  await expect(widget(page).locator('.pw-percent')).toHaveText('96%');
+  await expect(widget(page).locator('.pw-status')).toHaveText(/Blocked\s*Waiting on the live-check go-ahead/);
+});
+
+test('a report whose step matches no plan step, or lacks plan_revision, links only when the label matches', async ({ page }) => {
+  const base = payload(CASES.real, true) as { segments: Record<string, unknown>[]; plan: unknown };
+  const segments = base.segments.map((s) => ({ ...s }));
+  // A renamed step: the label is in no plan step, so the report stays unplaced.
+  Object.assign(segments[2], { step: 'Integration (renamed)' });
+  // A step without plan_revision still links by its label.
+  delete segments[0].plan_revision;
+  // A segment with neither field is simply unlinked.
+  delete segments[1].step;
+  delete segments[1].plan_revision;
+  await open(page, 'real', { progress: { ...base, segments } });
+  // Step 0 keeps its report (no plan_revision needed); step 2 lost the unlinked and renamed ones, leaving only the 76% report.
+  await expect(rows(page).nth(0).locator('.pw-place')).toHaveText('10%');
+  const counts = await rows(page).locator('.pw-place').allTextContents();
+  expect(counts[2]).toBe('76%');
+  // Tapping a step shows its latest linked report; the unplaced report is still reachable by the keyboard.
+  await rows(page).nth(2).click();
+  await expect(note(page).locator('.pw-headline')).toHaveText('Integration & review');
+  await expect(note(page).locator('.pw-stamp')).toHaveText('76% · +3%');
+  await slider(page).focus();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(note(page).locator('.pw-headline')).toHaveText('Integration & review');
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '3');
+});
+
 test('the page keeps its Seen-free Progress actions and blocked text', async ({ page }) => {
   await open(page, 'blocked');
   await expect(page.getByRole('button', { name: /^(Seen|Acknowledge)$/ })).toHaveCount(0);
