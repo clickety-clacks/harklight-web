@@ -312,18 +312,19 @@ test('Progress detail keeps every report after a backwards update and the due-ti
   const detail = page.locator('.pw');
   await expect(detail.getByRole('progressbar', { name: 'Current progress' })).toHaveAttribute('aria-valuenow', '40');
   await expect(detail.locator('.pw-paint')).toHaveCSS('filter', filter);
-  // The fill ends at the current value; the drop from 60% is hatched after it.
+  // The fill ends at the current value; drops stay in the history.
   expect(await detail.locator('.pw-fill').evaluate((e) => (e as HTMLElement).style.width)).toBe('40%');
-  await expect(detail.locator('.pw-drop')).toHaveAttribute('style', /left: 40%; width: 20%/);
+  await expect(detail.locator('.pw-drop, .pw-dot, .pw-stem')).toHaveCount(0);
   await expect(detail.locator('.pw-copy')).toHaveText(notes[2]);
   // The latest report is the drop.
-  await expect(detail.locator('.pw-stamp')).toHaveText('60% → 40% · −20%');
+  await expect(detail.locator('.pw-when')).toContainText('Latest');
   await detail.getByRole('button', { name: /^Why did progress drop/ }).click();
-  await expect(detail.locator('.pw-stamp')).toHaveText('60% → 40% · −20%');
+  await expect(detail.locator('.pw-copy')).toHaveText(notes[2]);
   // The pin can revisit a higher report.
-  await detail.getByRole('button', { name: 'Previous update' }).click();
+  await detail.getByRole('slider', { name: 'Browse progress updates' }).focus();
+  await page.keyboard.press('ArrowLeft');
   await expect(detail.locator('.pw-copy')).toHaveText(notes[1]);
-  await expect(detail.locator('.pw-pin')).toHaveAttribute('style', /left: 60%/);
+  await expect(detail.locator('.pw-pin')).toHaveAttribute('style', /60%/);
 
   const reply = page.getByRole('region', { name: 'Chat' }).locator('.turn').filter({ hasText: 'Ordinary chat reply' });
   await expect(reply).toBeVisible();

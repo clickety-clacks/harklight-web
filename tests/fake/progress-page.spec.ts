@@ -181,7 +181,7 @@ test('a plan with done_steps checks exactly those steps, in any order', async ({
   expect(await marks()).toEqual(['done', 'blocked', 'later', 'done', 'later']);
   await expect(current.locator('.pw-label')).toHaveText('Repair');
   await expect(region.locator('.pw-count')).toHaveCount(0);
-  await expect(page.locator('.pw-count')).toHaveText('Plan · 2 of 5 done');
+  await expect(page.locator('.pw-count')).toHaveText('Plan 2 of 5');
   await page.screenshot({ path: 'test-results/screens/progress-done-steps-wide.png', animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
   await rows.last().scrollIntoViewIfNeeded();

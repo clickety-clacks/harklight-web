@@ -31,7 +31,7 @@ export function MessageHeading({ message, timestamp }: {
   );
 }
 
-function CopyMessageId({ id }: { id: string }) {
+export function CopyMessageId({ id }: { id: string }) {
   const [feedback, setFeedback] = useState('');
   useEffect(() => {
     if (!feedback) return;
