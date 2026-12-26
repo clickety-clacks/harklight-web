@@ -471,6 +471,83 @@ test('browsing dims current progress, colors the selected span by state and mark
   await expect(widget(page).locator('.pw-tick.on')).toHaveCount(0);
   await expect(current).toHaveCSS('opacity', '1');
   await expect(selected).toHaveCount(0);
+test('reading order: sender above the title, percentage beside it, one Blocked sentence, ID and due time last', async ({ page }) => {
+  await open(page, 'blocked');
+  const box = (sel: string) => widget(page).locator(sel).first().boundingBox().then((b) => b!);
+  const [eyebrow, title, percent, status, foot] = await Promise.all(['.pw-eyebrow', '.pw-titleline h1', '.pw-percent', '.pw-status', '.pw-foot'].map(box));
+  expect(eyebrow.y + eyebrow.height).toBeLessThanOrEqual(title.y + 1);
+  expect(percent.x).toBeGreaterThanOrEqual(title.x + title.width - 1);
+  expect(Math.abs(percent.y - title.y)).toBeLessThan(title.height);
+  expect(status.y).toBeGreaterThan(title.y + title.height - 1);
+  await expect(widget(page).locator('.pw-status')).toHaveText(/^Blocked\s*Waiting on the live-check go-ahead$/);
+  // The ID and the next-update time sit at the bottom, below the plan.
+  const plan = (await widget(page).locator('.pw-plan').boundingBox())!;
+  expect(foot.y).toBeGreaterThanOrEqual(plan.y + plan.height - 1);
+  await open(page, 'active');
+  await expect(widget(page).locator('.pw-foot .pw-due')).toBeVisible();
+  const last = await page.evaluate(() => Array.from(document.querySelector('.pw')!.children).filter((c) => !c.classList.contains('pw-sr')).pop()!.className);
+  expect(last).toBe('pw-foot');
+});
+
+test('at rest the note holds the latest stage, its time and the update count, with no stepper', async ({ page }) => {
+  await open(page, 'blocked');
+  await expect(note(page).locator('.pw-headline')).toHaveText('Black screen — awaiting live check');
+  await expect(note(page).locator('.pw-when')).toContainText('Dec 24, 1:45 AM PST');
+  await expect(note(page).locator('.pw-history')).toHaveText('13 updates');
+  await expect(note(page).getByRole('button', { name: 'Previous update' })).toHaveCount(0);
+  await expect(note(page).getByRole('button', { name: 'Next update' })).toHaveCount(0);
+  await expect(note(page).getByRole('button', { name: 'Go to latest update' })).toHaveCount(0);
+  // Leaving the latest update brings the stepper, Latest and a position count.
+  await slider(page).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(note(page).getByRole('button', { name: 'Previous update' })).toBeVisible();
+  await expect(note(page).getByRole('button', { name: 'Next update' })).toBeVisible();
+  await expect(note(page).getByRole('button', { name: 'Go to latest update' })).toHaveText('Latest');
+  await expect(note(page).locator('.pw-history')).toHaveText('12 of 13');
+});
+
+test('the tick row appears on hover and focus only, with a taller tick where updates repeat', async ({ page }) => {
+  await open(page, 'blocked');
+  const ticks = widget(page).locator('.pw-ticks');
+  await expect(ticks).toHaveCSS('opacity', '0');
+  await widget(page).locator('.pw-slider').hover();
+  await expect(ticks).toHaveCSS('opacity', '1');
+  await page.mouse.move(0, 0);
+  await expect(ticks).toHaveCSS('opacity', '0');
+  const heights = await ticks.locator('.pw-tick').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+  expect(heights.length).toBeLessThan(13);
+  expect(Math.max(...heights)).toBeGreaterThan(Math.min(...heights));
+  await open(page, 'list');
+  const distinct = await widget(page).locator('.pw-tick').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+  expect(new Set(distinct).size).toBe(1);
+});
+
+test('the update list groups by day and marks each drop in the drop colour', async ({ page }) => {
+  await open(page, 'real', { snapshots: true });
+  await widget(page).getByRole('button', { name: /^All 20 updates/ }).click();
+  const days = await widget(page).locator('.pw-day').allTextContents();
+  expect(days.length).toBeGreaterThan(3);
+  expect(new Set(days).size).toBe(days.length);
+  expect(days[0]).toBe('Dec 24');
+  const drops = widget(page).locator('.pw-entry em');
+  await expect(drops).toHaveText(['−2%', '−2%']);
+  const coral = await page.evaluate(() => { const e = document.createElement('i'); e.style.color = 'var(--coral)'; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; });
+  await expect(drops.first()).toHaveCSS('color', coral);
+  await expect(widget(page).locator('.pw-entry:not(:has(em)) b').first()).not.toHaveCSS('color', coral);
+});
+
+test('finished steps clamp to one line and expand on tap; only the current step is full weight', async ({ page }) => {
+  await open(page, 'active', { snapshots: true });
+  expect(await marks(page)).toEqual(['done', 'done', 'active', 'later', 'later']);
+  const weight = (i: number) => rows(page).nth(i).evaluate((e) => getComputedStyle(e).fontWeight);
+  expect(await weight(2)).toBe('600');
+  for (const i of [0, 1, 3, 4]) expect(await weight(i)).toBe('400');
+  await expect(rows(page).first().locator('.pw-label')).toHaveClass(/pw-label--clamp/);
+  await rows(page).first().click();
+  await expect(rows(page).first().locator('.pw-label')).not.toHaveClass(/pw-label--clamp/);
+  await rows(page).first().click();
+  await expect(rows(page).first().locator('.pw-label')).toHaveClass(/pw-label--clamp/);
+  await expect(widget(page).locator('.pw-count')).toHaveText('Plan 2 of 5');
 });
 
 // Screenshots of every data set: Light and Dusk, phone and wide.

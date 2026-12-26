@@ -2091,7 +2091,7 @@ button.pw-row{cursor:pointer}
 .pw-place { font-size: 12.5px; font-weight: 500; color: var(--pw-quiet); }
 .pw-row--later .pw-mark { color: var(--pw-faint); }
 .pw .pw-entry { min-height: 44px; }
-.pw-entry em { color: var(--coral); }
+.pw .pw-entry em { color: var(--coral); }
 .pw-log-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--pw-quiet); }
 .pw-log-head button { width: 44px; }
 .pw-foot { line-height: 1.45; justify-content: flex-start; padding-right: 72px; }
