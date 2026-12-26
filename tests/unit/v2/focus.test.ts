@@ -10,6 +10,7 @@ function ok() {
 }
 
 describe('browser focus', () => {
+  let visibility: DocumentVisibilityState;
   let fetch: ReturnType<typeof vi.fn<typeof globalThis.fetch>>;
   let reporter: FocusReporter;
   const reports = () => fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
@@ -20,7 +21,8 @@ describe('browser focus', () => {
     Object.defineProperty(navigator, 'locks', {
       configurable: true, value: { request: (_name: string, run: () => unknown) => run() },
     });
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    visibility = 'visible';
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
     fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => ok());
     reporter = new FocusReporter({ base: '/v2', fetch, log: new ErrorLog() }, 'Web, Chrome on Linux');
   });
@@ -29,6 +31,23 @@ describe('browser focus', () => {
     reporter.dispose();
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it('renews stationary focus, withdraws when hidden and resumes on the latest screen', async () => {
+    reporter.update({ screen: 'inbox' });
+    await tick(60_000);
+    expect(reports().map(r => r.screen)).toEqual(['inbox', 'inbox']);
+
+    visibility = 'hidden';
+    document.dispatchEvent(new Event('visibilitychange'));
+    reporter.update({ screen: 'chat', item_id: 'item', visible_entry_id: 'entry' });
+    await tick(120_000);
+    expect(reports().map(r => r.screen)).toEqual(['inbox', 'inbox', 'not_in_front']);
+
+    visibility = 'visible';
+    document.dispatchEvent(new Event('visibilitychange'));
+    await tick();
+    expect(reports().at(-1)).toMatchObject({ screen: 'chat', item_id: 'item', visible_entry_id: 'entry' });
   });
 
   it('replaces queued navigation with signed_out and stops reporting', async () => {

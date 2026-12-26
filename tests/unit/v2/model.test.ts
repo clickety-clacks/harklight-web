@@ -236,7 +236,7 @@ describe('the view across live changes', () => {
     expect(ids(s)).toEqual(['message:it_d', 'message:it_a', 'message:it_b']);
   });
 
-  it('moves a reply row when its own rank key changes', () => {
+  it('moves a reply by its own rank and marks its urgency independently of the parent', () => {
     const s = initialState();
     const m = new Model();
     const chat = (key: string) => ({ available: true, started: true, last_origin_reply: 'en_4', read_position: null, unread_replies: 1, reply_rank_key: key });
@@ -244,8 +244,14 @@ describe('the view across live changes', () => {
     applyItem(s, m, item({ item_id: 'it_b', rank: { key: 'c' }, chat: chat('d') }));
     s.view = viewOf(s);
     expect(ids(s)).toEqual(['message:it_a', 'message:it_b', 'reply:it_b']);
-    applyItem(s, m, item({ item_id: 'it_b', rev: 2, rank: { key: 'c' }, chat: chat('a') }));
+    applyItem(s, m, item({
+      item_id: 'it_b', rev: 2, rank: { key: 'c', level: 'normal' },
+      chat: { ...chat('a'), reply_priority: { level: 'now' } },
+    }));
     s.view = viewOf(s);
     expect(ids(s)).toEqual(['reply:it_b', 'message:it_a', 'message:it_b']);
+    const inbox = entries(s, 'inbox');
+    expect(inbox[0]).toMatchObject({ type: 'reply', priority: 'urgent' });
+    expect(inbox[2]).toMatchObject({ type: 'message', priority: null });
   });
 });
