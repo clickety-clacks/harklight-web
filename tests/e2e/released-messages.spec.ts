@@ -13,19 +13,23 @@ test('a later Progress step can be checked off while earlier steps remain open',
   await update({ steps: ['Draft', 'Assemble', 'Publish'], current_step: 'Assemble', done_steps: ['Publish'] });
   await page.getByRole('button', { name: /^Open Progress/ }).click();
   await page.getByRole('main', { name: 'Progress' }).getByRole('button', { name: /^Release preparation(, Unseen)?$/ }).click();
-  const plan = page.getByRole('region', { name: 'Plan' });
-  const steps = plan.getByRole('listitem');
-  await expect(steps).toHaveText(['Draft', 'Assemble', 'Done: Publish']);
+  // Each step is a button in the Plan group, named with its state.
+  const plan = page.getByRole('group', { name: 'Plan' });
+  const steps = plan.getByRole('button');
+  const states = async () => (await steps.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))).map((l) => l.split(', ').slice(0, 2).join(', '));
+  await expect.poll(states).toEqual(['Draft, Upcoming', 'Assemble, In progress', 'Publish, Done']);
   await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step');
-  await expect(plan.locator('.progress-plan-mark--done')).toHaveCount(1);
+  await expect(plan.locator('[data-mark="done"]')).toHaveCount(1);
 
   await update({ done_steps: ['Publish', 'Draft'] });
-  await expect(steps).toHaveText(['Done: Draft', 'Assemble', 'Done: Publish']);
-  await expect(plan.locator('.progress-plan-mark--done')).toHaveCount(2);
+  await expect.poll(states).toEqual(['Draft, Done', 'Assemble, In progress', 'Publish, Done']);
+  await expect(plan.locator('[data-mark="done"]')).toHaveCount(2);
 
+  // Without done_steps, the steps before the current one are done.
   await update({ done_steps: null });
-  await expect(steps).toHaveText(['Done: Draft', 'Assemble', 'Publish']);
-  await expect(plan.locator('.progress-plan-mark--done')).toHaveCount(1);
+  await expect.poll(states).toEqual(['Draft, Done', 'Assemble, In progress', 'Publish, Upcoming']);
+  await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step');
+  await expect(plan.locator('[data-mark="done"]')).toHaveCount(1);
 });
 
 test('http and https addresses in a request and both sides of Chat are links', { tag: ['@inbox', '@chat'] }, async ({ page, world }) => {
