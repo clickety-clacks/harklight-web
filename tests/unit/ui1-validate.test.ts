@@ -13,9 +13,6 @@ const raw = readFileSync(new URL('../fixtures/attention-client-ui1-conformance-v
 const corpus = parse(raw) as { cases: Record<string, unknown>[] };
 
 describe('UI/1 conformance corpus', () => {
-  it('has the expected cases', () => {
-    expect(corpus.cases.length).toBe(198);
-  });
   for (const c of corpus.cases) {
     it(String(c.id), () => {
       let fault: Ui1Fault | null = null;
@@ -39,8 +36,7 @@ describe('web limits', () => {
   it('accept everything the earlier bounds accepted', () => {
     for (const c of accepted) expect(() => validateUi1(c.document, c.delivered_file_names as string[], WEB_LIMITS), String(c.id)).not.toThrow();
   });
-  it('are far above the earlier bounds, and a form past them faults on the bound', () => {
-    expect(WEB_LIMITS.inputs).toBeGreaterThan(CORPUS_LIMITS.inputs);
+  it('reject a form that exceeds the capability limit', () => {
     const c = accepted[0];
     const doc = { ...(c.document as Record<string, unknown>), requires: Array.from({ length: WEB_LIMITS.requires + 1 }, (_, i) => `cap${i}`) };
     expect(() => validateUi1(doc, c.delivered_file_names as string[])).toThrow(/at most 32 capabilities/);

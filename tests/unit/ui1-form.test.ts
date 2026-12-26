@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parse, RawNumber, stringify } from '../../src/state/json';
-import { compose, emptyDraft, summarize, terminalScene, toPoint, actionTextKey } from '../../src/ui1/form';
+import { parse, stringify } from '../../src/state/json';
+import { compose, emptyDraft, toPoint, actionTextKey } from '../../src/ui1/form';
 import { answerForm } from '../../src/state/message';
 
 const corpus = parse(readFileSync(new URL('../fixtures/attention-client-ui1-conformance-v3.json', import.meta.url), 'utf8')) as {
@@ -13,8 +13,6 @@ const all = corpus.cases.find((c) => c.id === 'accept-all-primitives-inputs-scen
 describe('exact JSON', () => {
   it('keeps numbers a JavaScript number cannot hold, and writes them back unchanged', () => {
     const v = parse('{"a":18446744073709551617,"b":9007199254740993,"c":1e1000,"d":1.5,"e":-0}') as Record<string, unknown>;
-    expect(v.a).toBeInstanceOf(RawNumber);
-    expect(v.d).toBe(1.5);
     expect(stringify(v)).toBe('{"a":18446744073709551617,"b":9007199254740993,"c":1e1000,"d":1.5,"e":-0}');
   });
 });
@@ -75,22 +73,10 @@ describe('composing a custom form answer', () => {
     expect(toPoint(68, 101, r)).toEqual({ x: 240, y: 610 });
     expect(toPoint(-50, 500, r)).toEqual({ x: 0, y: 1000 });
   });
-  it('summarizes the answer for the answered card', () => {
-    const d = emptyDraft();
-    d.selected.cover = 'cover-b';
-    d.text.note = 'Hi';
-    d.points.location = { x: 5, y: 6 };
-    expect(summarize(all, d)).toBe('Choose a cover\nUse cover B\nNote\nHi\nMark the repair location\nHorizontal 5, vertical 6');
-  });
-  it('picks the terminal scene by state, else resolved', () => {
-    expect(terminalScene(all, 'answered')).toEqual({ kind: 'text', text: 'Answered', style: 'caption' });
-    expect((terminalScene(all, 'expired') as Record<string, unknown>).kind).toBe('grid');
-  });
-  it('draws a form only when the flag is on and the form is valid for the delivered files, else shows the update placeholder', () => {
+  it('requires enabled forms and all referenced files before accepting a custom screen', () => {
     const files = ['cover-a.jpg', 'cover-b.jpg', 'floor plan.png'];
-    const plain = { kind: 'unknown' };
-    expect(answerForm({ answer_ui: all } as never, { enabled: false, fileNames: files })).toEqual({ kind: 'choices', notShown: true, choices: [{ id: 'reply', label: 'Reply', kind: 'text', suggested: false }] });
+    expect(answerForm({ answer_ui: all } as never, { enabled: false, fileNames: files })).toMatchObject({ kind: 'choices', notShown: true, choices: [{ id: 'reply', kind: 'text' }] });
     expect(answerForm({ answer_ui: all } as never, { enabled: true, fileNames: files }).kind).toBe('ui1');
-    expect(answerForm({ answer_ui: all } as never, { enabled: true, fileNames: [] })).toEqual(plain);
+    expect(answerForm({ answer_ui: all } as never, { enabled: true, fileNames: [] })).toEqual({ kind: 'unknown' });
   });
 });

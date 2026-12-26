@@ -444,6 +444,7 @@ describe('client API v2 session', () => {
     await until(() => h.s.log.list().some((r) => r.status === 502));
     await new Promise((r) => setTimeout(r, 200));
     expect(h.store.state.connection).toBe('reconnecting');
+    expect(h.s.canWrite(h.store.state)).toBe(true);
     await post('send', { message: { sender_id: 'agent:back', message_id: 'b1', title: 'After the restart' } });
     await post('bad-gateway', { on: false });
     // The recovery batch can bring the message just before the reopened feed opens.
