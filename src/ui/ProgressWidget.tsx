@@ -499,7 +499,7 @@ function StepRow(p: {
     aria-expanded={p.state === 'done' ? expanded : undefined} aria-label={[p.label, LABELS[p.state], desc].filter(Boolean).join(', ')}
     onClick={() => {
       if (p.state === 'done') setExpanded(!expanded);
-      if (p.state !== 'done' || p.points.length) p.onChoose();
+      if (p.state !== 'done' || p.points.some(r => r.step === p.label)) p.onChoose();
     }}>
     <span class="pw-mark"><Glyph name={p.state} /></span><span class={`pw-label${p.state === 'done' && !expanded ? ' pw-label--clamp' : ''}`}>{p.label}</span>
     <span class="pw-place" aria-hidden="true">{p.on && p.selected?.percent !== null && p.selected?.percent !== undefined ? `${pct(p.selected.percent)}%` : ''}</span>

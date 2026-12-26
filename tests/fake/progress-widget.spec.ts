@@ -431,6 +431,17 @@ test('an unlinked finished row only expands its label, preserving the report and
   await expect(note(page).locator('.pw-headline')).toHaveText(head!);
 });
 
+test('a finished legacy current step expands without treating its inferred latest position as a step snapshot', async ({ page }) => {
+  const c = { ...CASES.active, done: [CASES.active.steps[2]] };
+  await open(page, 'active', { progress: payload(c, false) });
+  const row = rows(page).nth(2);
+  await row.click();
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await expect(row).toBeFocused();
+  await expect(note(page).locator('.pw-headline')).toHaveText('Ranking partial matches');
+  await expect(note(page).getByRole('button', { name: 'Previous update' })).toHaveCount(0);
+});
+
 test('Latest and Next to the latest update return keyboard focus to the bar', async ({ page }) => {
   await open(page, 'active', { snapshots: true });
   await slider(page).focus();
