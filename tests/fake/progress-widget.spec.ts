@@ -227,6 +227,20 @@ test('scrubbing, drop shortcut and repeated-percentage strip retain report navig
   await page.keyboard.press('Escape');
 });
 
+test('a stationary pen tap selects the nearest reported update', async ({ page }) => {
+  await open(page, 'active', { snapshots: true });
+  const track = (await widget(page).locator('.pw-track').boundingBox())!;
+  const pen = await page.context().newCDPSession(page);
+  const point = { x: track.x + track.width * .30, y: track.y + track.height / 2, pointerType: 'pen' as const };
+  await pen.send('Input.dispatchMouseEvent', { ...point, type: 'mouseMoved' });
+  await pen.send('Input.dispatchMouseEvent', { ...point, type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1 });
+  await pen.send('Input.dispatchMouseEvent', { ...point, type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1 });
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '3');
+  await expect(note(page).locator('.pw-headline')).toHaveText('Index built');
+  await expect(widget(page).locator('.pw-percent')).toHaveText('45%');
+  await pen.detach();
+});
+
 test('the drop shortcut disappears after a later upward movement', async ({ page }) => {
   await open(page, 'real', { snapshots: true });
   await expect(widget(page).getByRole('button', { name: /^Why did progress drop/ })).toBeVisible();

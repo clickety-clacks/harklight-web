@@ -255,7 +255,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     if (!d.moving && d.overPin) toggleIndex('point');
-    else if (d.touch || d.moving) scrub(e.clientX, d.touch, d.moving);
+    else if (e.pointerType !== 'mouse' || d.moving) scrub(e.clientX, d.touch, d.moving);
     drag.current = null;
     setTouching(false);
   };
