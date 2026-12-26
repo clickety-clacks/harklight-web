@@ -1909,8 +1909,7 @@ span.fyi-seen {
 }
 .pbar-open .pbar-blocked-reason { margin: 0; }
 
-/* The Progress detail widget (ProgressWidget.tsx), from the approved v3 design.
- * The bar and every plan step share one 0–100% scale across the full width. */
+/* Progress detail: the approved calmer hierarchy over the v3 report data. */
 .pw {
   --pw-track: #504853;
   --pw-quiet: #c4bac5;

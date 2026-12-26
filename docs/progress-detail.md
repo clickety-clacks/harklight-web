@@ -49,8 +49,8 @@ less visual weight at rest:
 ## Sparse and older data
 
 - **No step snapshots** (every report before the Server stamped them): only the
-  current step has a position, at the current value; the other rows show their
-  state. Tapping a step with no linked reports explains that its reports
+  current step links to the latest report; the other rows show their state,
+  without inferred bar boundaries. Tapping a step with no linked reports explains that its reports
   weren't linked to the plan.
 - **One report:** the stage, percentage and time, its note and any blocker
   reason, with no history controls.

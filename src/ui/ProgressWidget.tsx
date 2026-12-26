@@ -1,5 +1,5 @@
-// The Progress detail: one bold bar on a 0–100% scale, the selected report's
-// note under its point, and the plan's steps on the same horizontal scale.
+// The Progress detail: a clean bar on a 0–100% scale, one selected report's
+// note under its handle, and a quiet plan linked by Server step snapshots.
 // The latest report is selected until the person scrubs the bar, taps a step
 // or walks the reports. See docs/progress-detail.md.
 
@@ -228,9 +228,8 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
     const { p, width } = positionAt(clientX);
     const dist = (r: Report) => Math.abs(r.at - p);
     const closest = reports.reduce((a, b) => (dist(b) <= dist(a) ? b : a));
-    const ahead = reports.find((r) => r.at >= p);
     const nearNow = touch && !moving && (dist(last) * width) / 100 < 10;
-    const r = nearNow || p >= 99 ? last : observed || (dist(closest) * width) / 100 <= 3 ? closest : (ahead ?? last);
+    const r = nearNow || p >= 99 ? last : closest;
     if (r !== selected || unplaced || openIndex) select(r);
   };
   const interactive = kind !== 'single';
@@ -255,7 +254,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     if (!d.moving && d.overPin) toggleIndex('point');
-    else scrub(e.clientX, d.touch, d.moving);
+    else if (d.touch || d.moving) scrub(e.clientX, d.touch, d.moving);
     drag.current = null;
     setTouching(false);
   };

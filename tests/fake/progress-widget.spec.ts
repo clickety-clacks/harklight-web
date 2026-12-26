@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // The Progress detail widget on a Progress item's own page: one bar on a
-// 0–100% scale, the selected report's note under its point, and the plan's
-// steps on the same scale. The data sets are the approved v3 design's.
+// 0–100% scale, the selected report's note under its handle, and a quiet plan.
+// The data sets retain the v3 report and step-snapshot contract.
 
 test.use({ timezoneId: 'America/Los_Angeles', locale: 'en-US' });
 
@@ -301,6 +301,92 @@ test('the header has one title and sender, and the footer keeps the ID clear of 
   await expect(widget(page).locator('.pw-due')).toHaveText('Next update by 10:30 AM PST');
   await expect(widget(page)).toHaveCSS('padding-bottom', '88px');
   await expect(page.getByRole('button', { name: /^(Seen|Acknowledge)$/ })).toHaveCount(0);
+});
+
+test('one report keeps its note and its blocker reason; only the history controls go', async ({ page }) => {
+  await open(page, 'one', {
+    progress: {
+      percent: 35, stage: 'Uploading', note: 'Wait for operator before proceeding.', blocked: 'Approval required', updated_at: t('12-25T09:15:00'),
+      plan: { steps: ['Prepare', 'Upload', 'Check'], current_step: 'Upload' },
+      segments: [{ reported_percent: 35, delta: 35, width: 35, stage: 'Uploading', note: 'Wait for operator before proceeding.', visit_at: t('12-25T09:15:00') }],
+    },
+  });
+  await expect(widget(page).locator('.pw-status')).toHaveText(/Blocked\s*Approval required/);
+  await expect(note(page).locator('.pw-headline')).toHaveText('Uploading');
+  await expect(note(page).locator('.pw-copy')).toHaveText('Wait for operator before proceeding.');
+  await expect(slider(page)).toHaveCount(0);
+  await expect(note(page).getByRole('button', { name: /update/ })).toHaveCount(0);
+  await expect(widget(page).getByRole('button', { name: /updates$/ })).toHaveCount(0);
+  // A step with no report explains itself.
+  await rows(page).nth(2).click();
+  await expect(note(page).locator('.pw-headline')).toHaveText('Check');
+  await expect(note(page).locator('.pw-copy')).toHaveText(/This step hasn’t started/);
+});
+
+test('a snapshot naming the off-list current step stays unassigned', async ({ page }) => {
+  await open(page, 'noplan', {
+    progress: {
+      percent: 50, stage: 'Second', plan: { steps: ['New label'], current_step: 'Old label' },
+      segments: [
+        { reported_percent: 20, delta: 20, width: 20, stage: 'First', step: 'Old label', plan_revision: 1, visit_at: '2026-12-24T09:00:00Z' },
+        { reported_percent: 50, delta: 30, width: 30, stage: 'Second', step: 'Old label', plan_revision: 1, visit_at: '2026-12-24T10:00:00Z' },
+      ],
+    },
+  });
+  await expect(rows(page)).toHaveText([/New label/, /Old label/]);
+  await expect(widget(page).locator('.pw-row[aria-pressed="true"]')).toHaveCount(0);
+  await expect(rows(page).nth(1).locator('.pw-point')).toHaveCount(0);
+  await rows(page).nth(1).click();
+  await expect(note(page).locator('.pw-headline')).toHaveText('Old label');
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '2');
+  await expect(widget(page).locator('.pw-pin')).toHaveCount(0);
+});
+
+test('with no reports yet, the plan and the deadline still show', async ({ page }) => {
+  await open(page, 'one', { progress: { stage: 'Queued', plan: { steps: ['A', 'B'] }, segments: [] } });
+  await expect(widget(page).locator('.pw-percent')).toHaveText('—');
+  await expect(widget(page).locator('.pw-static-plan li')).toHaveText(['A', 'B']);
+  await expect(widget(page).locator('.pw-static-plan')).toContainText('Current step not reported');
+  await expect(widget(page).locator('.pw-due')).toHaveText(/^Next update by /);
+  // With a current step, each step shows its state.
+  await open(page, 'one', { progress: { stage: 'Queued', plan: { steps: ['A', 'B', 'C'], current_step: 'B' }, segments: [] } });
+  await expect(widget(page).locator('.pw-status')).toHaveText(/In progress\s*B/);
+  expect(await widget(page).locator('.pw-static-steps li').evaluateAll((els) => els.map((e) => e.querySelector('svg')?.getAttribute('data-mark')))).toEqual(['done', 'active', 'later']);
+  await expect(widget(page).locator('.pw-static-steps li[aria-current="step"]')).toHaveText(/^B/);
+});
+
+test('a list with no current step stays an ordered list; reports take the full width', async ({ page }) => {
+  await open(page, 'list');
+  await expect(widget(page).locator('.pw-row')).toHaveCount(0);
+  await expect(widget(page).locator('.pw-static-plan')).toContainText('Plan · Current step not reported');
+  await expect(widget(page).locator('.pw-static-plan li')).toHaveText(['Collect the files', 'Copy the library', 'Verify the copies', 'Switch over']);
+  await expect(widget(page).locator('.pw-status')).toHaveText('In progress');
+  await expect(widget(page).locator('.pw-history')).toBeVisible();
+});
+
+test('a report whose step matches no plan step, or lacks plan_revision, links only when the label matches', async ({ page }) => {
+  const base = payload(CASES.real, true) as { segments: Record<string, unknown>[]; plan: unknown };
+  const segments = base.segments.map((s) => ({ ...s }));
+  // A renamed step: the label is in no plan step, so the report stays unplaced.
+  Object.assign(segments[2], { step: 'Integration (renamed)' });
+  // A step without plan_revision still links by its label.
+  delete segments[0].plan_revision;
+  // A segment with neither field is simply unlinked.
+  delete segments[1].step;
+  delete segments[1].plan_revision;
+  await open(page, 'real', { progress: { ...base, segments } });
+  // Step 0 keeps its report (no plan_revision needed); step 2 lost the unlinked and renamed ones, leaving only the 76% report.
+  await expect(rows(page).nth(0)).toHaveAccessibleName(/Spec & contract, Done, Reported at 10%/);
+  // Tapping a step shows its latest linked report; the unplaced report is still reachable by the keyboard.
+  await rows(page).nth(2).click();
+  await expect(note(page).locator('.pw-headline')).toHaveText('Integration & review');
+  await expect(note(page).locator('.pw-when')).toContainText('76% · +3%');
+  await slider(page).focus();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(note(page).locator('.pw-headline')).toHaveText('Integration & review');
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '3');
 });
 
 // Screenshots of every data set: Light and Dusk, phone and wide.
