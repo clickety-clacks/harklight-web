@@ -471,6 +471,8 @@ test('browsing dims current progress, colors the selected span by state and mark
   await expect(widget(page).locator('.pw-tick.on')).toHaveCount(0);
   await expect(current).toHaveCSS('opacity', '1');
   await expect(selected).toHaveCount(0);
+});
+
 test('reading order: sender above the title, percentage beside it, one Blocked sentence, ID and due time last', async ({ page }) => {
   await open(page, 'blocked');
   const box = (sel: string) => widget(page).locator(sel).first().boundingBox().then((b) => b!);
