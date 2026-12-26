@@ -4,6 +4,8 @@
 // or walks the reports. See docs/progress-detail.md.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { CopyMessageId } from './MessageContent';
+import { senderLabel, title } from '../state/message';
 import { saturation, type Bar, type Report } from '../state/progress';
 
 type State = 'active' | 'blocked' | 'done';
@@ -15,7 +17,7 @@ const ACCENT: Record<StepState, string> = { active: 'var(--sky)', done: 'var(--t
 
 const PATHS = {
   later: <circle cx="12" cy="12" r="8.5" />,
-  done: <><circle cx="12" cy="12" r="10" stroke="none" fill="currentColor" /><path d="m7 12.2 3.4 3.3L17.1 8.5" stroke="var(--pw-paper)" stroke-width="2.3" /></>,
+  done: <path d="m5 12 4 4L19 6" stroke-width="2" />,
   blocked: <><circle cx="12" cy="12" r="10" stroke="none" fill="currentColor" /><path d="M9.7 8.3v7.4m4.6-7.4v7.4" stroke="var(--pw-paper)" stroke-width="2.5" /></>,
   active: <><circle cx="12" cy="12" r="8.4" opacity=".28" stroke-width="2.8" /><path d="M12 3.6a8.4 8.4 0 0 1 8.4 8.4" stroke-width="2.8" /></>,
   down: <path d="m6 9 6 6 6-6" />,
@@ -106,13 +108,16 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
   };
   const reportsFor = (i: number) => reports.filter((r) => stepOf(r) === i);
   const sameAt = (r: Report) => reports.filter((x) => x.at === r.at);
-  const regression = [...reports].reverse().find((r) => r.delta !== null && r.delta < 0);
+  const lastMovement = [...reports].reverse().find((r) => r.delta !== null && r.delta !== 0);
+  const regression = lastMovement && (lastMovement.delta ?? 0) < 0 ? lastMovement : undefined;
 
   const [selectedIndex, setSelected] = useState<number | null>(null);
   const [chosenStep, setChosenStep] = useState<number | null>(null);
   const [unplaced, setUnplaced] = useState(false);
-  const [openIndex, setOpenIndex] = useState<'' | 'all' | 'point'>(kind === 'flat' ? 'point' : '');
+  const [openIndex, setOpenIndex] = useState<'' | 'all' | 'point'>('');
+  const [touching, setTouching] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [longStage, setLongStage] = useState(false);
   // New reports arrive live: when the latest was selected, follow it.
   // Undefined only when there are no reports, which renders before any use.
   const selected = ((selectedIndex !== null && reports[selectedIndex]) || last) as Report;
@@ -123,7 +128,6 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
   const slider = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
-  const stackButton = useRef<HTMLButtonElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const firstEntry = useRef<HTMLButtonElement>(null);
   const note = useRef<HTMLElement>(null);
@@ -134,9 +138,11 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
 
   useEffect(() => {
     // A shape change (one report becoming many, say) starts again at the latest.
-    setOpenIndex(kind === 'flat' ? 'point' : '');
+    setOpenIndex('');
   }, [kind]);
   useLayoutEffect(() => {
+    const heading = note.current?.querySelector('.pw-headline');
+    if (heading && !expanded) setLongStage(heading.scrollHeight > heading.clientHeight + 1);
     const what = reveal.current;
     reveal.current = '';
     const inView = (el: Element | null | undefined) => {
@@ -158,7 +164,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
     const current = plan && !listOnly && plan.current >= 0 ? plan.rows[plan.current] : '';
     return (
       <section class={`pw pw--none${rows.length ? '' : ' pw--empty'}`} data-state={state} aria-label="Progress">
-        <Head bar={bar} state={state} reason={bar.blocked || current || (state === 'done' ? 'Complete' : '')} hasPlan={rows.length > 0} />
+        <Head bar={bar} state={state} reason={bar.blocked || current || ''} />
         <div class="pw-track pw-track--simple"><span class="pw-paint"><span class="pw-bar" /><span class="pw-fill" style={{ width: `${end}%` }} /></span></div>
         {plan && (
           <div class="pw-static-plan">
@@ -176,7 +182,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
               )}
           </div>
         )}
-        {dueAt !== undefined && <Due at={dueAt} />}
+        <footer class="pw-foot"><CopyMessageId id={bar.message.message_id} />{dueAt !== undefined && <DueText at={dueAt} />}</footer>
       </section>
     );
   }
@@ -186,7 +192,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
     setUnplaced(false);
     setSelected(r === last ? null : r.index);
     setExpanded(false);
-    if (!keep) setOpenIndex(kind === 'flat' ? 'point' : '');
+    if (!keep) setOpenIndex('');
   };
   const chooseStep = (i: number) => {
     const group = reportsFor(i);
@@ -209,7 +215,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
     reveal.current = next === 'all' ? 'entries' : next === 'point' ? 'note' : '';
   };
   const closeIndex = () => {
-    const button = openIndex === 'point' ? stackButton.current : historyButton.current;
+    const button = openIndex === 'point' ? slider.current : historyButton.current;
     setOpenIndex('');
     (button && !button.hidden ? button : slider.current)?.focus();
   };
@@ -227,12 +233,13 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
     const r = nearNow || p >= 99 ? last : observed || (dist(closest) * width) / 100 <= 3 ? closest : (ahead ?? last);
     if (r !== selected || unplaced || openIndex) select(r);
   };
-  const interactive = kind === 'normal';
+  const interactive = kind !== 'single';
   const onPointerDown = (e: PointerEvent) => {
     if (!e.isPrimary || e.button !== 0 || !interactive) return;
     const rect = track.current!.getBoundingClientRect();
     const overPin = !unplaced && sameAt(selected).length > 1
       && Math.abs(rect.left + (rect.width * selected.at) / 100 - e.clientX) < (e.pointerType === 'mouse' ? 6 : 11);
+    setTouching(true);
     drag.current = { id: e.pointerId, x: e.clientX, moving: false, overPin, touch: e.pointerType === 'touch' };
     slider.current?.setPointerCapture(e.pointerId);
     if (e.pointerType === 'mouse' && !overPin) scrub(e.clientX, false, false);
@@ -250,6 +257,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
     if (!d.moving && d.overPin) toggleIndex('point');
     else scrub(e.clientX, d.touch, d.moving);
     drag.current = null;
+    setTouching(false);
   };
   const onSliderKey = (e: KeyboardEvent) => {
     const action = ({
@@ -269,7 +277,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
     } else if (!latest) {
       e.stopPropagation();
       select(last);
-      (kind === 'flat' ? stackButton.current : slider.current)?.focus();
+      slider.current?.focus();
     }
   };
 
@@ -281,15 +289,12 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
     if (r !== selected) select(r, true);
   };
 
-  const tone: StepState = step === null ? (latest ? state : 'done') : stateFor(step);
   const group = sameAt(selected);
   const single = kind === 'single';
   const flat = kind === 'flat';
   const hasRows = rows.length > 0;
 
   // Hero bar.
-  const relatedAt = new Set(step === null ? [] : reportsFor(step).map((r) => r.at));
-  const dots = [...new Set(reports.map((r) => r.at))].filter((p) => p < end);
   const sliderText = `Update ${selected.index + 1} of ${reports.length}${selected.percent === null ? '' : `, ${pct(selected.percent)} percent`}. ${selected.stage}.${selected.time === null ? '' : ` ${stamp(selected.time)}`}`;
 
   // Note.
@@ -317,23 +322,19 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
   const previousNote = flat && !body && !unplaced ? reports.slice(0, selected.index).reverse().find((x) => x.note) : undefined;
   // Pressed while an earlier drop is selected; a drop that is the latest report needs no way back.
   const lossOn = !!regression && selected === regression && !unplaced && regression !== last;
-  const stampHidden = !unplaced && group.length > 1 && ((selected.delta ?? 0) >= 0 || openIndex === 'point');
-  const stackHidden = unplaced || group.length < 2 || ((selected.delta ?? 0) < 0 && openIndex !== 'point');
-  const noteStepHidden = step === null || unplaced || rows[step] === headline || (step === plan?.current && state === 'active');
-  const whenHidden = unplaced || selected.time === null || ((!hasRows) && latest && !flat);
+  const noteStepHidden = latest || step === null || unplaced || rows[step] === headline || (step === plan?.current && state === 'active');
   const reader = [step === null ? '' : rows[step], context, headline, words, unplaced ? '' : stamp(selected.time)].filter(Boolean).join(' ');
 
   const style = {
-    '--focus': ACCENT[tone],
+    '--focus': latest ? ACCENT[state] : 'var(--fg)',
   } as Record<string, string | number>;
 
   const doneCount = plan ? plan.done.slice(0, plan.count).filter(Boolean).length : 0;
-  const reason = single ? bar.blocked || last.stage
-    : bar.blocked || (state === 'done' && hasRows ? 'All steps finished' : plan && plan.current >= 0 && !listOnly ? rows[plan.current] : `Updated ${stamp(last.time)}`);
+  const reason = bar.blocked || '';
 
   return (
-    <section ref={widget} class={`pw pw--${kind}${hasRows ? '' : ' pw--empty'}`} data-state={state} style={style} aria-label="Progress" onKeyDown={onWidgetKey}>
-      <Head bar={bar} state={state} reason={reason} hasPlan={hasRows} />
+    <section ref={widget} class={`pw pw--${kind}${hasRows ? '' : ' pw--empty'}${touching ? ' pw--touching' : ''}`} data-state={state} style={style} aria-label="Progress" onKeyDown={onWidgetKey}>
+      <Head bar={bar} state={state} reason={reason} />
       <div class="pw-plot" aria-label="Reported progress" role="group">
         <div
           ref={slider}
@@ -344,41 +345,36 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerCancel={() => { drag.current = null; }}
-          onLostPointerCapture={() => { drag.current = null; }}
+          onPointerCancel={() => { drag.current = null; setTouching(false); }}
+          onLostPointerCapture={() => { drag.current = null; setTouching(false); }}
           onKeyDown={interactive ? onSliderKey : undefined}
         >
           <div class="pw-track" ref={track} aria-hidden="true">
-            <span class="pw-paint" data-saturation={colour.toFixed(2)} style={{ filter: colour < 1 ? `saturate(${colour})` : undefined }}>
+            <span class={`pw-paint${observed && !latest ? ' dim' : ''}`} data-saturation={colour.toFixed(2)} style={{ filter: colour < 1 ? `saturate(${colour})` : undefined }}>
               <span class="pw-bar" />
               <span class="pw-fill" style={{ width: `${end}%` }} />
-              {regression && <span class="pw-drop" style={{ left: `${regression.at}%`, width: `${-(regression.delta ?? 0)}%` }} />}
-              {dots.map((p) => (
-                <span key={p} class={relatedAt.has(p) ? 'pw-dot pw-dot--related' : 'pw-dot'} style={{ left: `${p}%` }} />
-              ))}
-              <span class="pw-now" style={{ left: `${end}%` }} />
+              {observed && [plan?.current, !latest ? step : null].map(i => {
+                if (i === null || i === undefined || i < 0) return null;
+                const group = reportsFor(i);
+                if (!group.length) return null;
+                const start = reports[group[0].index - 1]?.at ?? 0;
+                return <span class="pw-span" style={{ left: `${Math.min(start, group[group.length - 1].at)}%`, width: `${Math.abs(group[group.length - 1].at - start)}%`, background: i === plan?.current ? 'var(--state)' : 'var(--teal)' }} />;
+              })}
+              {observed && rows.map((_, i) => {
+                const group = reportsFor(i);
+                const edge = group[group.length - 1]?.at;
+                return edge && edge < end ? <span class="pw-gap" style={{ left: `${edge}%` }} /> : null;
+              })}
             </span>
-            {!unplaced && <><span class="pw-pin" style={{ left: `${selected.at}%` }} /><span class="pw-stem" style={{ left: `${selected.at}%` }} /></>}
+            <span class="pw-ticks">{[...new Set(reports.map(r => r.at))].map(p => <span class="pw-tick" style={{ left: `clamp(5px, ${p}%, calc(100% - 5px))`, height: `${4 + 3 * Math.min(reports.filter(r => r.at === p).length - 1, 3)}px` }} />)}</span>
+            {!unplaced && <span class="pw-pin" style={{ left: `clamp(5px, ${selected.at}%, calc(100% - 5px))` }} />}
+            {!single && <span class="pw-notch" style={{ '--point': `clamp(7px, ${selected.at}%, calc(100% - 7px))` }} />}
+
           </div>
         </div>
       </div>
-      {single && last.time !== null && <p class="pw-single-time">Updated {stamp(last.time)}</p>}
-      {(!single || unplaced || !!body || !!bar.blocked) && (
+      {(
         <section class="pw-note" ref={note} aria-label="Selected update">
-          {!single && <div class="pw-note-head">
-            <div class="pw-context">
-              <button ref={stackButton} type="button" class="pw-stack" hidden={stackHidden} aria-expanded={openIndex === 'point'} onClick={() => toggleIndex('point')}>
-                <Glyph name="stack" />{selected.percent === null ? `${group.length} here` : `${group.length} at ${pct(selected.percent)}%`}<Glyph name="down" class="pw-caret" />
-              </button>
-              <span class="pw-stamp" hidden={stampHidden || !context}>{context}</span>
-            </div>
-            <div class="pw-walk">
-              <button type="button" aria-label="Previous update" title="Previous update" disabled={!unplaced && selected.index === 0} onClick={() => walk(-1)}><Glyph name="left" /></button>
-              <button type="button" class="pw-latest" aria-label="Go to latest update" title="Go to latest update" aria-disabled={latest} onClick={() => select(last)}>{latest ? 'Latest' : 'Now'}</button>
-              <button type="button" aria-label="Next update" title="Next update" disabled={latest} onClick={() => walk(1)}><Glyph name="right" /></button>
-            </div>
-          </div>}
-          {single && unplaced && <div class="pw-context pw-context--single"><span class="pw-stamp">{context}</span></div>}
           {openIndex === 'point' && (
             <div
               ref={strip}
@@ -408,11 +404,11 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
             </div>
           )}
           {!noteStepHidden && step !== null && <div class="pw-note-step">{rows[step]}</div>}
-          {!(single && !unplaced && !bar.blocked) && <h2 class="pw-headline">{headline}</h2>}
+          <h2 class={`pw-headline${expanded ? '' : ' clamp'}`}>{headline}</h2>
           {body && (
             <p class="pw-copy">
               <span>{words}</span>
-              {expandable && <button type="button" class="pw-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Less' : 'More'}</button>}
+              {(expandable || longStage) && <button type="button" class="pw-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Less' : 'More'}</button>}
             </p>
           )}
           {previousNote && (
@@ -420,40 +416,27 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
               Read last note{previousNote.time === null ? '' : ` · ${clockFmt.format(previousNote.time)}`}
             </button>
           )}
-          {!whenHidden && !single && <time class="pw-when">{latest ? 'Latest update' : `Update ${selected.index + 1} of ${reports.length}`} · {stamp(selected.time)}</time>}
+          <div class={`pw-meta${latest ? '' : ' pw-meta--browsing'}`}>
+            {!unplaced && selected.time !== null && <time class="pw-when">{single ? 'Updated' : latest ? 'Latest' : `Update ${selected.index + 1} of ${reports.length}`} · {stamp(selected.time)}{!latest && context ? ` · ${context}` : ''}</time>}
+            {!single && <div class="pw-nav">
+              {!latest && <>
+                <button type="button" aria-label="Previous update" disabled={!unplaced && selected.index === 0} onClick={() => walk(-1)}><Glyph name="left" /></button>
+                <button type="button" class="pw-latest" aria-label="Go to latest update" onClick={() => select(last)}>Latest</button>
+                <button type="button" aria-label="Next update" disabled={latest} onClick={() => walk(1)}><Glyph name="right" /></button>
+              </>}
+              <button ref={historyButton} type="button" class="pw-history" aria-expanded={openIndex === 'all'} aria-label={`All ${reports.length} updates`} onClick={() => toggleIndex('all')}>{latest ? `${reports.length} updates` : `${selected.index + 1} of ${reports.length}`}<Glyph name="down" /></button>
+              {regression && <button type="button" class="pw-loss" aria-label={lossOn ? 'Back to latest' : `Why did progress drop ${amount(regression.delta ?? 0)}%?`} onClick={() => select(lossOn ? last : regression)}><Glyph name="fall" />{amount(regression.delta ?? 0)}%</button>}
+            </div>}
+          </div>
         </section>
       )}
-      {(!single || hasRows) && (
-        <div class="pw-rail">
-          {hasRows && <strong class="pw-count">Plan <span>· {doneCount} of {plan!.count} done</span></strong>}
-          {regression && !single && (
-            <button type="button" class="pw-loss" aria-pressed={lossOn} title={lossOn ? 'Back to latest' : 'Why did progress drop?'} aria-label={lossOn ? 'Back to latest' : `Why did progress drop ${amount(regression.delta ?? 0)}%?`}
-              onClick={() => { select(lossOn ? last : regression); reveal.current = 'bar'; }}>
-              <Glyph name="fall" />{amount(regression.delta ?? 0)}%
-            </button>
-          )}
-          {!single && !flat && (
-            <button ref={historyButton} type="button" class="pw-history" aria-expanded={openIndex === 'all'} aria-label={`All ${reports.length} updates`} onClick={() => toggleIndex('all')}>
-              {reports.length} updates<Glyph name="down" class="pw-caret" />
-            </button>
-          )}
-        </div>
-      )}
+      {hasRows && <strong class="pw-count">Plan <span>{doneCount} of {plan!.count}</span></strong>}
       {hasRows && (
         <div class="pw-plan" role="group" aria-label="Plan">
           {rows.map((label, i) => (
-            <StepRow key={i} label={label} index={i} state={stateFor(i)} on={step === i} current={plan!.current === i && !plan!.done[i]}
-              points={reportsFor(i)} selected={unplaced ? null : selected} observed={observed} plan={plan!}
-              onChoose={(clientX, onPath, rowWidth, left) => {
-                const group = reportsFor(i);
-                if (observed && onPath && group.length) {
-                  const p = ((clientX - left) * 100) / rowWidth;
-                  const nearest = group.reduce((x, y) => (Math.abs(y.at - p) <= Math.abs(x.at - p) ? y : x));
-                  if ((Math.abs(nearest.at - p) * rowWidth) / 100 < 8) select(nearest);
-                  else chooseStep(i);
-                } else chooseStep(i);
-                reveal.current = 'bar';
-              }} />
+            <StepRow key={i} label={label} state={stateFor(i)} on={!latest && step === i} current={plan!.current === i && !plan!.done[i]}
+              points={reportsFor(i)} selected={unplaced ? null : selected} observed={observed}
+              onChoose={() => { chooseStep(i); reveal.current = 'bar'; }} />
           ))}
         </div>
       )}
@@ -464,28 +447,17 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
         </div>
       )}
       {openIndex === 'all' && (
-        <section class="pw-log" aria-labelledby="pw-log-title">
-          <div class="pw-log-head">
-            <strong id="pw-log-title">All updates</strong>
-            <button type="button" aria-label="Close updates" onClick={closeIndex}><Glyph name="close" /></button>
-          </div>
-          {[...reports].reverse().map((r, i) => (
-            <button key={r.index} ref={i === 0 ? firstEntry : undefined} type="button"
-              class={r.delta !== null && r.delta < 0 ? 'pw-entry pw-entry--loss' : 'pw-entry'} aria-pressed={r === selected && !unplaced}
-              onClick={() => { select(r); slider.current?.focus({ preventScroll: true }); reveal.current = 'bar'; }}>
-              <time>{r.time === null ? '' : dateFmt.format(r.time)}</time>
-              <span>{r.stage}{r.delta !== null && r.delta < 0 && <em>{amount(r.delta)}%</em>}</span>
-              <b>{r.percent === null ? '' : `${pct(r.percent)}%`}</b>
+        <section class="pw-log" aria-label="All updates">
+          <div class="pw-log-head"><strong>All updates</strong><button type="button" aria-label="Close updates" onClick={closeIndex}><Glyph name="close" /></button></div>
+          {[...reports].reverse().map((r, i, all) => <>
+            {(i === 0 || dateFmt.format(r.time ?? 0) !== dateFmt.format(all[i - 1].time ?? 0)) && r.time !== null && <div class="pw-day">{dateFmt.format(r.time)}</div>}
+            <button key={r.index} ref={i === 0 ? firstEntry : undefined} type="button" class="pw-entry" aria-pressed={r === selected && !unplaced} onClick={() => { select(r); slider.current?.focus({ preventScroll: true }); reveal.current = 'bar'; }}>
+              <time>{r.time === null ? '' : clockFmt.format(r.time)}</time><span>{r.stage}{r.delta !== null && r.delta < 0 && <em>{amount(r.delta)}%</em>}</span><b>{r.percent === null ? '' : `${pct(r.percent)}%`}</b>
             </button>
-          ))}
+          </>)}
         </section>
       )}
-      {(interactive || dueAt !== undefined) && (
-        <footer class="pw-foot">
-          {interactive && <span class="pw-hint"><Glyph name="scrub" />{hasRows ? 'Drag the bar or tap a step' : 'Drag the bar to read updates'}</span>}
-          {dueAt !== undefined && <DueText at={dueAt} />}
-        </footer>
-      )}
+      <footer class="pw-foot"><CopyMessageId id={bar.message.message_id} />{dueAt !== undefined && <DueText at={dueAt} />}</footer>
       <div class="pw-sr" role="status" aria-atomic="true">{reader}</div>
     </section>
   );
@@ -494,73 +466,39 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
 function DueText({ at }: { at: number }) {
   return <span class="pw-due"><Glyph name="time" />Next update by {new Date(at).toDateString() === new Date().toDateString() ? clockFmt.format(at) : stampFmt.format(at)}</span>;
 }
-function Due({ at }: { at: number }) {
-  return <footer class="pw-foot"><DueText at={at} /></footer>;
-}
 
-function Head({ bar, state, reason, hasPlan }: { bar: Bar; state: State; reason: string; hasPlan: boolean }) {
+function Head({ bar, state, reason }: { bar: Bar; state: State; reason: string }) {
   const label = state === 'done' ? 'Complete' : LABELS[state];
   return (
     <div class="pw-head">
-      <p class="pw-status">
-        <strong>{!(state === 'active' && hasPlan) && <Glyph name={state} />}{label}</strong>
-        {reason && <span class="pw-reason">{reason}</span>}
-      </p>
+      <div class="pw-eyebrow">{senderLabel(bar.message)}</div>
+      <div class="pw-titleline"><h1 class="msg-title" tabIndex={-1}>{title(bar.message)}</h1>
       <div class="pw-percent" role="progressbar" aria-label="Current progress" aria-valuemin={0} aria-valuemax={100}
         aria-valuenow={bar.percent ?? undefined} aria-valuetext={bar.percent === null ? 'Progress unavailable' : `${pct(bar.percent)}%`}>
         {bar.percent === null ? '—' : <>{pct(bar.percent)}<span>%</span></>}
-      </div>
+      </div></div>
+      <p class="pw-status"><strong>{state !== 'active' && <Glyph name={state} />}{label}</strong>{reason && <span class="pw-reason">{reason}</span>}</p>
     </div>
   );
 }
 
 function StepRow(p: {
   label: string;
-  index: number;
   state: StepState;
   on: boolean;
   current: boolean;
   points: Report[];
   selected: Report | null;
   observed: boolean;
-  plan: Plan;
-  onChoose: (clientX: number, onPath: boolean, width: number, left: number) => void;
+  onChoose: () => void;
 }) {
-  const path = useRef<HTMLSpanElement>(null);
-  // Positions (`at`) draw the points; only reported percentages are written as text.
-  const values = [...new Set(p.points.map((r) => r.at))];
-  const known = [...new Set(p.points.flatMap((r) => (r.percent === null ? [] : [r.percent])))];
-  const written = (r: Report | undefined) => (r && r.percent !== null ? `${pct(r.percent)}%` : '');
-  const reports = p.points.length === 1 ? '1 report' : `${p.points.length} reports`;
-  let caption: string = LABELS[p.state];
-  let desc = '';
-  if (p.observed) {
-    desc = !p.points.length ? 'No linked reports' : known.length ? `Reported at ${known.map(pct).join('%, ')}%` : reports;
-    caption = p.points.length
-      ? (p.on && p.selected ? written(p.selected) || reports : p.points.length === 1 ? written(p.points[0]) || reports : reports)
-      : p.state === 'done' ? 'No report' : LABELS[p.state];
-  } else if (p.points.length) {
-    const now = written(p.points[p.points.length - 1]);
-    desc = now ? `at ${now}` : '';
-    caption = now ? `Now · ${now}` : 'Now';
-  } else if (p.state === 'later' && p.index === p.plan.current + 1 && p.plan.current >= 0) caption = 'Next';
-  const shown = p.observed ? values : values.slice(0, 1);
-  const mark: IconName = p.state;
-  return (
-    <button type="button" class={`pw-row pw-row--${p.state}`} aria-pressed={p.on} aria-current={p.current ? 'step' : undefined}
-      aria-label={[p.label, LABELS[p.state], desc].filter(Boolean).join(', ')}
-      onClick={(e) => {
-        const a = path.current?.getBoundingClientRect();
-        const onPath = !!a && !!a.width && e.detail > 0 && Math.abs(e.clientY - a.top - a.height / 2) < 10;
-        p.onChoose(e.clientX, onPath, a?.width ?? 0, a?.left ?? 0);
-      }}>
-      <span class="pw-label"><span class="pw-mark"><Glyph name={mark} /></span>{p.label}</span>
-      <span class="pw-place" aria-hidden="true">{caption}</span>
-      <span class="pw-path" aria-hidden="true" ref={path}>
-        {shown.map((at) => (
-          <span key={at} class={`pw-point${p.on && p.selected?.at === at ? ' pw-point--chosen' : ''}${p.observed ? '' : ' pw-point--now'}`} style={{ left: `${at}%` }} />
-        ))}
-      </span>
-    </button>
-  );
+  const [expanded, setExpanded] = useState(false);
+  const known = p.points.flatMap(r => r.percent === null ? [] : [r.percent]);
+  const desc = p.observed && known.length ? `Reported at ${[...new Set(known)].map(pct).join('%, ')}%` : '';
+  return <button type="button" class={`pw-row pw-row--${p.state}`} aria-pressed={p.on} aria-current={p.current ? 'step' : undefined}
+    aria-expanded={p.state === 'done' ? expanded : undefined} aria-label={[p.label, LABELS[p.state], desc].filter(Boolean).join(', ')}
+    onClick={() => { if (p.state === 'done') setExpanded(!expanded); p.onChoose(); }}>
+    <span class="pw-mark"><Glyph name={p.state} /></span><span class={`pw-label${p.state === 'done' && !expanded ? ' pw-label--clamp' : ''}`}>{p.label}</span>
+    <span class="pw-place" aria-hidden="true">{p.on && p.selected?.percent !== null && p.selected?.percent !== undefined ? `${pct(p.selected.percent)}%` : ''}</span>
+  </button>;
 }

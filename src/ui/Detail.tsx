@@ -298,7 +298,7 @@ export function Detail(p: DetailProps) {
   const writing = pickedChoice?.kind === 'text';
 
   return (
-    <section ref={root} class={`detail type-${type}`} aria-label={visibleText(title(m))} data-screen>
+    <section ref={root} class={`detail type-${type}${noAck ? ' detail--progress' : ''}`} aria-label={visibleText(title(m))} data-screen>
       {!p.questionEditor && <div class="detail-bar">
         <div class="bar-group">
           {p.onBack && (
@@ -379,7 +379,7 @@ export function Detail(p: DetailProps) {
       </div>}
       <div class="detail-scroll">
         <div class="detail-body">
-          <MessageHeading message={m} timestamp={createdAt(m)} />
+          {!noAck && <MessageHeading message={m} timestamp={createdAt(m)} />}
           {p.importance && (
             <p class="msg-mark">
               {p.importance.priority ? `${p.importance.priority === 'urgent' ? 'Urgent' : 'High priority'} · `

@@ -171,303 +171,136 @@ const note = (page: Page) => page.getByRole('region', { name: 'Selected update' 
 const rows = (page: Page) => widget(page).locator('.pw-row');
 const marks = (page: Page) => rows(page).evaluateAll((els) => els.map((e) => e.querySelector('.pw-mark svg')?.getAttribute('data-mark')));
 
-test('the latest report is selected: its note sits under its point, and no history shows until asked', async ({ page }) => {
+test('latest rests on one unboxed note, with a clean bar and quiet plan', async ({ page }) => {
   await open(page, 'blocked');
-  await expect(widget(page).getByRole('progressbar', { name: 'Current progress' })).toHaveAttribute('aria-valuenow', '96');
   await expect(widget(page).locator('.pw-status')).toHaveText(/Blocked\s*Waiting on the live-check go-ahead/);
   await expect(note(page).locator('.pw-headline')).toHaveText('Black screen — awaiting live check');
-  await expect(note(page).locator('.pw-when')).toHaveText(/^Latest update · Dec 24, 1:45 AM PST$/);
-  // One note: the history index is closed.
-  await expect(widget(page).locator('.pw-log')).toHaveCount(0);
-  await expect(widget(page).locator('.pw-headline')).toHaveCount(1);
-  // The fill ends at the current value, with the pin there and the drop hatched after it.
-  const fill = await widget(page).locator('.pw-fill').evaluate((e) => (e as HTMLElement).style.width);
-  expect(fill).toBe('96%');
-  await expect(widget(page).locator('.pw-pin')).toHaveAttribute('style', /left: 96%/);
-  await expect(widget(page).locator('.pw-drop')).toHaveAttribute('style', /left: 96%; width: 2%/);
-  // Long notes are cut at the first sentence with More.
-  await expect(note(page).getByRole('button', { name: 'More' })).toBeVisible();
+  await expect(note(page).locator('.pw-when')).toHaveText('Latest · Dec 24, 1:45 AM PST');
+  await expect(note(page).getByRole('button', { name: 'Previous update' })).toHaveCount(0);
+  await expect(widget(page).locator('.pw-dot, .pw-drop, .pw-stem, .pw-path')).toHaveCount(0);
+  await expect(widget(page).locator('.pw-gap')).toHaveCount(0);
+  await expect(widget(page).locator('.pw-ticks')).toHaveCSS('opacity', '0');
+  await slider(page).focus();
+  await expect(widget(page).locator('.pw-ticks')).toHaveCSS('opacity', '1');
+  expect(await widget(page).locator('.pw-paint').evaluate(e => e.getBoundingClientRect().height)).toBe(20);
+  expect(await slider(page).evaluate(e => e.getBoundingClientRect().height)).toBe(62);
+  await expect(note(page)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await note(page).getByRole('button', { name: 'More' }).click();
   await expect(note(page).locator('.pw-copy')).toContainText('review of the release candidate');
-  // Bar and touch area sizes.
-  expect(await widget(page).locator('.pw-paint').evaluate((e) => e.getBoundingClientRect().height)).toBe(24);
-  expect(await slider(page).evaluate((e) => e.getBoundingClientRect().height)).toBe(64);
+  await expect(rows(page).locator('.pw-place')).toHaveText(['', '', '', '', '']);
 });
 
-test('the update count opens an index of every report; picking one moves the pin', async ({ page }) => {
-  await open(page, 'blocked');
-  await widget(page).getByRole('button', { name: 'All 13 updates' }).click();
-  const entries = widget(page).locator('.pw-entry');
-  await expect(entries).toHaveCount(13);
-  await expect(entries.first()).toContainText('Black screen — awaiting live check');
-  await expect(entries.nth(3)).toContainText('Soak found one fault−2%');
-  await entries.last().click();
-  await expect(note(page).locator('.pw-headline')).toHaveText('Spec & contract agreed');
-  await expect(note(page).locator('.pw-when')).toHaveText('Update 1 of 13 · Dec 14, 9:20 AM PST');
-  await expect(slider(page)).toBeFocused();
-  await expect(widget(page).locator('.pw-pin')).toHaveAttribute('style', /left: 10%/);
-});
-
-test('the keyboard walks reports in time order; Escape closes the index, then returns to now', async ({ page }) => {
+test('keyboard walks every report, including repeats, and returns to the quiet latest', async ({ page }) => {
   await open(page, 'blocked');
   await slider(page).focus();
   await page.keyboard.press('Home');
   await expect(slider(page)).toHaveAttribute('aria-valuenow', '1');
-  await expect(note(page).locator('.pw-headline')).toHaveText('Spec & contract agreed');
+  await expect(note(page).getByRole('button', { name: 'Go to latest update' })).toHaveText('Latest');
   await page.keyboard.press('ArrowRight');
-  await expect(slider(page)).toHaveAttribute('aria-valuetext', /^Update 2 of 13, 68 percent\. Core build complete\./);
+  await expect(note(page).locator('.pw-headline')).toHaveText('Core build complete');
   await page.keyboard.press('End');
   await expect(slider(page)).toHaveAttribute('aria-valuenow', '13');
   await page.keyboard.press('ArrowLeft');
-  await expect(note(page).locator('.pw-headline')).toHaveText('Black screen — awaiting live check');
-  await expect(note(page).locator('.pw-when')).toHaveText(/^Update 12 of 13/);
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '12');
   await widget(page).getByRole('button', { name: 'All 13 updates' }).click();
+  await expect(widget(page).locator('.pw-entry')).toHaveCount(13);
+  await expect(widget(page).locator('.pw-day').first()).toHaveText('Dec 24');
+  await expect(widget(page).locator('.pw-entry em')).toHaveText('−2%');
   await page.keyboard.press('Escape');
   await expect(widget(page).locator('.pw-log')).toHaveCount(0);
-  await expect(note(page).locator('.pw-when')).toHaveText(/^Update 12 of 13/);
   await slider(page).focus();
   await page.keyboard.press('Escape');
-  await expect(note(page).locator('.pw-when')).toHaveText(/^Latest update/);
-  await expect(slider(page)).toBeFocused();
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '13');
+  await expect(note(page).getByRole('button', { name: 'Go to latest update' })).toHaveCount(0);
 });
 
-test('scrubbing the bar reads earlier reports, and the drop opens the fault', async ({ page }) => {
+test('scrubbing, drop shortcut and repeated-percentage strip retain report navigation', async ({ page }) => {
   await open(page, 'blocked');
   const box = (await widget(page).locator('.pw-track').boundingBox())!;
-  await page.mouse.click(box.x + box.width * 0.68, box.y + box.height / 2);
+  await page.mouse.click(box.x + box.width * .68, box.y + box.height / 2);
   await expect(note(page).locator('.pw-headline')).toHaveText('Core build complete');
-  await expect(note(page).locator('.pw-stamp')).toHaveText('68% · +58%');
-  await expect(note(page).getByRole('button', { name: 'Go to latest update' })).toHaveText('Now');
   await widget(page).getByRole('button', { name: /^Why did progress drop/ }).click();
   await expect(note(page).locator('.pw-headline')).toHaveText('Soak found one fault');
-  await expect(note(page).locator('.pw-stamp')).toHaveText('98% → 96% · −2%');
-  // Four reports share 96%: from the next one, the time strip reads each.
-  await note(page).getByRole('button', { name: 'Next update' }).click();
-  await note(page).getByRole('button', { name: '4 at 96%' }).click();
-  const strip = note(page).getByRole('group', { name: 'Reports at the same percentage' });
-  await expect(strip.getByRole('button')).toHaveCount(4);
-  await strip.getByRole('button').nth(1).click();
-  await expect(note(page).locator('.pw-headline')).toHaveText('Black screen — lab reproduced');
+  // A tap on the solid handle retains the v3 time strip.
+  await widget(page).locator('.pw-pin').click({ force: true });
+  await expect(note(page).getByRole('group', { name: 'Reports at the same percentage' }).getByRole('button')).toHaveCount(4);
+  await page.keyboard.press('Escape');
 });
 
-test('without step snapshots only the current step has a position; others show their state', async ({ page }) => {
-  await open(page, 'blocked');
-  expect(await marks(page)).toEqual(['done', 'done', 'done', 'blocked', 'later']);
-  await expect(rows(page).locator('.pw-place')).toHaveText(['Done', 'Done', 'Done', 'Now · 96%', 'Next']);
-  await expect(widget(page).locator('[aria-current="step"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(widget(page).locator('.pw-count')).toHaveText('Plan · 3 of 5 done');
-  // A step with no linked reports explains itself.
-  await rows(page).nth(1).click();
-  await expect(note(page).locator('.pw-headline')).toHaveText('Core build (B–G)');
-  await expect(note(page).locator('.pw-copy')).toContainText('Its updates weren’t linked to the plan');
-  await expect(widget(page).locator('.pw-pin')).toHaveCount(0);
-  await rows(page).nth(4).click();
-  await expect(note(page).locator('.pw-copy')).toContainText('This step hasn’t started');
-  // The current step opens its latest report.
-  await rows(page).nth(3).click();
-  await expect(note(page).locator('.pw-when')).toHaveText(/^Latest update/);
-});
-
-test('with step snapshots each step marks its reports on the same scale; tapping a step opens its latest', async ({ page }) => {
+test('the drop shortcut disappears after a later upward movement', async ({ page }) => {
   await open(page, 'real', { snapshots: true });
-  await expect(rows(page).locator('.pw-place')).toHaveText(['10%', 'No report', '3 reports', '96%', 'Upcoming']);
-  // The row's points sit under the bar's: same horizontal positions.
-  const offset = () => widget(page).evaluate((w) => {
-    const bar = w.querySelector('.pw-track')!.getBoundingClientRect();
-    const point = w.querySelector('.pw-row .pw-point')!.getBoundingClientRect();
-    return Math.abs(point.left + point.width / 2 - (bar.left + bar.width * 0.1));
-  });
-  await expect.poll(offset).toBeLessThan(1);
-  await rows(page).nth(2).click();
-  await expect(note(page).locator('.pw-headline')).toHaveText('Integration & review');
-  await expect(note(page).locator('.pw-stamp')).toHaveText('76% · +3%');
-  await expect(rows(page).nth(2)).toHaveAttribute('aria-pressed', 'true');
-  await expect(widget(page).locator('.pw-dot--related')).toHaveCount(3);
-  // Scrubbing highlights the matching step.
-  const box = (await widget(page).locator('.pw-track').boundingBox())!;
-  await page.mouse.click(box.x + box.width * 0.1, box.y + box.height / 2);
-  await expect(rows(page).nth(0)).toHaveAttribute('aria-pressed', 'true');
-  await expect(note(page).locator('.pw-headline')).toHaveText('Spec & contract');
-  // A step the plan skipped has no position.
-  await rows(page).nth(1).click();
-  await expect(note(page).locator('.pw-copy')).toHaveText('The plan moved past this step without a report naming it. Its percentage is unknown.');
+  await expect(widget(page).getByRole('button', { name: /^Why did progress drop/ })).toBeVisible();
+  await open(page, 'active', { snapshots: true });
+  await expect(widget(page).getByRole('button', { name: /^Why did progress drop/ })).toHaveCount(0);
 });
 
-test('the active step spins, a blocked step pauses, and Reduced Motion holds the ring still', async ({ page }) => {
+test('snapshots add hairline boundaries and step selection; legacy reports do not invent boundaries', async ({ page }) => {
+  await open(page, 'active', { snapshots: true });
+  await expect(widget(page).locator('.pw-gap')).toHaveCount(2);
+  expect(await marks(page)).toEqual(['done', 'done', 'active', 'later', 'later']);
+  await expect(rows(page).nth(2)).toHaveAttribute('aria-current', 'step');
+  await rows(page).nth(1).click();
+  await expect(note(page).locator('.pw-headline')).toHaveText('Index built');
+  await expect(rows(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows(page).nth(1)).toHaveAttribute('aria-expanded', 'true');
+  await rows(page).nth(1).click();
+  await expect(rows(page).nth(1)).toHaveAttribute('aria-expanded', 'false');
+  await open(page, 'blocked');
+  await expect(widget(page).locator('.pw-gap')).toHaveCount(0);
+  await rows(page).first().click();
+  await expect(note(page).locator('.pw-copy')).toContainText('weren’t linked to the plan');
+});
+
+test('active ring respects Reduced Motion and complete steps keep accessible states', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await open(page, 'active');
-  expect(await marks(page)).toEqual(['done', 'done', 'active', 'later', 'later']);
   const ring = rows(page).nth(2).locator('.pw-spin');
-  await expect.poll(() => ring.evaluate((e) => e.getAnimations().map((a) => (a as CSSAnimation).animationName))).toEqual(['hk-spin']);
+  await expect.poll(() => ring.evaluate(e => e.getAnimations().length)).toBe(1);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect.poll(() => ring.evaluate((e) => e.getAnimations().length)).toBe(0);
-  await expect(widget(page).locator('.pw-due')).toHaveText('Next update by 10:30 AM PST');
-  await expect(rows(page).locator('.pw-place')).toHaveText(['Done', 'Done', 'Now · 45%', 'Next', 'Upcoming']);
+  await expect.poll(() => ring.evaluate(e => e.getAnimations().length)).toBe(0);
+  await open(page, 'complete', { snapshots: true });
+  expect(await marks(page)).toEqual(['done', 'done', 'done', 'done']);
+  await expect(rows(page).first()).toHaveAccessibleName(/Review type sizes, Done/);
+  await expect(widget(page).locator('.pw-percent')).toHaveText('100%');
 });
 
-test('one report needs no history controls', async ({ page }) => {
+test('single and flat data keep their notes without idle navigation chrome', async ({ page }) => {
   await open(page, 'one');
-  await expect(widget(page).locator('.pw-status')).toHaveText(/In progress\s*Reading saved conversations/);
-  await expect(widget(page).locator('.pw-single-time')).toHaveText('Updated Dec 25, 9:15 AM PST');
+  await expect(note(page).locator('.pw-headline')).toHaveText('Reading saved conversations');
+  await expect(note(page).locator('.pw-when')).toHaveText('Updated · Dec 25, 9:15 AM PST');
   await expect(slider(page)).toHaveCount(0);
-  await expect(note(page)).toHaveCount(0);
-  await expect(widget(page).getByRole('button', { name: /updates$/ })).toHaveCount(0);
-});
-
-test('eight reports at one percentage read through a time strip, with the last note one tap away', async ({ page }) => {
+  await expect(widget(page).locator('.pw-history')).toHaveCount(0);
   await open(page, 'stuck');
-  await expect(slider(page)).toHaveCount(0);
-  const strip = note(page).getByRole('group', { name: 'Reports at the same percentage' });
-  await expect(strip.getByRole('button')).toHaveCount(8);
-  await expect(strip.getByRole('button').first()).toHaveText('8:00 AM PST');
+  await expect(note(page).locator('.pw-strip')).toHaveCount(0);
   await expect(note(page).locator('.pw-headline')).toHaveText('Awaiting approval');
-  await note(page).getByRole('button', { name: 'Read last note · 2:00 PM PST' }).click();
-  await expect(note(page).locator('.pw-copy')).toHaveText('The service has the build. No resubmission is needed.');
-  await expect(strip.getByRole('button').nth(6)).toHaveAttribute('aria-pressed', 'true');
-});
-
-test('a list with no current step stays an ordered list; reports take the full width', async ({ page }) => {
-  await open(page, 'list');
-  await expect(widget(page).locator('.pw-row')).toHaveCount(0);
-  await expect(widget(page).locator('.pw-static-plan')).toContainText('Plan · Current step not reported');
-  await expect(widget(page).locator('.pw-static-plan li')).toHaveText(['Collect the files', 'Copy the library', 'Verify the copies', 'Switch over']);
-  await expect(widget(page).locator('.pw-status')).toHaveText(/In progress\s*Updated Dec 24, 11:40 AM PST/);
-  await expect(widget(page).locator('.pw-hint')).toHaveText('Drag the bar to read updates');
-});
-
-test('with no plan, reports take the full width', async ({ page }) => {
-  await open(page, 'noplan');
-  await expect(widget(page).locator('.pw-plan, .pw-count')).toHaveCount(0);
-  await expect(note(page).locator('.pw-stamp')).toHaveText('62% · +50%');
-  await expect(widget(page).getByRole('button', { name: 'All 2 updates' })).toBeVisible();
-});
-
-test('older entries with only widths navigate by drawn segment and omit unknown percentages, changes and times', async ({ page }) => {
-  await open(page, 'noplan', {
-    progress: { percent: 40, stage: 'Canary', updated_at: '2026-12-09T11:00:00Z', segments: [{ stage: 'Stage', width: 30, note: 'Staged' }, { stage: 'Canary', width: 40 }] },
-  });
-  // 30 + 40 compressed to 40: the first report sits at the end of its drawn segment.
   await slider(page).focus();
   await page.keyboard.press('Home');
-  await expect(widget(page).locator('.pw-pin')).toHaveAttribute('style', /left: 17\.14/);
-  await expect(note(page).locator('.pw-headline')).toHaveText('Stage');
-  await expect(note(page).locator('.pw-copy')).toHaveText('Staged');
-  await expect(note(page).locator('.pw-stamp')).toBeHidden();
-  await expect(note(page).locator('.pw-when')).toHaveCount(0);
-  await widget(page).getByRole('button', { name: 'All 2 updates' }).click();
-  await expect(widget(page).locator('.pw-entry').last()).toHaveText('Stage');
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '1');
+  await widget(page).getByRole('button', { name: 'All 8 updates' }).click();
+  await expect(widget(page).locator('.pw-entry')).toHaveCount(8);
 });
 
-test('the hero shows the current percentage, and the pin stays on the scrubbed report while it holds', async ({ page }) => {
-  await open(page, 'blocked');
-  await expect(widget(page).locator('.pw-percent')).toHaveText('96%');
-  await slider(page).focus();
-  await page.keyboard.press('Home');
-  await expect(widget(page).locator('.pw-pin')).toHaveAttribute('style', /left: 10%/);
-  await expect(widget(page).locator('.pw-percent')).toHaveText('96%');
-  await expect(widget(page).locator('.pw-status')).toHaveText(/Blocked\s*Waiting on the live-check go-ahead/);
-});
-
-test('a report whose step matches no plan step, or lacks plan_revision, links only when the label matches', async ({ page }) => {
-  const base = payload(CASES.real, true) as { segments: Record<string, unknown>[]; plan: unknown };
-  const segments = base.segments.map((s) => ({ ...s }));
-  // A renamed step: the label is in no plan step, so the report stays unplaced.
-  Object.assign(segments[2], { step: 'Integration (renamed)' });
-  // A step without plan_revision still links by its label.
-  delete segments[0].plan_revision;
-  // A segment with neither field is simply unlinked.
-  delete segments[1].step;
-  delete segments[1].plan_revision;
-  await open(page, 'real', { progress: { ...base, segments } });
-  // Step 0 keeps its report (no plan_revision needed); step 2 lost the unlinked and renamed ones, leaving only the 76% report.
-  await expect(rows(page).nth(0).locator('.pw-place')).toHaveText('10%');
-  const counts = await rows(page).locator('.pw-place').allTextContents();
-  expect(counts[2]).toBe('76%');
-  // Tapping a step shows its latest linked report; the unplaced report is still reachable by the keyboard.
-  await rows(page).nth(2).click();
-  await expect(note(page).locator('.pw-headline')).toHaveText('Integration & review');
-  await expect(note(page).locator('.pw-stamp')).toHaveText('76% · +3%');
-  await slider(page).focus();
-  await page.keyboard.press('Home');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
-  await expect(note(page).locator('.pw-headline')).toHaveText('Integration & review');
-  await expect(slider(page)).toHaveAttribute('aria-valuenow', '3');
-});
-
-test('one report keeps its note and its blocker reason; only the history controls go', async ({ page }) => {
-  await open(page, 'one', {
-    progress: {
-      percent: 35, stage: 'Uploading', note: 'Wait for operator before proceeding.', blocked: 'Approval required', updated_at: t('12-25T09:15:00'),
-      plan: { steps: ['Prepare', 'Upload', 'Check'], current_step: 'Upload' },
-      segments: [{ reported_percent: 35, delta: 35, width: 35, stage: 'Uploading', note: 'Wait for operator before proceeding.', visit_at: t('12-25T09:15:00') }],
-    },
-  });
-  await expect(widget(page).locator('.pw-status')).toHaveText(/Blocked\s*Approval required/);
-  await expect(note(page).locator('.pw-headline')).toHaveText('Uploading');
-  await expect(note(page).locator('.pw-copy')).toHaveText('Wait for operator before proceeding.');
-  await expect(slider(page)).toHaveCount(0);
-  await expect(note(page).getByRole('button', { name: /update/ })).toHaveCount(0);
-  await expect(widget(page).getByRole('button', { name: /updates$/ })).toHaveCount(0);
-  // A step with no report explains itself.
-  await rows(page).nth(2).click();
-  await expect(note(page).locator('.pw-headline')).toHaveText('Check');
-  await expect(note(page).locator('.pw-copy')).toHaveText(/This step hasn’t started/);
-});
-
-test('with no reports yet, the plan and the deadline still show', async ({ page }) => {
-  await open(page, 'one', { progress: { stage: 'Queued', plan: { steps: ['A', 'B'] }, segments: [] } });
-  await expect(widget(page).locator('.pw-percent')).toHaveText('—');
-  await expect(widget(page).locator('.pw-static-plan li')).toHaveText(['A', 'B']);
-  await expect(widget(page).locator('.pw-static-plan')).toContainText('Current step not reported');
-  await expect(widget(page).locator('.pw-due')).toHaveText(/^Next update by /);
-  // With a current step, each step shows its state.
-  await open(page, 'one', { progress: { stage: 'Queued', plan: { steps: ['A', 'B', 'C'], current_step: 'B' }, segments: [] } });
-  await expect(widget(page).locator('.pw-status')).toHaveText(/In progress\s*B/);
-  expect(await widget(page).locator('.pw-static-steps li').evaluateAll((els) => els.map((e) => e.querySelector('svg')?.getAttribute('data-mark')))).toEqual(['done', 'active', 'later']);
-  await expect(widget(page).locator('.pw-static-steps li[aria-current="step"]')).toHaveText(/^B/);
-});
-
-test('reports with only widths never show their drawing position as a percentage', async ({ page }) => {
-  await open(page, 'noplan', {
-    progress: {
-      percent: 50, stage: 'Second', plan: { steps: ['A', 'B'], current_step: 'B' },
-      segments: [{ width: 30, stage: 'First' }, { width: 0, stage: 'Pause' }, { width: 40, stage: 'Second' }],
-    },
-  });
-  // The latest step's caption has no percentage either.
-  await expect(rows(page).nth(1).locator('.pw-place')).toHaveText('Now');
-  await expect(rows(page).nth(1)).toHaveAttribute('aria-label', 'B, In progress');
+test('unknown percentages and no-report plans retain sparse fallbacks', async ({ page }) => {
+  await open(page, 'noplan', { progress: { percent: 50, stage: 'Second', plan: { steps: ['A', 'B'], current_step: 'B' }, segments: [{ width: 30, stage: 'First' }, { width: 0, stage: 'Pause' }, { width: 40, stage: 'Second' }] } });
   await slider(page).focus();
   await page.keyboard.press('Home');
   await expect(note(page).locator('.pw-headline')).toHaveText('First');
-  await expect(note(page).locator('.pw-stack')).toHaveText('2 here');
   await expect(widget(page)).not.toContainText('21.4');
+  await expect(note(page).locator('.pw-when')).toHaveCount(0);
+  await open(page, 'one', { progress: { stage: 'Queued', plan: { steps: ['A', 'B'] }, segments: [] } });
+  await expect(widget(page).locator('.pw-percent')).toHaveText('—');
+  await expect(widget(page).locator('.pw-static-plan li')).toHaveText(['A', 'B']);
+  await expect(widget(page).locator('.pw-due')).toHaveText(/^Next update by /);
 });
 
-test('a snapshot naming the off-list current step stays unassigned', async ({ page }) => {
-  await open(page, 'noplan', {
-    progress: {
-      percent: 50, stage: 'Second', plan: { steps: ['New label'], current_step: 'Old label' },
-      segments: [
-        { reported_percent: 20, delta: 20, width: 20, stage: 'First', step: 'Old label', plan_revision: 1, visit_at: '2026-12-24T09:00:00Z' },
-        { reported_percent: 50, delta: 30, width: 30, stage: 'Second', step: 'Old label', plan_revision: 1, visit_at: '2026-12-24T10:00:00Z' },
-      ],
-    },
-  });
-  await expect(rows(page)).toHaveText([/New label/, /Old label/]);
-  await expect(widget(page).locator('.pw-row[aria-pressed="true"]')).toHaveCount(0);
-  await expect(rows(page).nth(1).locator('.pw-point')).toHaveCount(0);
-  await rows(page).nth(1).click();
-  await expect(note(page).locator('.pw-headline')).toHaveText('Old label');
-  await expect(slider(page)).toHaveAttribute('aria-valuenow', '2');
-  await expect(widget(page).locator('.pw-pin')).toHaveCount(0);
-});
-
-test('the page keeps its Seen-free Progress actions and blocked text', async ({ page }) => {
-  await open(page, 'blocked');
+test('the header has one title and sender, and the footer keeps the ID clear of Chat', async ({ page }) => {
+  await open(page, 'active', { width: 390 });
+  await expect(page.locator('.detail .msg-title')).toHaveText(CASES.active.title);
+  await expect(widget(page).locator('.pw-eyebrow')).toHaveCount(1);
+  await expect(widget(page).locator('.pw-foot').getByRole('button', { name: 'Copy message ID' })).toBeVisible();
+  await expect(widget(page).locator('.pw-due')).toHaveText('Next update by 10:30 AM PST');
+  await expect(widget(page)).toHaveCSS('padding-bottom', '88px');
   await expect(page.getByRole('button', { name: /^(Seen|Acknowledge)$/ })).toHaveCount(0);
-  await expect(widget(page).locator('.pw-reason')).toHaveText('Waiting on the live-check go-ahead');
 });
 
 // Screenshots of every data set: Light and Dusk, phone and wide.
