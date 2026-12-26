@@ -193,6 +193,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
     setSelected(r === last ? null : r.index);
     setExpanded(false);
     if (!keep) setOpenIndex('');
+    if (r === last) slider.current?.focus({ preventScroll: true });
   };
   const chooseStep = (i: number) => {
     const group = reportsFor(i);
@@ -352,20 +353,20 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
             <span class={`pw-paint${observed && !latest ? ' dim' : ''}`} data-saturation={colour.toFixed(2)} style={{ filter: colour < 1 ? `saturate(${colour})` : undefined }}>
               <span class="pw-bar" />
               <span class="pw-fill" style={{ width: `${end}%` }} />
-              {observed && [plan?.current, !latest ? step : null].map(i => {
+              {observed && [plan?.current, !latest ? step : null].map((i, layer) => {
                 if (i === null || i === undefined || i < 0) return null;
                 const group = reportsFor(i);
                 if (!group.length) return null;
                 const start = reports[group[0].index - 1]?.at ?? 0;
-                return <span class="pw-span" style={{ left: `${Math.min(start, group[group.length - 1].at)}%`, width: `${Math.abs(group[group.length - 1].at - start)}%`, background: i === plan?.current ? 'var(--state)' : 'var(--teal)' }} />;
+                return <span key={layer} class={`pw-span${layer === 0 ? ' cur' : ''}`} style={{ left: `${Math.min(start, group[group.length - 1].at)}%`, width: `${Math.abs(group[group.length - 1].at - start)}%`, background: stateFor(i) === 'done' ? 'var(--teal)' : 'var(--state)' }} />;
               })}
               {observed && rows.map((_, i) => {
                 const group = reportsFor(i);
                 const edge = group[group.length - 1]?.at;
-                return edge && edge < end ? <span class="pw-gap" style={{ left: `${edge}%` }} /> : null;
+                return edge && edge < end ? <span key={i} class="pw-gap" style={{ left: `${edge}%` }} /> : null;
               })}
             </span>
-            <span class="pw-ticks">{[...new Set(reports.map(r => r.at))].map(p => <span class="pw-tick" style={{ left: `clamp(5px, ${p}%, calc(100% - 5px))`, height: `${4 + 3 * Math.min(reports.filter(r => r.at === p).length - 1, 3)}px` }} />)}</span>
+            <span class="pw-ticks">{[...new Set(reports.map(r => r.at))].map(p => <span key={p} class={`pw-tick${!latest && p === selected.at ? ' on' : ''}`} style={{ left: `clamp(5px, ${p}%, calc(100% - 5px))`, height: `${4 + 3 * Math.min(reports.filter(r => r.at === p).length - 1, 3)}px` }} />)}</span>
             {!unplaced && <span class="pw-pin" style={{ left: `clamp(5px, ${selected.at}%, calc(100% - 5px))` }} />}
             {!single && <span class="pw-notch" style={{ '--point': `clamp(7px, ${selected.at}%, calc(100% - 7px))` }} />}
 
@@ -407,9 +408,9 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
           {body && (
             <p class="pw-copy">
               <span>{words}</span>
-              {(expandable || longStage) && <button type="button" class="pw-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Less' : 'More'}</button>}
             </p>
           )}
+          {(expandable || longStage) && <button type="button" class="pw-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Less' : 'More'}</button>}
           {previousNote && (
             <button type="button" class="pw-prior" onClick={() => select(previousNote, true)}>
               Read last note{previousNote.time === null ? '' : ` · ${clockFmt.format(previousNote.time)}`}
@@ -496,7 +497,10 @@ function StepRow(p: {
   const desc = p.observed && known.length ? `Reported at ${[...new Set(known)].map(pct).join('%, ')}%` : '';
   return <button type="button" class={`pw-row pw-row--${p.state}`} aria-pressed={p.on} aria-current={p.current ? 'step' : undefined}
     aria-expanded={p.state === 'done' ? expanded : undefined} aria-label={[p.label, LABELS[p.state], desc].filter(Boolean).join(', ')}
-    onClick={() => { if (p.state === 'done') setExpanded(!expanded); p.onChoose(); }}>
+    onClick={() => {
+      if (p.state === 'done') setExpanded(!expanded);
+      if (p.state !== 'done' || p.points.length) p.onChoose();
+    }}>
     <span class="pw-mark"><Glyph name={p.state} /></span><span class={`pw-label${p.state === 'done' && !expanded ? ' pw-label--clamp' : ''}`}>{p.label}</span>
     <span class="pw-place" aria-hidden="true">{p.on && p.selected?.percent !== null && p.selected?.percent !== undefined ? `${pct(p.selected.percent)}%` : ''}</span>
   </button>;

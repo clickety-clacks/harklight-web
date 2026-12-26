@@ -24,7 +24,8 @@ less visual weight at rest:
 - A quiet plan: checks mean done, the active step spins, a blocked step pauses,
   and upcoming steps use a hollow circle. Finished labels clamp to one line and
   expand on tap. The current step has full weight. Tapping a linked step opens
-  its latest report; unlinked steps retain the explanatory fallback.
+  its latest report. A finished step without linked reports only expands or
+  collapses its label; unfinished unlinked steps retain the explanatory fallback.
 - The ID and next-update deadline sit at the bottom left with room for Chat.
   The ID retains its copy action. The bar still fades toward grey over the last
   quarter of the time before its deadline. Seen and dismissal behavior is unchanged.

@@ -15,7 +15,7 @@ test('a later Progress step can be checked off while earlier steps remain open',
   await page.getByRole('main', { name: 'Progress' }).getByRole('button', { name: /^Release preparation(, Unseen)?$/ }).click();
   await expect(page.locator('.pw-titleline')).toContainText('Release preparation');
   await expect(page.locator('.pw-dot, .pw-drop, .pw-stem')).toHaveCount(0);
-  await expect(page.locator('.pw-foot')).toContainText(sent.messageId);
+  await expect(page.locator('.pw-foot')).toContainText(sent.itemId);
   // Each step is a button in the Plan group, named with its state.
   const plan = page.getByRole('group', { name: 'Plan' });
   const steps = plan.getByRole('button');

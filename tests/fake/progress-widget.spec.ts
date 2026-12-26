@@ -248,7 +248,10 @@ test('snapshots add hairline boundaries and step selection; legacy reports do no
   await open(page, 'blocked');
   await expect(widget(page).locator('.pw-gap')).toHaveCount(0);
   await rows(page).first().click();
-  await expect(note(page).locator('.pw-copy')).toContainText('weren’t linked to the plan');
+  await expect(note(page).locator('.pw-headline')).toHaveText('Black screen — awaiting live check');
+  await expect(rows(page).first()).toHaveAttribute('aria-expanded', 'true');
+  await rows(page).last().click();
+  await expect(note(page).locator('.pw-copy')).toContainText('This step hasn’t started');
 });
 
 test('active ring respects Reduced Motion and complete steps keep accessible states', async ({ page }) => {
@@ -387,6 +390,87 @@ test('a report whose step matches no plan step, or lacks plan_revision, links on
   await page.keyboard.press('ArrowRight');
   await expect(note(page).locator('.pw-headline')).toHaveText('Integration & review');
   await expect(slider(page)).toHaveAttribute('aria-valuenow', '3');
+});
+
+test('a long stage without a note expands and collapses at phone width', async ({ page }) => {
+  const stage = 'All implementation asks are verified and staged. The remaining release preparation includes checking the complete device installation, reviewing the layout with the largest text sizes, and confirming that every interaction is ready for the next build.';
+  await open(page, 'one', { width: 390, progress: { percent: 35, stage, segments: [{ width: 35, reported_percent: 35, stage, visit_at: t('12-25T09:15:00') }] } });
+  const heading = note(page).locator('.pw-headline');
+  await expect(note(page).locator('.pw-copy')).toHaveCount(0);
+  await expect(note(page).getByRole('button', { name: 'More', exact: true })).toBeVisible();
+  expect(await heading.evaluate(e => e.scrollHeight > e.clientHeight + 1)).toBe(true);
+  await note(page).getByRole('button', { name: 'More', exact: true }).click();
+  await expect(heading).not.toHaveClass(/clamp/);
+  expect(await heading.evaluate(e => e.scrollHeight <= e.clientHeight + 1)).toBe(true);
+  await page.locator('.detail-body').screenshot({ path: 'test-results/screens/progress-long-stage-expanded-phone.png' });
+  await note(page).getByRole('button', { name: 'Less', exact: true }).click();
+  await expect(heading).toHaveClass(/clamp/);
+});
+
+test('an unlinked finished row only expands its label, preserving the report and scroll position', async ({ page }) => {
+  const label = 'Review the full installation workflow, window layout, accessibility sizes, device interactions and the release checklist';
+  const c = { ...CASES.active, steps: [label, 'Current step'], current: 1 };
+  await open(page, 'active', { width: 390, progress: payload(c, false) });
+  const row = rows(page).first();
+  const scroll = page.locator('.detail-scroll');
+  const top = await scroll.evaluate(e => e.scrollTop);
+  const head = await note(page).locator('.pw-headline').textContent();
+  await row.click();
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await expect(row).toHaveAttribute('aria-pressed', 'false');
+  await expect(row).toHaveCSS('font-weight', '400');
+  await expect(row.locator('.pw-label')).not.toHaveClass(/clamp/);
+  await expect(note(page).locator('.pw-headline')).toHaveText(head!);
+  await expect(note(page).getByRole('button', { name: 'Previous update' })).toHaveCount(0);
+  await expect(widget(page).locator('.pw-pin')).toHaveCount(1);
+  expect(await scroll.evaluate(e => e.scrollTop)).toBe(top);
+  await page.locator('.detail-body').screenshot({ path: 'test-results/screens/progress-unlinked-done-expanded-phone.png' });
+  await row.press('Enter');
+  await expect(row).toHaveAttribute('aria-expanded', 'false');
+  await expect(row.locator('.pw-label')).toHaveClass(/clamp/);
+  await expect(note(page).locator('.pw-headline')).toHaveText(head!);
+});
+
+test('Latest and Next to the latest update return keyboard focus to the bar', async ({ page }) => {
+  await open(page, 'active', { snapshots: true });
+  await slider(page).focus();
+  await page.keyboard.press('Home');
+  const latest = note(page).getByRole('button', { name: 'Go to latest update' });
+  await latest.focus();
+  await latest.press('Enter');
+  await expect(slider(page)).toBeFocused();
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '5');
+  await page.keyboard.press('ArrowLeft');
+  const next = note(page).getByRole('button', { name: 'Next update' });
+  await next.focus();
+  await next.press('Enter');
+  await expect(slider(page)).toBeFocused();
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '5');
+  await expect(latest).toHaveCount(0);
+});
+
+test('browsing dims current progress, colors the selected span by state and marks its tick', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, 'active', { snapshots: true });
+  await slider(page).focus();
+  await page.keyboard.press('ArrowLeft');
+  const current = widget(page).locator('.pw-span.cur');
+  const selected = widget(page).locator('.pw-span:not(.cur)');
+  await expect(current).toHaveCSS('opacity', '0.32');
+  await expect(selected).toHaveCSS('opacity', '1');
+  const stateColor = await rows(page).locator('[data-mark="active"]').evaluate(e => getComputedStyle(e).color);
+  await expect(selected).toHaveCSS('background-color', stateColor);
+  await expect(widget(page).locator('.pw-tick.on')).toHaveCount(1);
+  await expect(widget(page).locator('.pw-tick.on')).toHaveAttribute('style', /36%/);
+  await page.locator('.detail-body').screenshot({ path: 'test-results/screens/progress-browsing-current-span.png' });
+  await rows(page).first().click();
+  const doneColor = await rows(page).first().locator('.pw-mark').evaluate(e => getComputedStyle(e).color);
+  await expect(selected).toHaveCSS('background-color', doneColor);
+  await slider(page).focus();
+  await page.keyboard.press('End');
+  await expect(widget(page).locator('.pw-tick.on')).toHaveCount(0);
+  await expect(current).toHaveCSS('opacity', '1');
+  await expect(selected).toHaveCount(0);
 });
 
 // Screenshots of every data set: Light and Dusk, phone and wide.
