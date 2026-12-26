@@ -456,6 +456,28 @@ test('a finished legacy current step expands without treating its inferred lates
   await expect(note(page).getByRole('button', { name: 'Previous update' })).toHaveCount(0);
 });
 
+test('Enter on the current step keeps keyboard focus on the Plan row', async ({ page }) => {
+  await open(page, 'active', { snapshots: true });
+  await slider(page).focus();
+  await page.keyboard.press('Home');
+  const current = rows(page).nth(2);
+  await current.focus();
+  await current.press('Enter');
+  await expect(current).toBeFocused();
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '5');
+  await expect(note(page).locator('.pw-headline')).toHaveText('Ranking partial matches');
+});
+
+test('Enter on the latest time-strip entry keeps keyboard focus on that entry', async ({ page }) => {
+  await open(page, 'blocked');
+  await widget(page).locator('.pw-pin').click({ force: true });
+  const entry = note(page).getByRole('group', { name: 'Reports at the same percentage' }).getByRole('button').last();
+  await entry.focus();
+  await entry.press('Enter');
+  await expect(entry).toBeFocused();
+  await expect(slider(page)).toHaveAttribute('aria-valuenow', '13');
+});
+
 test('Latest and Next to the latest update return keyboard focus to the bar', async ({ page }) => {
   await open(page, 'active', { snapshots: true });
   await slider(page).focus();

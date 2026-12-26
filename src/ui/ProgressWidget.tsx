@@ -193,7 +193,6 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
     setSelected(r === last ? null : r.index);
     setExpanded(false);
     if (!keep) setOpenIndex('');
-    if (r === last) slider.current?.focus({ preventScroll: true });
   };
   const chooseStep = (i: number) => {
     const group = reportsFor(i);
@@ -421,8 +420,11 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
             {!single && <div class="pw-nav">
               {!latest && <>
                 <button type="button" aria-label="Previous update" disabled={!unplaced && selected.index === 0} onClick={() => walk(-1)}><Glyph name="left" /></button>
-                <button type="button" class="pw-latest" aria-label="Go to latest update" onClick={() => select(last)}>Latest</button>
-                <button type="button" aria-label="Next update" disabled={latest} onClick={() => walk(1)}><Glyph name="right" /></button>
+                <button type="button" class="pw-latest" aria-label="Go to latest update" onClick={() => { select(last); slider.current?.focus({ preventScroll: true }); }}>Latest</button>
+                <button type="button" aria-label="Next update" disabled={latest} onClick={() => {
+                  walk(1);
+                  if (!unplaced && selected.index + 1 === last.index) slider.current?.focus({ preventScroll: true });
+                }}><Glyph name="right" /></button>
               </>}
               <button ref={historyButton} type="button" class="pw-history" aria-expanded={openIndex === 'all'} aria-label={`All ${reports.length} updates`} onClick={() => toggleIndex('all')}>{latest ? `${reports.length} updates` : `${selected.index + 1} of ${reports.length}`}<Glyph name="down" /></button>
               {regression && <button type="button" class="pw-loss" aria-label={lossOn ? 'Back to latest' : `Why did progress drop ${amount(regression.delta ?? 0)}%?`} onClick={() => select(lossOn ? last : regression)}><Glyph name="fall" />{amount(regression.delta ?? 0)}%</button>}
