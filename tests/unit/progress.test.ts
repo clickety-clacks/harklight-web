@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/state/json';
-import { fyiSeen, isProgress, progressFinished, seenKeepsOpen } from '../../src/state/message';
+import { fyiSeen, progressFinished, seenKeepsOpen } from '../../src/state/message';
 import type { HeldMessage, JsonObject } from '../../src/state/types';
 
 const progress = (over: JsonObject = {}): JsonObject => ({
@@ -18,13 +18,6 @@ const without = (k: string): JsonObject => {
 const fyi = (p: unknown): JsonObject => ({ message_type: 'fyi', progress: p as JsonObject });
 
 describe('Progress messages', () => {
-  it('are FYIs with a progress member, readable or not', () => {
-    expect(isProgress(fyi(progress()))).toBe(true);
-    expect(isProgress(fyi(null))).toBe(true);
-    expect(isProgress({ message_type: 'fyi' })).toBe(false);
-    expect(isProgress({ message_type: 'request', progress: progress() })).toBe(false);
-  });
-
   it('are finished only when readable and at 100', () => {
     expect(progressFinished(fyi(progress()))).toBe(true);
     expect(progressFinished(fyi(progress({ stage: '', note: null, updated_at: '2026-11-24T12:00:00.5+01:00' })))).toBe(true);

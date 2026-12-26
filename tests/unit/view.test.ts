@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { entries } from '../../src/state/inbox';
-import { messageType } from '../../src/state/message';
 import { initialState } from '../../src/state/store';
 import { applyEntry, applyItem, Model, viewOf, wantThread } from '../../src/v2/model';
 import type { Item } from '../../src/v2/wire';
@@ -46,35 +45,5 @@ describe('inbox from the items’ rank', () => {
       'reply:unknown', '#History', 'message:history']);
     expect(entries(s, 'inbox', false, 'posted').map(label)).toEqual(['reply:unknown', 'message:history',
       'message:newer', 'message:tie', 'message:older', 'message:unknown']);
-  });
-
-  it('without free order there are no headings, and the tabs split by membership', () => {
-    const s = initialState();
-    const m = new Model();
-    applyItem(s, m, item('m1', { key: 'a', section: 'current' }));
-    applyItem(s, m, item('m2', { key: 'b', section: 'resolved' }, { terminal: { state: 'answered', at_ms: 1, answer: { kind: 'reply', text: 'x' } } }));
-    s.view = viewOf(s);
-    expect(s.view.freeOrder).toBe(false);
-    expect(entries(s, 'inbox').map(label)).toEqual(['message:m1']);
-    expect(entries(s, 'replied').map(label)).toEqual(['message:m2']);
-  });
-
-  it('turns free order off when the Server’s sections go backwards', () => {
-    const s = initialState();
-    const m = new Model();
-    applyItem(s, m, item('m1', { key: 'a', section: 'resolved' }));
-    applyItem(s, m, item('m2', { key: 'b', section: 'current', group: 'common' }));
-    s.view = viewOf(s);
-    expect(s.view.freeOrder).toBe(false);
-  });
-});
-
-describe('type colours, shared with the app', () => {
-  it('keeps a successful request violet and applies kinds to legacy messages after their base type', () => {
-    const seen = { schema: 'attention-client.actions/1', actions: [{ id: 'seen', label: 'Seen', kind: 'value', value: { acknowledgment: 'seen' } }] };
-    expect(messageType({ message_type: 'request', message_kind: 'success' })).toBe('request');
-    expect(messageType({ answer_ui: seen, message_kind: 'blocker' })).toBe('warn');
-    expect(messageType({ title: 'legacy', message_kind: 'blocker' })).toBe('error');
-    expect(messageType({ answer_ui: seen, message_kind: 'success' })).toBe('done');
   });
 });

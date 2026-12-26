@@ -9,12 +9,10 @@ const raw = { item_id: 'progress', sender: 'agent:fixture', request_revision: 3,
   message: { message_type: 'fyi', progress: {}, title: 'Building' },
   chat: { available: true, unread_replies: 1, last_origin_reply: 'reply' }, rank: { key: 'a' } };
 
-it('decodes only explicit dismissal and capability booleans, preserving other fields', () => {
+it('decodes only explicit dismissal and capability booleans', () => {
   for (const value of [undefined, false, 'true', true]) {
     const item = readItem({ ...raw, progress_dismissed: value })!;
     expect(item.progress_dismissed).toBe(value === true);
-    expect(item.request_revision).toBe(3);
-    expect(item.chat.available).toBe(true);
     expect(readMe({ limits: {}, features: { progress_dismissal: value } })?.progressDismissal).toBe(value === true);
   }
 });

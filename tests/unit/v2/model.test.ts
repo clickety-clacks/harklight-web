@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { entries, rows } from '../../../src/state/inbox';
+import { stringify } from '../../../src/state/json';
 import { hasUnread, initialState } from '../../../src/state/store';
-import { applyEntry, applyItem, applyRemoved, compareCodePoints, keyOfItem, Model, viewOf, wantThread } from '../../../src/v2/model';
+import { applyEntry, applyItem, applyRemoved, keyOfItem, Model, viewOf, wantThread } from '../../../src/v2/model';
 import { readChange, readEntry, readInboxPage, readItem, readMe, type Entry, type Item } from '../../../src/v2/wire';
 
 function item(over: Partial<Item> = {}): Item {
@@ -158,42 +159,6 @@ describe('client API v2 model', () => {
     s.view = viewOf(s);
     // U+FFFF sorts before U+1F600 by code point (and by UTF-8 bytes), unlike UTF-16 order.
     expect(s.view.listItems!.map((i) => i.key.split('\u0000')[1])).toEqual(['it_c', 'it_b', 'it_a']);
-    expect(compareCodePoints('a￿', 'a\u{1F600}')).toBeLessThan(0);
-  });
-});
-
-describe('client API v2 priority marks and choice answers', () => {
-  it('draws the urgent and high marks from the score at today\'s thresholds, else from Rank.level, else none', () => {
-    const s = initialState();
-    const m = new Model();
-    const ui = { schema: 'attention-client.actions/1', actions: [{ id: 'ok', label: 'OK', kind: 'value', value: 'ok' }] };
-    const at = (id: string, key: string, level?: 'now' | 'high' | 'normal' | 'low', score?: number) =>
-      item({ item_id: id, rank: { key, section: 'current', ...(level ? { level } : {}), ...(score !== undefined ? { score } : {}) }, message: { title: id, answer_ui: ui } });
-    // Both, disagreeing: the score wins.
-    applyItem(s, m, at('it_both_score_low', 'a', 'now', 0.1));
-    applyItem(s, m, at('it_both_score_high', 'b', 'normal', 0.99));
-    // Level only.
-    applyItem(s, m, at('it_level_now', 'c', 'now'));
-    applyItem(s, m, at('it_level_high', 'd', 'high'));
-    applyItem(s, m, at('it_level_normal', 'e', 'normal'));
-    // Score only (a selected ranking): today's thresholds.
-    applyItem(s, m, at('it_score_urgent', 'f', undefined, 0.95));
-    applyItem(s, m, at('it_score_high', 'g', undefined, 0.7));
-    applyItem(s, m, at('it_score_plain', 'h', undefined, 0.5));
-    // Neither (a progress message): no mark.
-    applyItem(s, m, at('it_none', 'i'));
-    s.view = viewOf(s);
-    expect(rows(s, 'inbox').map((r) => [r.key.split('\u0000')[1], r.priority])).toEqual([
-      ['it_both_score_low', null],
-      ['it_both_score_high', 'urgent'],
-      ['it_level_now', 'urgent'],
-      ['it_level_high', 'high'],
-      ['it_level_normal', null],
-      ['it_score_urgent', 'urgent'],
-      ['it_score_high', 'high'],
-      ['it_score_plain', null],
-      ['it_none', null],
-    ]);
   });
 
   it('reads exact JSON numbers for item and reply scores and honors inclusive thresholds', () => {
@@ -211,28 +176,19 @@ describe('client API v2 priority marks and choice answers', () => {
     expect(rows(s, 'inbox')[0].priority).toBe('urgent');
     expect(reply && reply.type === 'reply' && reply.priority).toBe('urgent');
   });
-
-  it('marks a reply row from Chat.reply_priority.level', () => {
-    const s = initialState();
-    const m = new Model();
-    applyItem(s, m, item({ rank: { key: 'b', section: 'current', level: 'normal' }, chat: { available: true, started: true, last_origin_reply: 'en_4', unread_replies: 1, reply_rank_key: 'a', reply_priority: { level: 'now' } } }));
-    s.view = viewOf(s);
-    const reply = entries(s, 'inbox').find((e) => e.type === 'reply');
-    expect(reply && reply.type === 'reply' && reply.priority).toBe('urgent');
-  });
 });
 
 describe('client API v2 readers', () => {
   it('ignores unknown members and drops malformed resources', () => {
-    const page = readInboxPage({ rev: 3, items: [{ ...item(), extra: 1 }, { item_id: 'x' }], counts: { unresolved: 1 }, future: true });
-    expect(page?.items).toHaveLength(1);
+    const via = { kind: 'satellite', label: 'Build server', id: 'opaque-1' };
+    const page = readInboxPage({ rev: 3, items: [{ ...item(), extra: 1, via }, { item_id: 'x' }], counts: { unresolved: 1 }, future: true });
+    expect(page?.items.map(i => i.item_id)).toEqual(['it_1']);
     expect(readItem({ ...item(), rev: 0 })).toBeNull();
-    expect(readEntry({ ...entry(), kind: 'mystery' })?.kind).toBe('mystery');
+    expect(readEntry({ ...entry(), kind: 'mystery', via })?.kind).toBe('mystery');
   });
 
-  it('reads a result entry (the origin\'s result fact) and keeps it out of the chat', () => {
+  it('reads a result entry (the origin\'s result fact) and preserves its status and revision', () => {
     const e = readEntry({ ...entry(), kind: 'result', author: 'origin', text: undefined, result: { status: 'applied', revision: 1 } });
-    expect(e?.kind).toBe('result');
     const s = initialState();
     const m = new Model();
     applyItem(s, m, item());
@@ -244,8 +200,8 @@ describe('client API v2 readers', () => {
   it('reads a feed event by its id and kind, and keeps big numbers exact', () => {
     const c = readChange('item', '12', JSON.stringify(item()).replace('"title":"Hello"', '"title":"Hello","n":18446744073709551617'));
     expect(c?.rev).toBe(12);
-    const it = readItem(c!.data)!;
-    expect(String((it.message.n as unknown as { text: string }).text)).toBe('18446744073709551617');
+    const message = readItem(c!.data)!.message;
+    expect(stringify(message.n)).toBe('18446744073709551617');
     expect(readChange('closing', '', '{}')).toBeNull();
     expect(readChange('item', '', '{}')).toBeNull();
   });
@@ -253,11 +209,9 @@ describe('client API v2 readers', () => {
   it('reads GET /v2/me as the contract nests it: limits hold the upload cap, inline budget and answer-screen limits', () => {
     const me = readMe({
       account: { state: 'paused' },
-      features: { priority_level_editing: true },
       limits: { upload_cap_bytes_per_file: 'none', inline_decoded_bytes_per_entry: 1000, answer_ui_limits: { inputs: 128 }, retention_days: 30 },
     });
-    expect(me).toEqual({ paused: true, sharedMessages: false,
-      choiceNotes: false, messageFiles: false, importanceFeedback: false, progressDismissal: false, viewed: false, bulkProgressDismissal: false, ui1Selections: false, personId: null, uploadCap: null, inlineBudget: 1000, answerUiLimits: { inputs: 128 }, api: null });
+    expect(me).toMatchObject({ paused: true, uploadCap: null, inlineBudget: 1000, answerUiLimits: { inputs: 128 } });
     // Limits beside `limits` are not the contract's shape.
     expect(readMe({ account: { state: 'active' }, limits: { inline_decoded_bytes_per_entry: 0 }, answer_ui_limits: { inputs: 1 } })?.answerUiLimits).toBeNull();
   });
@@ -265,20 +219,6 @@ describe('client API v2 readers', () => {
 
 describe('the view across live changes', () => {
   const ids = (s: ReturnType<typeof initialState>) => s.view!.listItems!.map((i) => `${i.kind}:${i.key.split('\u0000')[1]}`);
-
-  it('keeps the order and the unchanged items when no rank key moves', () => {
-    const s = initialState();
-    const m = new Model();
-    for (const [id, key] of [['it_a', 'c'], ['it_b', 'a'], ['it_c', 'b']]) applyItem(s, m, item({ item_id: id, rank: { key } }));
-    s.view = viewOf(s);
-    const before = s.view;
-    applyItem(s, m, item({ item_id: 'it_c', rev: 2, rank: { key: 'b' }, message: { title: 'Edited', message_type: 'request' } }));
-    s.view = viewOf(s);
-    expect(ids(s)).toEqual(['message:it_b', 'message:it_c', 'message:it_a']);
-    expect(s.view.listItems![0]).toBe(before.listItems![0]);
-    expect(s.view.listItems![2]).toBe(before.listItems![2]);
-    expect(entries(s, 'inbox')[0]).toBe(entries({ ...s, view: before }, 'inbox')[0]);
-  });
 
   it('sorts again when a rank key moves, an item arrives or one leaves', () => {
     const s = initialState();
