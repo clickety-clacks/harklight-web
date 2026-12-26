@@ -41,6 +41,7 @@ import {
   readFileCreated,
   readInboxPage,
   readItem,
+  readItemResponse,
   readMe,
   readRevisionFiles,
   readSearchPage,
@@ -97,7 +98,7 @@ export interface FrozenWrite {
   path: string;
   body: unknown;
   key: string;
-  [k: string]: unknown;
+  explicit?: boolean;
 }
 
 class Ended extends Error {}
@@ -333,10 +334,10 @@ export class V2Session {
       try {
         const r = await this.get(`/items/${seg(itemId)}`, 'item');
         if (!owns() || this.stopped || generation !== this.scopeGeneration) return;
-        const item = readItem((r.body as { item?: unknown } | null)?.item);
+        const item = readItemResponse(r.body);
         if (!item || item.item_id !== itemId) return;
         if (freshQuestion && (item.terminal || item.shared?.can_answer === false)) return;
-        this.applyItems([item]);
+        this.applyResources({ item });
         key = this.model.keyFor(itemId);
       } catch (error) {
         if (freshQuestion) throw error;
@@ -495,13 +496,19 @@ export class V2Session {
     this.store.update((s) => { s.connection = 'failed'; });
   }
 
+  private handleAccountError(e: ApiError): boolean {
+    if (e.status === 401) this.ended();
+    else if (e.token === 'account_paused') this.inactive();
+    else return false;
+    return true;
+  }
+
   /** A read failed: what the tab does next. */
   private readFailed(e: unknown, again: () => void): void {
     if (this.stopped) return;
     if (e instanceof Ended) return;
     if (e instanceof ApiError) {
-      if (e.status === 401) return this.ended();
-      if (e.token === 'account_paused') return this.inactive();
+      if (this.handleAccountError(e)) return;
       if (e.token === 'internal_error') return this.pauseForFeedError();
       if (!e.retryable && e.status !== 410) {
         this.store.update((s) => {
@@ -752,10 +759,10 @@ export class V2Session {
   async openSearchResult(itemId: string, signal: AbortSignal): Promise<string> {
     const generation = this.scopeGeneration;
     const response = await this.searchRead(`/items/${seg(itemId)}`, 'item', signal);
-    const item = readItem((response.body as { item?: unknown } | null)?.item);
+    const item = readItemResponse(response.body);
     if (!item || item.item_id !== itemId || signal.aborted || this.stopped || generation !== this.scopeGeneration) throw new Ended();
     // Only a hit the person opens enters the normal item and conversation store.
-    this.applyItems([item]);
+    this.applyResources({ item });
     const key = keyOfItem(item);
     if (!this.store.state.messages.has(key)) throw new Ended();
     return key;
@@ -810,8 +817,8 @@ export class V2Session {
     try {
       const r = await this.get(`/items/${seg(itemIdOf(key))}`, 'item');
       if (generation !== this.scopeGeneration) return;
-      const item = readItem((r.body as { item?: unknown } | null)?.item);
-      if (item) this.applyItems([item]);
+      const item = readItemResponse(r.body);
+      if (item) this.applyResources({ item });
     } catch {
       // The feed brings the change anyway.
     }
@@ -824,14 +831,7 @@ export class V2Session {
     }
   }
 
-  private applyItems(items: ReturnType<typeof readItem>[]): void {
-    this.store.update((s) => {
-      for (const item of items) if (item) applyItem(s, this.model, item);
-      s.view = viewOf(s);
-    });
-  }
-
-  private applyWrite(w: WriteResult | null): void {
+  private applyResources(w: Pick<WriteResult, 'item' | 'entry'> | null): void {
     if (!w) return;
     this.store.update((s) => {
       if (w.item) applyItem(s, this.model, w.item);
@@ -1045,12 +1045,17 @@ export class V2Session {
 
   private dismissWaiting = new Set<string>();
 
+  private waitForFeed(waiting: Set<string>, id: string): void {
+    waiting.add(id);
+    if (this.store.state.connection === 'connected') this.timer(() => this.flushWaiting(), BACKOFF_MS[0]);
+  }
+
   /** The feed is open again: resend what had no response. */
   private flushWaiting(): void {
     for (const key of [...this.dismissWaiting]) {
       this.dismissWaiting.delete(key);
       const a = this.store.state.dismissals.get(key);
-      if (a?.state === 'failed' && a.resend) void this.sendDismissal(key, a.resend as FrozenWrite);
+      if (a?.state === 'failed' && a.resend) void this.sendDismissal(key, a.resend);
     }
     for (const op of [...this.chatWaiting]) {
       this.chatWaiting.delete(op);
@@ -1061,7 +1066,7 @@ export class V2Session {
       this.answerWaiting.delete(key);
       const a = this.store.state.answers.get(key);
       // Nobody pressed again: exactly the same request, never a new answer.
-      if (a?.state === 'failed' && a.reason === 'connection' && a.resend) void this.resendAnswer(key, a.resend as FrozenWrite);
+      if (a?.state === 'failed' && a.reason === 'connection' && a.resend) void this.resendAnswer(key, a.resend);
     }
   }
 
@@ -1088,10 +1093,9 @@ export class V2Session {
       const r = await call(this.api, `/items/${seg(rows[0].item_id)}/seen`, {
         op: 'viewed', method: 'POST', automatic: true, json: { request_revision: rows[0].request_revision },
       });
-      this.applyWrite(readWriteResult(r.body));
+      this.applyResources(readWriteResult(r.body));
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) this.ended();
-      else if (e instanceof ApiError && e.token === 'account_paused') this.inactive();
+      if (e instanceof ApiError) this.handleAccountError(e);
     }
   }
 
@@ -1109,8 +1113,7 @@ export class V2Session {
         const results = (r.body as { results?: { outcome?: string }[] } | null)?.results;
         pending = Array.isArray(results) ? pending.filter((_, i) => results[i]?.outcome === 'retryable') : [];
       } catch (e) {
-        if (e instanceof ApiError && e.status === 401) this.ended();
-        else if (e instanceof ApiError && e.token === 'account_paused') this.inactive();
+        if (e instanceof ApiError) this.handleAccountError(e);
         if (!(e instanceof NetworkError) && !(e instanceof ApiError && e.retryable)) return false;
       }
     }
@@ -1137,7 +1140,7 @@ export class V2Session {
     const key = keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id });
     const prior = this.store.state.dismissals.get(key);
     if (prior?.state === 'sending') return;
-    const w = prior?.state === 'failed' && prior.resend ? prior.resend as FrozenWrite : {
+    const w = prior?.state === 'failed' && prior.resend ? prior.resend : {
       type: 'v2' as const, op: 'dismiss', method: 'POST' as const,
       path: `/items/${seg(m.v2.item_id)}/dismiss`, body: { request_revision: m.revision }, key: newKey(),
     };
@@ -1149,7 +1152,7 @@ export class V2Session {
     return this.enqueue(key, async () => {
       try {
         const response = await this.write(w);
-        this.applyWrite(readWriteResult(response.body));
+        this.applyResources(readWriteResult(response.body));
         this.store.update((s) => void s.dismissals.delete(key));
       } catch (e) {
         if (e instanceof Ended) return;
@@ -1163,8 +1166,7 @@ export class V2Session {
         if (stale) await this.refreshItem(key);
         if (e instanceof NetworkError && !this.autoResent.has(w.key)) {
           this.autoResent.add(w.key);
-          this.dismissWaiting.add(key);
-          if (this.store.state.connection === 'connected') this.timer(() => this.flushWaiting(), BACKOFF_MS[0]);
+          this.waitForFeed(this.dismissWaiting, key);
         }
       }
     });
@@ -1199,12 +1201,8 @@ export class V2Session {
         if (generation !== null && generation !== this.scopeGeneration) throw new Ended();
         return response;
       } catch (e) {
-        if (e instanceof ApiError && e.status === 401) {
-          this.ended();
-          throw new Ended();
-        }
-        if (e instanceof ApiError && e.token === 'account_paused') {
-          this.inactive();
+        if (e instanceof ApiError && this.handleAccountError(e)) {
+          if (e.status === 401) throw new Ended();
           throw e;
         }
         if (e instanceof ApiError && e.retryable && !e.quota && busy < BUSY_RESENDS) {
@@ -1250,7 +1248,7 @@ export class V2Session {
     await this.enqueue(key, async () => {
       try {
         const r = await this.write(w);
-        this.applyWrite(readWriteResult(r.body));
+        this.applyResources(readWriteResult(r.body));
         this.store.update((s) => set(s));
       } catch (e) {
         if (e instanceof Ended) return;
@@ -1266,8 +1264,7 @@ export class V2Session {
 
   private importanceFailed(e: unknown): void {
     if (!(e instanceof ApiError)) return;
-    if (e.status === 401) return this.ended();
-    if (e.token === 'account_paused') return this.inactive();
+    if (this.handleAccountError(e)) return;
     // Switched off, the routes are unknown ones: ask again what is offered.
     if (e.status === 404) void this.readMe();
   }
@@ -1318,7 +1315,7 @@ export class V2Session {
     // It may have ended since it was listed, while others were being marked.
     if (current.terminal || fyiSeen(current)) return;
     if (pending?.seen && pending.state === 'failed' && pending.resend) {
-      await this.retryHeld(key, pending);
+      await this.retryHeld(key, pending.resend);
       return;
     }
     if (this.seenIsAnswer(current)) {
@@ -1364,12 +1361,11 @@ export class V2Session {
   /** Retry a failed answer: the same request and key, so it can never apply twice. */
   retryAnswer(key: string): void | Promise<void> {
     const a = this.store.state.answers.get(key);
-    if (a?.state === 'failed' && a.resend) return this.retryHeld(key, a);
+    if (a?.state === 'failed' && a.resend) return this.retryHeld(key, a.resend);
   }
 
   /** A failed Seen that was not an answer becomes one if the Progress has finished since. */
-  private retryHeld(key: string, a: LocalAnswer): Promise<void> {
-    const w = a.resend as FrozenWrite;
+  private retryHeld(key: string, w: FrozenWrite): Promise<void> {
     const m = this.store.state.messages.get(key);
     if (w.op === 'seen' && m && this.seenIsAnswer(m)) return this.answer(m, null, null, { seen: true, control: 'seen' });
     return this.resendAnswer(key, w);
@@ -1402,7 +1398,7 @@ export class V2Session {
       try {
         const r = await this.write(w);
         // A replayed response is the original's: the answer went through.
-        this.applyWrite(readWriteResult(r.body));
+        this.applyResources(readWriteResult(r.body));
         // Progress keeps its Seen on the item, which the agent may change again.
         const m = this.store.state.messages.get(key);
         if (w.op === 'seen' && m && (m.v2?.shared?.answer_policy === null || isProgress(m.payload))) this.store.update((s) => void (s.answers.get(key)?.resend === w && s.answers.delete(key)));
@@ -1418,8 +1414,7 @@ export class V2Session {
           this.setAnswer(key, { state: 'failed', reason: 'connection' }, w);
           if (!this.autoResent.has(w.key)) {
             this.autoResent.add(w.key);
-            this.answerWaiting.add(key);
-            if (this.store.state.connection === 'connected') this.timer(() => this.flushWaiting(), BACKOFF_MS[0]);
+            this.waitForFeed(this.answerWaiting, key);
           }
           return;
         }
@@ -1543,13 +1538,12 @@ export class V2Session {
         this.store.update((s) => {
           s.chatSends = s.chatSends.filter((c) => c.op_id !== send.op_id);
         });
-        this.applyWrite(readWriteResult(r.body));
+        this.applyResources(readWriteResult(r.body));
       } catch (e) {
         if (e instanceof Ended) return;
         if (e instanceof NetworkError) {
           // Still sending: resent with the same keys once the feed is back.
-          this.chatWaiting.add(send.op_id);
-          if (this.store.state.connection === 'connected') this.timer(() => this.flushWaiting(), BACKOFF_MS[0]);
+          this.waitForFeed(this.chatWaiting, send.op_id);
           return;
         }
         if (!(e instanceof ApiError)) throw e;
@@ -1596,7 +1590,7 @@ export class V2Session {
     void this.enqueue(key, async () => {
       try {
         const r = await this.write(w);
-        this.applyWrite(readWriteResult(r.body));
+        this.applyResources(readWriteResult(r.body));
       } catch {
         // Read again the next time the reply is on screen.
       } finally {

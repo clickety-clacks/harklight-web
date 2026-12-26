@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { useAccounts, type Accounts } from '../accounts';
-import { popOut } from './motion';
+import { useModalDialog } from './useModalDialog';
 
 /** Names an account in this browser: offered when one is added, and from Settings to rename it. */
 export function NameAccountDialog({ accounts }: { accounts: Accounts }) {
@@ -10,13 +10,8 @@ export function NameAccountDialog({ accounts }: { accounts: Accounts }) {
 }
 
 function NameForm({ accounts, id, added }: { accounts: Accounts; id: string; added: boolean }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModalDialog();
   const [name, setName] = useState(() => accounts.name(id));
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => popOut(dialog);
-  }, []);
   const done = () => accounts.askName(null);
   return (
     <dialog ref={ref} class="dialog" aria-labelledby="account-name-title" onCancel={(e) => {

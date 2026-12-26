@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from 'preact/hooks';
-import { popOut } from './motion';
+import { useRef } from 'preact/hooks';
+import { useModalDialog } from './useModalDialog';
 
 // Sign out asks first. The form posts to the Server's sign-out seam (F-2),
 // which ends both this browser's sign-in and its hosted account session and
@@ -18,16 +18,11 @@ export function SignOutDialog({
   /** Called before the form posts. A pending focus report can briefly delay it. */
   onSubmit: () => void | Promise<void>;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModalDialog();
   const submitting = useRef(false);
   const cancel = () => {
     if (!submitting.current) onCancel();
   };
-  useLayoutEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-    return () => popOut(d);
-  }, []);
   return (
     <dialog
       ref={ref}

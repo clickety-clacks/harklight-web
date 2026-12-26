@@ -15,9 +15,9 @@ import { markOf } from '../v2/model';
 import type { Priority } from '../state/message';
 import type { MarkWrite } from './QuietControl';
 import { doneThreads, onTab, entries as entriesFor, messageRows, type ListOrder, type ReplyRow, type Tab } from '../state/inbox';
-import { answerForm, canStartChatSend, chatClosesIn, personSeen, progressDismissed, isProcessNotice, seenKeepsOpen, seenWithoutAnswer, senderLabel } from '../state/message';
-import { chatOpen, hasUnread, type State, type Store } from '../state/store';
-import type { WireFile } from '../state/types';
+import { answerForm, canStartChatSend, chatClosesIn, personSeen, progressDismissed, isProcessNotice, seenKeepsOpen, senderLabel } from '../state/message';
+import { acknowledged, chatOpen, hasUnread, type State, type Store } from '../state/store';
+import type { HeldMessage, WireFile } from '../state/types';
 import { imageUrlFor } from './images';
 import { Chat, SavedConversation, type ChatDraft } from './Chat';
 import { Detail, type AnswerChoice, type ChoiceDraftMemory } from './Detail';
@@ -305,6 +305,11 @@ function AccountApp(props: AppProps) {
     return () => clearTimeout(t);
   }, [closesAt, message?.v2?.chatClosed, closedTick]);
 
+  const clearSelection = () => {
+    setSelected(null);
+    setChatWanted(false);
+    setViaReply(false);
+  };
   const threadNavigation = useRef<(() => void) | null>(null);
   useEffect(() => {
     const on = () => {
@@ -349,9 +354,7 @@ function AccountApp(props: AppProps) {
       if (sel && !store.state.loaded) unchecked.current = sel;
       if (sel && store.state.loaded && now.split && !st?.search && !st?.threadScope && sel !== now.selected && !progressDismissed(store.state.messages.get(sel)) && !onTab(store.state, sel, to, now.groupFyi)) {
         history.replaceState({ selected: null, chat: false, fyi: !!st?.fyi, progress: !!st?.progress, tab: to }, '', location.href);
-        setSelected(null);
-        setChatWanted(false);
-        setViaReply(false);
+        clearSelection();
         setReplyTarget(undefined);
         return;
       }
@@ -534,13 +537,11 @@ function AccountApp(props: AppProps) {
     if (!s.loaded || !sel) return;
     if (sel === selected && !showSearch && !threadScope && layout !== 'phone' && s.messages.has(sel) && !progressDismissed(s.messages.get(sel)) && !onTab(s, sel, tab, groupFyi, listEntries)) {
       history.replaceState({ selected: null, chat: false, fyi: showFyi, progress: showProgress, tab }, '', location.href);
-      setSelected(null);
-      setChatWanted(false);
-      setViaReply(false);
+      clearSelection();
     }
     if (s.messages.has(sel) || !s.morePages || sel !== selected) unchecked.current = null;
   });
-  const openFyi = () => {
+  const openFyiList = useEvent(() => {
     session.opened?.();
     setShown(false);
     if (showFyi) return;
@@ -549,9 +550,9 @@ function AccountApp(props: AppProps) {
     setSelected(null);
     setShowProgress(false);
     setShowFyi(true);
-  };
+  });
   // Opening Progress marks nothing seen: only its Mark all seen does.
-  const openProgress = () => {
+  const openProgressPage = useEvent(() => {
     session.opened?.();
     setShown(false);
     if (showProgress && !selected) return;
@@ -559,7 +560,7 @@ function AccountApp(props: AppProps) {
     setSelected(null);
     setShowFyi(false);
     setShowProgress(true);
-  };
+  });
   // Where the list and the detail show together, the detail follows the tab:
   // an open FYI list becomes the other tab's, and a message gives way to what
   // was last open there, if that is still on that tab.
@@ -586,7 +587,7 @@ function AccountApp(props: AppProps) {
   // Back to this tab's list: the step that opened it, if that was here.
   // Otherwise the tab was switched under it, and the step before may be
   // another tab's or another site's, so it just closes.
-  const closeFyi = () => {
+  const closeList = useEvent(() => {
     if ((history.state as { opened?: boolean } | null)?.opened) {
       closingTab.current = tab;
       return history.back();
@@ -595,23 +596,19 @@ function AccountApp(props: AppProps) {
     restoreFyiFocus.current = true;
     setShowFyi(false);
     setShowProgress(false);
-  };
+  });
   const backToProgress = () => {
     const steps = (history.state as HistoryPane | null)?.progressBack;
     if (steps) return history.go(-steps);
     history.replaceState({ progress: true, tab }, '', location.href);
-    setSelected(null);
-    setChatWanted(false);
-    setViaReply(false);
+    clearSelection();
   };
   const backToFyi = () => {
     const steps = (history.state as HistoryPane | null)?.fyiBack;
     if (steps) return history.go(-steps);
     // A detail restored by a tab switch can have a different tab behind it.
     history.replaceState({ fyi: true, tab }, '', location.href);
-    setSelected(null);
-    setChatWanted(false);
-    setViaReply(false);
+    clearSelection();
   };
   const chatVisible = !!message && !oneWay && chatWanted && !dropOnNarrow;
   useLayoutEffect(() => {
@@ -717,11 +714,7 @@ function AccountApp(props: AppProps) {
   const thread = selected ? s.threads.get(selected) : undefined;
   const unread = useCallback((k: string) => hasUnread(s, k), [s.messages, s.threads]);
   const seen = useCallback(
-    (k: string) => {
-      const m = s.messages.get(k);
-      const a = s.answers.get(k);
-      return m?.terminal?.outcome?.kind === 'seen' || (!!a?.seen && a.state === 'accepted') || (!!m && seenWithoutAnswer(m));
-    },
+    (k: string) => acknowledged(s.messages.get(k), s.answers.get(k)),
     [s.messages, s.answers],
   );
   /** A row shows its message's submission while it is in flight or failed. */
@@ -745,12 +738,12 @@ function AccountApp(props: AppProps) {
   const phone = layout === 'phone';
   const canWrite = session.canWrite(s);
   // Seen (eye) and Acknowledged (checkmark) as row actions, with the list's Mark all seen.
-  const acknowledgeKey = useEvent((k: string) => {
-    const m = s.messages.get(k);
+  const acknowledge = (m: HeldMessage | undefined) => {
     if (!m) return;
     if (seenKeepsOpen(m)) void session.markFyiSeen(m);
     else void session.answer(m, null, null, { seen: true, control: 'seen' });
-  });
+  };
+  const acknowledgeKey = useEvent((k: string) => acknowledge(s.messages.get(k)));
   const viewKey = useEvent((k: string) => {
     const m = s.messages.get(k);
     if (m) void session.markSeen?.([m]);
@@ -771,7 +764,6 @@ function AccountApp(props: AppProps) {
   } : undefined, [progressPage, s.personSeen, s.messages, s.answers, seen, canWrite, unviewedRows, session]);
   const replyText = useCallback((key: string, seq: number) => s.threads.get(key)?.turns.find(t => t.seq === seq)?.text ?? null, [s.threads]);
   const loadMore = useCallback(() => void session.loadMore(), [session]);
-  const closeFyiList = useEvent(closeFyi);
   const openFyiMessage = useEvent((key: string, keys: string[], shownOrder: ListOrder) =>
     go('inbox', key, false, false, true, undefined, false, false, listContext(s, keys, key, shownOrder)));
   const mark = (from: 'list' | 'fyi' | 'view', key: string, value: MarkWrite, context: OpenContext) => {
@@ -792,9 +784,6 @@ function AccountApp(props: AppProps) {
   } : undefined;
   const viewPriority = message ? markOf(message.v2?.level ?? null, message.v2?.score ?? null) : null;
   const viewLine = message && viewImportance(s, selected!, viewPriority, reached.get(selected!));
-  const openFyiList = useEvent(openFyi);
-  const openProgressPage = useEvent(openProgress);
-  const closeProgressPage = useEvent(closeFyi);
   const openBar = useEvent((key: string) => go('inbox', key, false, false, false, undefined, true));
   const fyiDigest = useMemo(() => groupFyi && (fyis.length > 0 || (tab === 'inbox' && s.morePages)) &&
     <FyiSummary tab={tab} items={fyis} incomplete={s.morePages} open={openFyiList} split={progressPage && (s.personSeen ? 'viewable' : true)} />,
@@ -826,9 +815,7 @@ function AccountApp(props: AppProps) {
     if (showProgress) {
       history.replaceState({ selected: null, tab: t }, '', here());
       setShowProgress(false);
-      setSelected(null);
-      setChatWanted(false);
-      setViaReply(false);
+      clearSelection();
       setTab(t);
       return;
     }
@@ -843,12 +830,6 @@ function AccountApp(props: AppProps) {
   const onAnswer = (a: AnswerChoice) => {
     if (!message) return;
     void answerMessage(session, message, a);
-  };
-  // The session sends the Seen action as a v2 choice.
-  const onSeen = () => {
-    if (!message) return;
-    if (seenKeepsOpen(message)) void session.markFyiSeen(message);
-    else void session.answer(message, null, null, { seen: true, control: 'seen' });
   };
   const onRetry = () => selected && session.retryAnswer(selected);
   const onEdit = () => selected && session.editFailedAnswer(selected);
@@ -885,9 +866,7 @@ function AccountApp(props: AppProps) {
     setPage('inbox');
     setTab('inbox');
     setShowFyi(false);
-    setSelected(null);
-    setChatWanted(false);
-    setViaReply(false);
+    clearSelection();
     setReplyTarget(undefined);
   };
 
@@ -1037,7 +1016,7 @@ function AccountApp(props: AppProps) {
         else go('inbox', selected, true, viaReply, showFyi, undefined, showProgress);
       }}
       onAnswer={onAnswer}
-      onSeen={onSeen}
+      onSeen={() => acknowledge(message)}
       onRetry={onRetry}
       onEdit={onEdit}
       fileHref={fileHref}
@@ -1083,12 +1062,12 @@ function AccountApp(props: AppProps) {
 
   const fyiList = groupFyi && showFyi && (
     <FyiList dismissals={s.dismissals} progressDismissal={s.progressDismissal} tab={tab} items={fyis} incomplete={s.morePages} session={session} canWrite={canWrite}
-      memory={fyiMemory.current} active={!message} close={closeFyiList} openMessage={openFyiMessage} importance={importanceFyi} split={progressPage} viewable={s.personSeen} />
+      memory={fyiMemory.current} active={!message} close={closeList} openMessage={openFyiMessage} importance={importanceFyi} split={progressPage} viewable={s.personSeen} />
   );
 
   const progressList = progressPage && showProgress && (
     <ProgressPage viewable={s.personSeen} bars={bars} dismissals={s.dismissals} progressDismissal={s.progressDismissal} session={session} canWrite={canWrite}
-      active={!message} phone={phone} close={closeProgressPage} openBar={openBar} />
+      active={!message} phone={phone} close={closeList} openBar={openBar} />
   );
 
   const modal = chatVisible && !panel && (

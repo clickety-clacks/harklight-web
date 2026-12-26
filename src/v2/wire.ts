@@ -3,8 +3,9 @@
 // they do not know; these readers take only what the web client uses and
 // drop anything malformed rather than guessing.
 
-import { parse, RawNumber } from '../state/json';
+import { numberValue, parse } from '../state/json';
 import type { Json, JsonObject } from '../state/types';
+import type { Selection } from '../ui1/form';
 import { SEEN_VERSION } from './version';
 
 export interface FileRef {
@@ -101,15 +102,7 @@ export interface Terminal {
   selections?: Selection[];
 }
 
-/** One custom form input's part of a sent answer (attention-client.ui/1 ids). */
-export interface Selection {
-  input: string;
-  action?: string;
-  text?: string;
-  point?: { x: number; y: number };
-  /** The person's note on the picked action. */
-  note?: string;
-}
+export type { Selection } from '../ui1/form';
 
 export interface Item {
   shared?: SharedItem;
@@ -275,9 +268,9 @@ function int(v: unknown, min: number): number | null {
   return typeof v === 'number' && Number.isInteger(v) && v >= min ? v : null;
 }
 
-function readScore(v: unknown): number | undefined {
-  const value = v instanceof RawNumber ? Number(v.text) : v;
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+function finiteNumber(v: unknown): number | undefined {
+  const value = numberValue(v);
+  return Number.isFinite(value) ? value : undefined;
 }
 
 function readResult(v: unknown): OriginResult | undefined {
@@ -298,7 +291,6 @@ function optId(v: unknown): string | null {
 
 const AVAILABILITY: AvailabilityState[] = ['listening', 'not_listening', 'gone', 'unsupported'];
 const TERMINAL: TerminalState[] = ['answered', 'cleared', 'expired', 'superseded', 'retracted'];
-export const ENTRY_KINDS: EntryKind[] = ['reply', 'lifecycle', 'revision', 'availability', 'result'];
 const ANSWER_KINDS: Answer['kind'][] = ['seen', 'reply', 'default', 'no_comment', 'choice', 'result', 'groups'];
 
 function readAnswer(v: unknown): Answer | undefined {
@@ -417,23 +409,19 @@ export function readTerminal(v: unknown): Terminal | null {
  * of the wrong type, is left out. */
 function readSelections(v: unknown): Selection[] | undefined {
   if (!Array.isArray(v)) return undefined;
-  const coord = (n: unknown) => {
-    const value = n instanceof RawNumber ? Number(n.text) : n;
-    return typeof value === 'number' && Number.isFinite(value) ? value : null;
-  };
   return v.flatMap((e): Selection[] => {
     const o = obj(e);
     const input = id(o?.input);
     if (!o || !input) return [];
     const action = id(o.action);
     const p = obj(o.point);
-    const x = coord(p?.x);
-    const y = coord(p?.y);
+    const x = finiteNumber(p?.x);
+    const y = finiteNumber(p?.y);
     return [{
       input,
       ...(action ? { action } : {}),
       ...(typeof o.text === 'string' ? { text: o.text } : {}),
-      ...(x !== null && y !== null ? { point: { x, y } } : {}),
+      ...(x !== undefined && y !== undefined ? { point: { x, y } } : {}),
       ...(typeof o.note === 'string' && o.note !== '' ? { note: o.note } : {}),
     }];
   });
@@ -473,8 +461,8 @@ export function readItem(v: unknown): Item | null {
   if (!chat || !rank || typeof rank.key !== 'string') return null;
   const replyPriority = obj(chat.reply_priority);
   const replyLevel = readLevel(replyPriority?.level);
-  const replyScore = readScore(replyPriority?.score);
-  const rankScore = readScore(rank.score);
+  const replyScore = finiteNumber(replyPriority?.score);
+  const rankScore = finiteNumber(rank.score);
   const shared = readShared(o.shared);
   const via = readVia(o.via);
   return {
@@ -522,6 +510,10 @@ export function readItem(v: unknown): Item | null {
       ...(readLevel(rank.level) ? { level: readLevel(rank.level)! } : {}),
     },
   };
+}
+
+export function readItemResponse(body: unknown): Item | null {
+  return readItem((body as { item?: unknown } | null)?.item);
 }
 
 export function readEntry(v: unknown): Entry | null {

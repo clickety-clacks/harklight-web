@@ -2,10 +2,11 @@
 // The client API v2 session writes it; components only read it and call actions.
 
 import type { Ui1Limits } from '../ui1/validate';
-import { isProcessNotice } from './message';
+import { isProcessNotice, seenWithoutAnswer } from './message';
 import type { ChatSend, ConnectionState, HeldMessage, Thread } from './types';
 import type { ServerView } from './view';
 import type { ErrorDetails } from '../v2/errorLog';
+import type { FrozenWrite } from '../v2/session';
 import { v2Unread } from '../v2/model';
 
 /**
@@ -36,14 +37,14 @@ export interface LocalAnswer {
   draft?: unknown;
   reason?: string;
   /** The frozen request, sent again unchanged (same Idempotency-Key) by Retry. */
-  resend?: { type: string; [key: string]: unknown };
+  resend?: FrozenWrite;
 }
 
 export interface Dismissal {
   state: 'sending' | 'failed';
   reason?: string;
   /** Unknown outcomes retain exactly the original intent for replay. */
-  resend?: { type: string; [key: string]: unknown };
+  resend?: FrozenWrite;
 }
 
 export interface State {
@@ -173,6 +174,10 @@ export class Store {
       });
     }
   }
+}
+
+export function acknowledged(m: HeldMessage | undefined, local: LocalAnswer | undefined): boolean {
+  return m?.terminal?.outcome?.kind === 'seen' || (!!local?.seen && local.state === 'accepted') || (!!m && seenWithoutAnswer(m));
 }
 
 // ---------- chat ----------
