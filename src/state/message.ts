@@ -3,7 +3,7 @@ import { formatDate } from './date-format';
 // answer controls and its status. Pure functions over the payload the Server
 // delivered, so they are easy to test.
 
-import { RawNumber, sameJson, stringify } from './json';
+import { numberValue, sameJson, stringify } from './json';
 import { UI1_SCHEMA, validateUi1, type Ui1Limits } from '../ui1/validate';
 import type { HeldMessage, Json, JsonObject } from './types';
 
@@ -235,17 +235,16 @@ const INTERNET_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\
 
 /** Progress that has reached 100, readable by the iPhone app's rules. Anything else is not finished. */
 export function progressFinished(payload: JsonObject): boolean {
-  // A number the parser kept as text (100.0, 1e2) is still that number.
-  const number = (v: unknown) => (v instanceof RawNumber ? Number(v.text) : typeof v === 'number' ? v : NaN);
   const noteOk = (v: Json | undefined) => v === undefined || v === null || typeof v === 'string';
   const p = payload.progress;
-  if (!isObject(p) || number(p.percent) !== 100 || typeof p.stage !== 'string' || !noteOk(p.note)) return false;
+  if (!isObject(p) || numberValue(p.percent) !== 100 || typeof p.stage !== 'string' || !noteOk(p.note)) return false;
   if (typeof p.updated_at !== 'string' || !INTERNET_DATE_TIME.test(p.updated_at) || Number.isNaN(Date.parse(p.updated_at))) return false;
   if (!Array.isArray(p.segments)) return false;
   let total = 0;
   for (const v of p.segments) {
-    const width = isObject(v) ? number(v.width) : NaN;
-    if (!isObject(v) || typeof v.stage !== 'string' || !(width >= 0 && width <= 100) || !noteOk(v.note)) return false;
+    if (!isObject(v)) return false;
+    const width = numberValue(v.width);
+    if (typeof v.stage !== 'string' || !(width >= 0 && width <= 100) || !noteOk(v.note)) return false;
     total += width;
   }
   return Math.abs(total - 100) < 0.000001;
@@ -306,7 +305,6 @@ export const TYPE_ICON: Record<MessageType, string> = {
   unknown: 'info',
 };
 
-/** The sender's display name, else the short form of its id. */
 export function isProcessNotice(m: Pick<HeldMessage, 'payload'>): boolean {
   return m.payload.sender_kind === 'process';
 }
@@ -333,6 +331,7 @@ export function canStartChatSend(m: HeldMessage | undefined): boolean {
   return canReplyToChat(m) && !chatTimedOut(m);
 }
 
+/** The sender's display name, else the short form of its id. */
 export function senderLabel(m: { sender_id: string; payload: JsonObject }): string {
   const name = str(m.payload.display_name);
   if (name) return name;
@@ -376,13 +375,17 @@ export function postedAt(m: HeldMessage): number | null {
   return m.v2?.createdAt ?? createdAt(m);
 }
 
+function daysSince(date: Date, now: Date): number {
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  return Math.round((day(now) - day(date)) / 86_400_000);
+}
+
 /** Friendly time: today shows the time, then Yesterday, a weekday within a
  * week, else a short date. */
 export function friendlyTime(ms: number | null, now: Date = new Date()): string {
   if (ms === null) return '';
   const d = new Date(ms);
-  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const diffDays = Math.round((day(now) - day(d)) / 86_400_000);
+  const diffDays = daysSince(d, now);
   if (diffDays === 0) return formatDate(d, { hour: 'numeric', minute: '2-digit' });
   if (diffDays === 1) return 'Yesterday';
   if (diffDays >= 2 && diffDays <= 6) return formatDate(d, { weekday: 'long' });
@@ -397,18 +400,12 @@ export function friendlyTime(ms: number | null, now: Date = new Date()): string 
 export function chatTime(ms: number | null | undefined, now: Date = new Date()): string {
   if (ms == null) return '';
   const d = new Date(ms);
-  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const diffDays = Math.round((day(now) - day(d)) / 86_400_000);
+  const diffDays = daysSince(d, now);
   const time = formatDate(d, { hour: 'numeric', minute: '2-digit' });
   if (diffDays === 0) return `Today, ${time}`;
   if (diffDays === 1) return `Yesterday, ${time}`;
   if (diffDays >= 2 && diffDays <= 6) return `${formatDate(d, { weekday: 'long' })}, ${time}`;
   return `${formatDate(d, { month: 'short', day: 'numeric', year: 'numeric' })}, ${time}`;
-}
-
-/** Whether the person still owes this message something. */
-export function isOpen(m: HeldMessage): boolean {
-  return m.terminal === null;
 }
 
 /**

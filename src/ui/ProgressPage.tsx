@@ -6,8 +6,7 @@ import { latestBar, pageOrder, saturation, type Bar } from '../state/progress';
 import type { State } from '../state/store';
 import { DismissProgress } from './DismissProgress';
 import { Icon } from './Icon';
-import { ProgressWidget } from './ProgressWidget';
-import { useDateKey } from './listHooks';
+import { useDateKey, useMinute } from './listHooks';
 
 /** Segment colours, one per update in turn: the design system's accent hues. */
 const SEGMENT_COLOURS = ['var(--teal)', 'var(--sky)', 'var(--violet)', 'var(--amber)', 'var(--coral)'];
@@ -20,22 +19,9 @@ function blockedText(bar: Bar): string | undefined {
   return bar.blocked ? `Blocked: ${bar.blocked}` : 'Blocked';
 }
 
-/** The time, moved on every minute, so a bar fades as its update comes due. */
-function useMinute(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(t);
-  }, []);
-  return now;
-}
-
 /** A bar drawn in segments, one per update, in complementary colours, fading to grey as its update comes due. */
 export function ProgressBar({ bar, small }: { bar: Bar; small?: boolean }) {
-  return <SegmentedBar bar={bar} small={small} colour={saturation(bar, useMinute())} />;
-}
-
-function SegmentedBar({ bar, small, colour }: { bar: Bar; small?: boolean; colour: number }) {
+  const colour = saturation(bar, useMinute());
   const track = (
     <span
       class={small ? 'pbar pbar--small' : 'pbar'}
@@ -55,11 +41,6 @@ function SegmentedBar({ bar, small, colour }: { bar: Bar; small?: boolean; colou
   );
   // Keep the outline outside the filter so overdue segments can fade independently.
   return bar.blocked !== null ? <span class="pbar-blocked">{track}</span> : track;
-}
-
-/** The Progress detail on a bar's own page: the interactive Progress widget. */
-export function ProgressDetail({ bar }: { bar: Bar }) {
-  return <ProgressWidget bar={bar} />;
 }
 
 /** The main list's Progress entry: the latest bar, small, and how many bars are

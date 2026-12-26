@@ -6,8 +6,9 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 export function AnswerRadioGroup(p: { label: string; children: ComponentChildren }) {
   const group = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<HTMLButtonElement | null>(null);
+  const enabledRadios = () => [...(group.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)') ?? [])];
   useLayoutEffect(() => {
-    const radios = [...(group.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)') ?? [])];
+    const radios = enabledRadios();
     const entry = radios.find((radio) => radio.getAttribute('aria-checked') === 'true') ?? radios[0];
     for (const radio of radios) radio.tabIndex = radio === entry ? 0 : -1;
     // Reply's editor takes focus on pointer selection; arrow navigation keeps
@@ -16,7 +17,7 @@ export function AnswerRadioGroup(p: { label: string; children: ComponentChildren
     pendingFocus.current = null;
   });
   return <div class="choices" ref={group} role="radiogroup" aria-label={p.label} onKeyDown={(event) => {
-    const radios = [...(group.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)') ?? [])];
+    const radios = enabledRadios();
     const index = radios.indexOf(event.target as HTMLButtonElement);
     if (index < 0) return; // Arrow keys inside an editor remain editing keys.
     const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1

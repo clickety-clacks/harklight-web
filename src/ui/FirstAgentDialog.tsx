@@ -1,13 +1,7 @@
-import { useLayoutEffect, useRef } from 'preact/hooks';
-import { popOut } from './motion';
+import { useModalDialog } from './useModalDialog';
 
 export function FirstAgentDialog({ href, onOpen, onDismiss }: { href: string; onOpen: (event: MouseEvent) => void; onDismiss: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => popOut(dialog);
-  }, []);
+  const ref = useModalDialog();
   return (
     <dialog ref={ref} class="dialog" aria-labelledby="first-agent-title" onCancel={(event) => {
       event.preventDefault();

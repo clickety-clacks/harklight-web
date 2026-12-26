@@ -4,6 +4,7 @@
 // or walks the reports. See docs/progress-detail.md.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useMinute } from './listHooks';
 import { CopyMessageId } from './MessageContent';
 import { senderLabel, title } from '../state/message';
 import { saturation, type Bar, type Report } from '../state/progress';
@@ -65,16 +66,6 @@ function planOf(bar: Bar): Plan | null {
   const before = current < 0 || current >= steps.length ? 0 : current;
   const done = rows.map((step, i) => (doneSteps ? i < steps.length && doneSteps.includes(step) : i < before));
   return { rows, count: steps.length, current, done };
-}
-
-/** The time, moved on every minute, so the bar fades as its update comes due. */
-function useMinute(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(t);
-  }, []);
-  return now;
 }
 
 export function ProgressWidget({ bar }: { bar: Bar }) {

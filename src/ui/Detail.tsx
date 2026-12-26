@@ -12,9 +12,9 @@ import {
   title,
   type Choice,
   type ChoiceGroup,
-  seenWithoutAnswer,
+  belongsToReplied,
 } from '../state/message';
-import type { LocalAnswer } from '../state/store';
+import { acknowledged, type LocalAnswer } from '../state/store';
 import { barOf } from '../state/progress';
 import type { GroupAnswer } from '../v2/session';
 import { keyOf, type HeldMessage, type Json, type WireFile } from '../state/types';
@@ -25,7 +25,7 @@ import { AccountContext } from '../accounts';
 import { NoteField, noteCardClass } from './choiceNote';
 import { Markdown, visibleText } from './Markdown';
 import { MessageContent, MessageHeading } from './MessageContent';
-import { ProgressDetail } from './ProgressPage';
+import { ProgressWidget } from './ProgressWidget';
 import { Icon } from './Icon';
 import type { ImportanceLine } from '../state/importance';
 import { ImportanceWords, type MarkWrite } from './QuietControl';
@@ -141,15 +141,8 @@ export function Detail(p: DetailProps) {
     if (p.questionEditor && failed) p.onEdit();
     setPicked(id);
   };
-  const seenDone =
-    m.terminal?.outcome?.kind === 'seen' ||
-    (!!local?.seen && local.state === 'accepted') ||
-    seenWithoutAnswer(m);
-  const answered =
-    !seenDone &&
-    (m.terminal?.state === 'answered' ||
-      m.terminal?.state === 'no_comment' ||
-      (!!local && !local.seen && local.state === 'accepted'));
+  const seenDone = acknowledged(m, local);
+  const answered = !seenDone && belongsToReplied(m, !!local && !local.seen && local.state === 'accepted');
   // Refused, which Retry cannot fix: the message closed, was retracted, or
   // changed. Closed and retracted end the answer; changed shows the controls
   // again for the current message.
@@ -181,7 +174,7 @@ export function Detail(p: DetailProps) {
   // Picking and typing stay open while the connection is down; only sending waits.
   const editable = open && !sending && !p.questionEditor?.locked && !p.questionEditor?.readOnly;
   const canAnswer = editable && p.canAct;
-  const control = sending || failed ? local!.control : null;
+  const control = held?.control ?? null;
   const statusOf = (id: string): Status => (control === id ? (sending ? 'sending' : 'failed') : null);
 
   // While the answer is on its way the picked option (spinner and all) is kept
@@ -190,19 +183,19 @@ export function Detail(p: DetailProps) {
     if (sending) fromAnswer.current = snapAnswer(pickedEl()) ?? fromAnswer.current;
   });
   const choices = form.kind === 'choices' ? form.choices : form.kind === 'ui1' && form.reply ? [form.reply] : [];
-  const replyFailed = failed && choices.some((c) => c.kind === 'text' && c.id === control);
+  const replyControl = control !== null && choices.some((c) => c.kind === 'text' && c.id === control);
   // A grouped request's answer is held and retried like a custom form's.
-  const formFailed = failed && (control === 'form' || control === 'groups');
+  const formControl = control === 'form' || control === 'groups';
   // A failed written answer is held exactly as sent: Retry resends it, and
   // Edit, or typing into it, turns it back into a draft whose send is a new
   // answer.
-  const replyFrozen = replyFailed && picked === control;
-  const formFrozen = formFailed && picked !== 'no_comment';
+  const replyFrozen = failed && replyControl && picked === control;
+  const formFrozen = failed && formControl && picked !== 'no_comment';
   const noteFrozen = failed && local?.note !== undefined && picked === control;
   const barRetry = replyFrozen || formFrozen;
   // A picked choice carries its own spinner and the checkmark is only disabled;
   // a written reply or a form has no control of its own, so the checkmark spins.
-  const barSpins = sending && (control === 'form' || control === 'groups' || choices.some((c) => c.kind === 'text' && c.id === control));
+  const barSpins = sending && (formControl || replyControl);
   const pickedChoice = choices.find((c) => c.id === picked) ?? null;
   // A custom form's checkmark stays on while the message is open; what is
   // missing is said when it is pressed, as on the phone.
@@ -240,7 +233,7 @@ export function Detail(p: DetailProps) {
   // A grouped request's checkmark stays pressable while questions remain:
   // it takes the reader to the next unanswered one instead of sending.
   const lastAsked = useRef(-1);
-  const groupsIncomplete = open && form.kind === 'groups' && !ready && picked !== 'no_comment';
+  const groupsIncomplete = open && form.kind === 'groups' && !ready;
   const goToUnanswered = () => {
     if (form.kind !== 'groups') return;
     const n = form.groups.length;
@@ -296,6 +289,33 @@ export function Detail(p: DetailProps) {
   const noAck = !!p.progressSeen && isProgress(m.payload);
   const isSeenForm = form.kind === 'seen';
   const writing = pickedChoice?.kind === 'text';
+  const seenButton = (bar: boolean) => open && form.kind === 'seen' && !noAck && (
+    <SeenButton
+      ack={p.progressSeen}
+      status={statusOf('seen')}
+      bar={bar}
+      disabled={!canAnswer && !failed}
+      onSeen={() => p.onSeen(form.value)}
+      onRetry={p.onRetry}
+    />
+  );
+  const noCommentCard = open && !isSeenForm && (
+    <ChoiceCard
+      choice={{ id: 'no_comment', label: 'No comment', kind: 'value', suggested: false }}
+      on={picked === 'no_comment'}
+      compact={form.kind === 'choices' && writing}
+      status={statusOf('no_comment')}
+      dim={sending && control !== 'no_comment'}
+      disabled={!editable}
+      onRetry={p.questionEditor ? undefined : p.onRetry}
+      onPick={() => {
+        if (form.kind === 'groups' && formFrozen) p.onEdit();
+        choose('no_comment');
+        if (form.kind === 'groups') setGroups(emptyGroups());
+        if (form.kind === 'ui1') setDraft({ ...draft, selected: {} });
+      }}
+    />
+  );
 
   return (
     <section ref={root} class={`detail type-${type}${noAck ? ' detail--progress' : ''}`} aria-label={visibleText(title(m))} data-screen>
@@ -365,16 +385,7 @@ export function Detail(p: DetailProps) {
               {barSpins ? <span class="spinner" aria-hidden="true" /> : <Icon name="check" />}
             </button>
           )}
-          {open && isSeenForm && !noAck && (
-            <SeenButton
-              ack={p.progressSeen}
-              status={statusOf('seen')}
-              bar
-              disabled={!canAnswer && !failed}
-              onSeen={() => form.kind === 'seen' && p.onSeen(form.value)}
-              onRetry={p.onRetry}
-            />
-          )}
+          {seenButton(true)}
         </div>
       </div>}
       <div class="detail-scroll">
@@ -387,7 +398,7 @@ export function Detail(p: DetailProps) {
               <ImportanceWords value={p.importance.value} offer="buried" disabled={!p.canAct} onMark={p.importance.onMark} />
             </p>
           )}
-          {noAck && <ProgressDetail bar={barOf(keyOf(m), m)} />}
+          {noAck && <ProgressWidget bar={barOf(keyOf(m), m)} />}
           {!!shared?.members.length && (
             <ul class="shared-members" aria-label="Shared with">
               {shared.members.map(({ person, seen_revision }) => (
@@ -445,29 +456,12 @@ export function Detail(p: DetailProps) {
             </p>
           )}
 
-          {open && isSeenForm && !noAck && (
-            <SeenButton
-              ack={p.progressSeen}
-              status={statusOf('seen')}
-              disabled={!canAnswer && !failed}
-              onSeen={() => form.kind === 'seen' && p.onSeen(form.value)}
-              onRetry={p.onRetry}
-            />
-          )}
+          {seenButton(false)}
 
           {form.kind === 'unknown' && <UpdatePlaceholder />}
           {open && form.kind === 'unknown' && (
             <AnswerRadioGroup label="No comment">
-              <ChoiceCard
-                choice={{ id: 'no_comment', label: 'No comment', kind: 'value', suggested: false }}
-                on={picked === 'no_comment'}
-                compact={false}
-                status={statusOf('no_comment')}
-                dim={sending && control !== 'no_comment'}
-                disabled={!editable}
-                onPick={() => choose('no_comment')}
-                onRetry={p.questionEditor ? undefined : p.onRetry}
-              />
+              {noCommentCard}
             </AnswerRadioGroup>
           )}
           {open && form.kind === 'choices' && form.notShown && (
@@ -516,16 +510,7 @@ export function Detail(p: DetailProps) {
                   </div>
                 ),
               )}
-              <ChoiceCard
-                choice={{ id: 'no_comment', label: 'No comment', kind: 'value', suggested: false }}
-                on={picked === 'no_comment'}
-                compact={writing}
-                status={statusOf('no_comment')}
-                dim={sending && control !== 'no_comment'}
-                disabled={!editable}
-                onPick={() => choose('no_comment')}
-                onRetry={p.questionEditor ? undefined : p.onRetry}
-              />
+              {noCommentCard}
             </AnswerRadioGroup>
           )}
           {open && form.kind === 'groups' && (
@@ -537,6 +522,10 @@ export function Detail(p: DetailProps) {
                 const set = (part: keyof GroupsDraft, value: string) => {
                   if (formFrozen) p.onEdit();
                   setGroups((d) => ({ ...d, [part]: { ...d[part], [g.id]: value } }));
+                };
+                const pickChoice = (id: string) => {
+                  set('picks', id);
+                  if (picked === 'no_comment') choose(null);
                 };
                 return (
                   <div key={g.id} class="choice-group">
@@ -553,10 +542,7 @@ export function Detail(p: DetailProps) {
                             disabled={!editable}
                             frozen={false}
                             focusOnPick
-                            onPick={() => {
-                              set('picks', c.id);
-                              if (picked === 'no_comment') choose(null);
-                            }}
+                            onPick={() => pickChoice(c.id)}
                             onText={(t) => set('texts', t)}
                             onSubmit={commit}
                             onEdit={p.onEdit}
@@ -569,10 +555,7 @@ export function Detail(p: DetailProps) {
                               compact={writingHere}
                               status={null}
                               disabled={!editable}
-                              onPick={() => {
-                                set('picks', c.id);
-                                if (picked === 'no_comment') choose(null);
-                              }}
+                              onPick={() => pickChoice(c.id)}
                               onRetry={p.questionEditor ? undefined : p.onRetry}
                             />
                             {form.choiceNotes && pick === c.id && (
@@ -586,20 +569,7 @@ export function Detail(p: DetailProps) {
                 );
               })}
               <AnswerRadioGroup label="No comment">
-                <ChoiceCard
-                  choice={{ id: 'no_comment', label: 'No comment', kind: 'value', suggested: false }}
-                  on={picked === 'no_comment'}
-                  compact={false}
-                  status={statusOf('no_comment')}
-                  dim={sending && control !== 'no_comment'}
-                  disabled={!editable}
-                  onRetry={p.questionEditor ? undefined : p.onRetry}
-                  onPick={() => {
-                    if (formFrozen) p.onEdit();
-                    choose('no_comment');
-                    setGroups(emptyGroups());
-                  }}
-                />
+                {noCommentCard}
               </AnswerRadioGroup>
             </div>
           )}
@@ -643,19 +613,7 @@ export function Detail(p: DetailProps) {
                     onEdit={p.onEdit}
                   />
                 )}
-                <ChoiceCard
-                  choice={{ id: 'no_comment', label: 'No comment', kind: 'value', suggested: false }}
-                  on={picked === 'no_comment'}
-                  compact={false}
-                  status={statusOf('no_comment')}
-                  dim={sending && control !== 'no_comment'}
-                  disabled={!editable}
-                  onRetry={p.questionEditor ? undefined : p.onRetry}
-                  onPick={() => {
-                    choose('no_comment');
-                    setDraft({ ...draft, selected: {} });
-                  }}
-                />
+                {noCommentCard}
               </AnswerRadioGroup>
               {formError && (
                 <p class="msg-note msg-note--bad" role="alert">

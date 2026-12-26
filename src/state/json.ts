@@ -27,6 +27,10 @@ export function isInteger(v: unknown): boolean {
   return (typeof v === 'number' && Number.isInteger(v)) || (v instanceof RawNumber && v.isInteger);
 }
 
+export function numberValue(v: unknown): number {
+  return v instanceof RawNumber ? Number(v.text) : typeof v === 'number' ? v : NaN;
+}
+
 /** Integer value as a bigint, for range checks on numbers of any size. */
 export function integerValue(v: unknown): bigint | null {
   if (typeof v === 'number' && Number.isInteger(v)) return BigInt(v);

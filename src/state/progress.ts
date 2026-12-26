@@ -7,7 +7,7 @@
 // the time between its latest update and that due time its colours lose
 // saturation, reaching grey at the due time and staying grey after it.
 
-import { RawNumber } from './json';
+import { numberValue, RawNumber } from './json';
 import { isProgress, personSeen, postedAt, progressDismissed, progressFinished } from './message';
 import type { State } from './store';
 import type { HeldMessage, Json, JsonObject } from './types';
@@ -61,32 +61,36 @@ export interface Bar {
 
 const LEVEL = { now: 3, high: 2, normal: 1, low: 0 } as const;
 
-const num = (v: Json | undefined): number =>
-  v instanceof RawNumber ? Number(v.text) : typeof v === 'number' ? v : NaN;
 const isObject = (v: Json | undefined): v is JsonObject =>
   !!v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof RawNumber);
 
 const isString = (v: Json): v is string => typeof v === 'string';
 
+function segmentHistory(progress: JsonObject) {
+  const listed = Array.isArray(progress.segments) ? progress.segments.filter(isObject) : [];
+  const hasPercentages = listed.length > 0 && listed.every((s) => numberValue(s.reported_percent) >= 0);
+  return { listed, hasPercentages };
+}
+
 /** Segments as drawn: one per update, all scaled together when the bar moved backwards. */
 export function drawnSegments(progress: Json | undefined): { percent: number | null; segments: Segment[] } {
   if (!isObject(progress)) return { percent: null, segments: [] };
-  const raw = num(progress.percent);
-  const percent = Number.isFinite(raw) ? Math.min(100, Math.max(0, raw)) : null;
+  const raw = numberValue(progress.percent);
+  const percent = Number.isFinite(raw) ? clamp(raw) : null;
   let segments: Segment[] = [];
   let total = 0;
-  const listed = (Array.isArray(progress.segments) ? progress.segments : []).filter(isObject);
+  const { listed, hasPercentages } = segmentHistory(progress);
   const stageOf = (s: JsonObject) => (typeof s.stage === 'string' ? s.stage : '');
   const segment = (s: JsonObject, width: number): Segment =>
-    ({ stage: stageOf(s), note: typeof s.note === 'string' ? s.note.trim() : '', width });
-  if (listed.length && listed.every((s) => num(s.reported_percent) >= 0)) {
+    ({ stage: stageOf(s), note: text(s.note), width });
+  if (hasPercentages) {
     // Each update's own percent: drawn from the sequence, never from the
     // stored widths, which older agent CLIs trimmed on a backwards update.
     for (const s of listed) {
-      const reported = Math.min(100, num(s.reported_percent));
+      const reported = Math.min(100, numberValue(s.reported_percent));
       if (reported >= total) segments.push(segment(s, reported - total));
       else {
-        const scale = total > 0 ? reported / total : 0;
+        const scale = reported / total;
         segments = segments.map((x) => ({ ...x, width: x.width * scale }));
         segments.push(segment(s, 0));
       }
@@ -94,7 +98,7 @@ export function drawnSegments(progress: Json | undefined): { percent: number | n
     }
   } else {
     for (const s of listed) {
-      const width = num(s.width);
+      const width = numberValue(s.width);
       if (!(width >= 0)) continue;
       segments.push(segment(s, width));
       total += width;
@@ -116,6 +120,7 @@ export function drawnSegments(progress: Json | undefined): { percent: number | n
 }
 
 const clamp = (n: number) => Math.min(100, Math.max(0, n));
+const text = (v: Json | undefined) => (typeof v === 'string' ? v.trim() : '');
 const timeOf = (v: Json | undefined): number | null => {
   if (typeof v !== 'string') return null;
   const t = Date.parse(v);
@@ -137,14 +142,13 @@ export function stepSnapshot(s: JsonObject): string | null {
  */
 export function reportsOf(progress: Json | undefined, drawn: Segment[], percent: number | null, updated: number | null): Report[] {
   if (!isObject(progress)) return [];
-  const listed = (Array.isArray(progress.segments) ? progress.segments : []).filter(isObject);
-  const text = (v: Json | undefined) => (typeof v === 'string' ? v.trim() : '');
+  const { listed, hasPercentages } = segmentHistory(progress);
   const out: Report[] = [];
-  if (listed.length && listed.every((s) => num(s.reported_percent) >= 0)) {
+  if (hasPercentages) {
     let previous: number | null = null;
     for (const s of listed) {
-      const p = clamp(num(s.reported_percent));
-      const given = num(s.delta);
+      const p = clamp(numberValue(s.reported_percent));
+      const given = numberValue(s.delta);
       out.push({
         index: out.length, percent: p, at: p,
         delta: previous === null ? (Number.isFinite(given) ? given : p) : p - previous,
@@ -155,7 +159,7 @@ export function reportsOf(progress: Json | undefined, drawn: Segment[], percent:
   } else {
     // Width-only entries: navigate by the drawn segment and leave the rest unknown.
     let end = 0;
-    const usable = listed.filter((s) => num(s.width) >= 0);
+    const usable = listed.filter((s) => numberValue(s.width) >= 0);
     usable.forEach((s, i) => {
       end += drawn[i]?.width ?? 0;
       out.push({ index: out.length, percent: null, at: clamp(end), delta: null, time: timeOf(s.visit_at), stage: text(s.stage), note: text(s.note), step: stepSnapshot(s) });
@@ -177,19 +181,15 @@ export function reportsOf(progress: Json | undefined, drawn: Segment[], percent:
 
 function updateText(progress: Json | undefined): string {
   if (!isObject(progress)) return '';
-  const stage = typeof progress.stage === 'string' ? progress.stage.trim() : '';
-  const note = typeof progress.note === 'string' ? progress.note.trim() : '';
+  const stage = text(progress.stage);
+  const note = text(progress.note);
   return stage && note ? `${stage} — ${note}` : stage || note;
 }
 
 function updatedAt(m: HeldMessage): number | null {
   if (m.v2?.progressUpdatedAt !== undefined) return m.v2.progressUpdatedAt;
   const p = m.payload.progress;
-  if (isObject(p) && typeof p.updated_at === 'string') {
-    const t = Date.parse(p.updated_at);
-    if (!Number.isNaN(t)) return t;
-  }
-  return postedAt(m);
+  return (isObject(p) ? timeOf(p.updated_at) : null) ?? postedAt(m);
 }
 
 const DAY = 86_400_000;
