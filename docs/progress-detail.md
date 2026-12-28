@@ -39,9 +39,10 @@ less visual weight at rest:
   `plan.done_steps`. When `current_steps` is present, its labels are active
   (an empty array means none); otherwise `current_step` is active. Each active
   step that isn't done spins, or pauses when blocked. Without `done_steps`,
-  steps before the first active listed step are done. Off-list labels in
-  `current_step` and `current_steps` appear as extra rows. These display rows
-  do not take report snapshots.
+  steps before the first active listed step are done. Off-list active labels
+  appear as extra rows. A repeated label activates only its first row, and
+  blank current labels are ignored. These display rows do not take report
+  snapshots.
 - A segment's optional step snapshot: `step` (the plan's `current_step` label,
   verbatim) and `plan_revision` (the item revision that appended the segment).
   The Server stamps both on a newly appended report; both are absent on older

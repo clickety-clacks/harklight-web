@@ -60,18 +60,18 @@ function planOf(bar: Bar): Plan | null {
   if (!bar.plan) return null;
   const { steps, currentStep, currentSteps, doneSteps } = bar.plan;
   const named = currentStep !== null && currentStep.trim() ? currentStep : null;
-  const activeSteps = currentSteps ?? (named === null ? [] : [named]);
+  const activeSteps = (currentSteps ?? (named === null ? [] : [named])).filter((label) => label.trim());
   const rows = [...steps];
-  for (const label of [...(named === null ? [] : [named]), ...activeSteps]) {
+  for (const label of activeSteps) {
     if (!rows.includes(label)) rows.push(label);
   }
   if (!rows.length) return null;
   // current_step still owns the legacy latest-report link.
   const current = named === null ? -1 : rows.indexOf(named);
-  const active = rows.map((step) => activeSteps.includes(step));
+  const active = rows.map((step, i) => activeSteps.includes(step) && rows.indexOf(step) === i);
   const first = steps.findIndex((step) => activeSteps.includes(step));
   const before = first < 0 ? 0 : first;
-  const done = rows.map((step, i) => (doneSteps ? doneSteps.includes(step) : i < before));
+  const done = rows.map((step, i) => (doneSteps ? i < steps.length && doneSteps.includes(step) : i < before));
   return { rows, count: steps.length, current, active, done };
 }
 

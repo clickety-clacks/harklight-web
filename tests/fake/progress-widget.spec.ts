@@ -658,8 +658,8 @@ test('concurrent active steps spin independently and preserve report navigation 
 
   // Each off-list current label gets a display row, without taking snapshots.
   await open(page, 'one', { progress: { ...progress, plan: { steps, current_step: 'Legacy', current_steps: ['Extra build', 'Extra review'] } } });
-  expect(await marks(page)).toEqual(['later', 'later', 'later', 'later', 'later', 'active', 'active']);
-  await expect(rows(page).locator('.pw-label')).toHaveText([...steps, 'Legacy', 'Extra build', 'Extra review']);
+  expect(await marks(page)).toEqual(['later', 'later', 'later', 'later', 'active', 'active']);
+  await expect(rows(page).locator('.pw-label')).toHaveText([...steps, 'Extra build', 'Extra review']);
   await rows(page).last().click();
   await expect(note(page)).toContainText('updates weren’t linked to the plan');
 
@@ -667,4 +667,21 @@ test('concurrent active steps spin independently and preserve report navigation 
   await open(page, 'one', { progress: { stage: 'Working', plan: { steps, current_steps: ['Build', 'Review'] }, segments: [] } });
   await expect(widget(page).locator('.pw-static-steps .pw-spin')).toHaveCount(2);
   await expect(widget(page).locator('.pw-static-steps li[aria-current="step"]')).toHaveCount(2);
+});
+
+
+test('active labels use the first matching row and omit blank or superseded current labels', async ({ page }) => {
+  const progress = { percent: 30, stage: 'Working', segments: [{ width: 30, stage: 'Working' }] };
+  await open(page, 'one', { progress: { ...progress, plan: {
+    steps: ['Build', 'Test', 'Build', 'Publish'], current_step: 'Superseded',
+    current_steps: ['Build', 'Test', '', '  '],
+  } } });
+  expect(await marks(page)).toEqual(['active', 'active', 'later', 'later']);
+  await expect(rows(page)).toHaveCount(4);
+  await expect(rows(page).and(page.locator('[aria-current="step"]'))).toHaveCount(2);
+  await open(page, 'one', { progress: { ...progress, plan: {
+    steps: ['Build', 'Test', 'Build'], current_step: 'Build',
+  } } });
+  expect(await marks(page)).toEqual(['active', 'later', 'later']);
+  await expect(rows(page).and(page.locator('[aria-current="step"]'))).toHaveCount(1);
 });
