@@ -48,7 +48,7 @@ export interface Bar {
   update: string;
   blocked: string | null;
   /** doneSteps is null when the Server gives none: clients then guess from order. */
-  plan: { steps: string[]; currentStep: string | null; doneSteps: string[] | null } | null;
+  plan: { steps: string[]; currentStep: string | null; currentSteps: string[] | null; doneSteps: string[] | null } | null;
   finished: boolean;
   seen: boolean;
   /** When the latest update was made, for "most recently updated". */
@@ -234,6 +234,7 @@ export function barOf(key: string, m: HeldMessage): Bar {
       steps: Array.isArray(plan.steps) ? plan.steps.filter(isString) : [],
       doneSteps: Array.isArray(plan.done_steps) ? plan.done_steps.filter(isString) : null,
       currentStep: typeof plan.current_step === 'string' ? plan.current_step : null,
+      currentSteps: Array.isArray(plan.current_steps) ? plan.current_steps.filter(isString) : null,
     },
     finished: progressFinished(m.payload) || percent === 100,
     // Shared (group) items are outside Seen in this version.

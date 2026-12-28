@@ -21,9 +21,9 @@ less visual weight at rest:
   strip; Left and Right walk every report, including repeated percentages.
 - The update count opens a day-grouped list, newest first, marking drops in coral.
   A drop shortcut appears only while a drop is the most recent movement.
-- A quiet plan: checks mean done, the active step spins, a blocked step pauses,
+- A quiet plan: checks mean done, each active step spins, blocked active steps pause,
   and upcoming steps use a hollow circle. Finished labels clamp to one line and
-  expand on tap. The current step has full weight. Tapping a linked step opens
+  expand on tap. Active steps have full weight. Tapping a linked step opens
   its latest report. A finished step without linked reports only expands or
   collapses its label; unfinished unlinked steps retain the explanatory fallback.
 - The ID and next-update deadline sit at the bottom left with room for Chat.
@@ -35,9 +35,13 @@ less visual weight at rest:
 - `progress.percent`, `blocked`, `stage` and `note` for the current state.
 - Each segment's `reported_percent`, `delta`, `visit_at`, `stage` and `note`,
   in arrival order, for the reports.
-- `plan.steps`, `plan.current_step` and `plan.done_steps`. Without
-  `done_steps`, the steps before the current step are done. A current step
-  that isn't one of the steps is shown as one extra row.
+- `plan.steps`, `plan.current_step`, optional `plan.current_steps` and
+  `plan.done_steps`. When `current_steps` is present, its labels are active
+  (an empty array means none); otherwise `current_step` is active. Each active
+  step that isn't done spins, or pauses when blocked. Without `done_steps`,
+  steps before the first active listed step are done. Off-list labels in
+  `current_step` and `current_steps` appear as extra rows. These display rows
+  do not take report snapshots.
 - A segment's optional step snapshot: `step` (the plan's `current_step` label,
   verbatim) and `plan_revision` (the item revision that appended the segment).
   The Server stamps both on a newly appended report; both are absent on older

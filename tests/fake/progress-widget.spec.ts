@@ -613,3 +613,57 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   }
 }
+
+
+test('concurrent active steps spin independently and preserve report navigation and fallbacks', async ({ page }) => {
+  const steps = ['Prepare', 'Build', 'Review', 'Publish'];
+  const progress = {
+    percent: 60, stage: 'Review underway',
+    plan: { steps, current_step: 'Review', current_steps: ['Build', 'Review'], done_steps: ['Prepare'] },
+    segments: [
+      { reported_percent: 30, width: 30, step: 'Build', plan_revision: 1, stage: 'Build underway' },
+      { reported_percent: 60, width: 30, step: 'Review', plan_revision: 2, stage: 'Review underway' },
+    ],
+  };
+  await open(page, 'one', { progress });
+  expect(await marks(page)).toEqual(['done', 'active', 'active', 'later']);
+  await expect(rows(page).locator('.pw-spin')).toHaveCount(2);
+  await expect(rows(page).filter({ has: page.locator('[data-mark="active"]') })).toHaveCount(2);
+  await rows(page).nth(1).click();
+  await expect(note(page).locator('.pw-headline')).toHaveText('Build underway');
+  await rows(page).nth(2).click();
+  await expect(note(page).locator('.pw-headline')).toHaveText('Review underway');
+  await slider(page).focus();
+  await page.keyboard.press('Home');
+  await expect(note(page).locator('.pw-headline')).toHaveText('Build underway');
+  await page.keyboard.press('End');
+  await expect(note(page).locator('.pw-headline')).toHaveText('Review underway');
+
+  // Explicit completion wins over activity; a blocker pauses every unfinished active step.
+  await open(page, 'one', { progress: { ...progress, blocked: 'Waiting for input' } });
+  expect(await marks(page)).toEqual(['done', 'blocked', 'blocked', 'later']);
+  await expect(rows(page).locator('.pw-spin')).toHaveCount(0);
+  await open(page, 'one', { progress: { ...progress, plan: { ...progress.plan, done_steps: ['Prepare', 'Build'] } } });
+  expect(await marks(page)).toEqual(['done', 'done', 'active', 'later']);
+
+  // Omitted done_steps uses the first active step in plan order, not array order.
+  await open(page, 'one', { progress: { ...progress, plan: { steps, current_step: 'Review', current_steps: ['Review', 'Build'] } } });
+  expect(await marks(page)).toEqual(['done', 'active', 'active', 'later']);
+  // Older plans still use current_step; a present empty array overrides it.
+  await open(page, 'one', { progress: { ...progress, plan: { steps, current_step: 'Review' } } });
+  expect(await marks(page)).toEqual(['done', 'done', 'active', 'later']);
+  await open(page, 'one', { progress: { ...progress, plan: { steps, current_step: 'Review', current_steps: [] } } });
+  expect(await marks(page)).toEqual(['later', 'later', 'later', 'later']);
+
+  // Each off-list current label gets a display row, without taking snapshots.
+  await open(page, 'one', { progress: { ...progress, plan: { steps, current_step: 'Legacy', current_steps: ['Extra build', 'Extra review'] } } });
+  expect(await marks(page)).toEqual(['later', 'later', 'later', 'later', 'later', 'active', 'active']);
+  await expect(rows(page).locator('.pw-label')).toHaveText([...steps, 'Legacy', 'Extra build', 'Extra review']);
+  await rows(page).last().click();
+  await expect(note(page)).toContainText('updates weren’t linked to the plan');
+
+  // Activity alone also works before any report exists, with no current_step.
+  await open(page, 'one', { progress: { stage: 'Working', plan: { steps, current_steps: ['Build', 'Review'] }, segments: [] } });
+  await expect(widget(page).locator('.pw-static-steps .pw-spin')).toHaveCount(2);
+  await expect(widget(page).locator('.pw-static-steps li[aria-current="step"]')).toHaveCount(2);
+});
