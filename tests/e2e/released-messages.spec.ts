@@ -23,6 +23,8 @@ test('a later Progress step can be checked off while earlier steps remain open',
   await expect.poll(states).toEqual(['Draft, Upcoming', 'Assemble, In progress', 'Publish, Done']);
   await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step');
   await expect(plan.locator('[data-mark="done"]')).toHaveCount(1);
+  // current_step alone still puts the spinner on exactly that one step.
+  await expect(plan.locator('.pw-spin')).toHaveCount(1);
 
   await update({ done_steps: ['Publish', 'Draft'] });
   await expect.poll(states).toEqual(['Draft, Done', 'Assemble, In progress', 'Publish, Done']);
@@ -33,6 +35,29 @@ test('a later Progress step can be checked off while earlier steps remain open',
   await expect.poll(states).toEqual(['Draft, Done', 'Assemble, In progress', 'Publish, Upcoming']);
   await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step');
   await expect(plan.locator('[data-mark="done"]')).toHaveCount(1);
+});
+
+test('every step in current_steps shows the spinner at once', { tag: ['@fyi-progress'] }, async ({ page, world }) => {
+  requireServerRelease(102, 'concurrent Progress plan steps (current_steps)');
+  const agent = await world.agent();
+  await world.signIn(page);
+  const sent = await agent.send({ type: 'progress', title: 'Parallel release work', progress: { percent: 30, stage: 'Build' } });
+  const update = (plan: object) => agent.lines('progress', '--session', sent.session, '--request', sent.messageId,
+    '--progress-plan-json', JSON.stringify(plan));
+
+  await update({ steps: ['Plan', 'Build', 'Test', 'Ship'], current_step: 'Build', current_steps: ['Build', 'Test'], done_steps: ['Plan'] });
+  await page.getByRole('button', { name: /^Open Progress/ }).click();
+  await page.getByRole('main', { name: 'Progress' }).getByRole('button', { name: /^Parallel release work(, Unseen)?$/ }).click();
+  const plan = page.getByRole('group', { name: 'Plan' });
+  const steps = plan.getByRole('button');
+  const states = async () => (await steps.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))).map((l) => l.split(', ').slice(0, 2).join(', '));
+  await expect.poll(states).toEqual(['Plan, Done', 'Build, In progress', 'Test, In progress', 'Ship, Upcoming']);
+  await expect(plan.locator('.pw-spin')).toHaveCount(2);
+
+  // One finishes: the other keeps spinning.
+  await update({ current_steps: ['Test'], done_steps: ['Plan', 'Build'] });
+  await expect.poll(states).toEqual(['Plan, Done', 'Build, Done', 'Test, In progress', 'Ship, Upcoming']);
+  await expect(plan.locator('.pw-spin')).toHaveCount(1);
 });
 
 test('http and https addresses in a request and both sides of Chat are links', { tag: ['@inbox', '@chat'] }, async ({ page, world }) => {
