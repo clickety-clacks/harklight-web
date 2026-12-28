@@ -46,26 +46,33 @@ const clockFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '
 const stampFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
 const stamp = (t: number | null) => (t === null ? '' : stampFmt.format(t));
 
-/** The plan as rows: the steps, plus one extra row when the current step isn't one of them. */
+/** The plan as rows: steps, plus off-list current step labels. */
 interface Plan {
   rows: string[];
   /** Real steps (the extra row is not one). */
   count: number;
   current: number;
+  active: boolean[];
   done: boolean[];
 }
 
 function planOf(bar: Bar): Plan | null {
   if (!bar.plan) return null;
-  const { steps, currentStep, doneSteps } = bar.plan;
+  const { steps, currentStep, currentSteps, doneSteps } = bar.plan;
   const named = currentStep !== null && currentStep.trim() ? currentStep : null;
-  const at = named === null ? -1 : steps.indexOf(named);
-  const current = named === null ? -1 : at < 0 ? steps.length : at;
-  const rows = current === steps.length && named !== null ? [...steps, named] : steps;
+  const activeSteps = (currentSteps ?? (named === null ? [] : [named])).filter((label) => label.trim());
+  const rows = [...steps];
+  for (const label of activeSteps) {
+    if (!rows.includes(label)) rows.push(label);
+  }
   if (!rows.length) return null;
-  const before = current < 0 || current >= steps.length ? 0 : current;
+  // current_step still owns the legacy latest-report link.
+  const current = named === null ? -1 : rows.indexOf(named);
+  const active = rows.map((step, i) => activeSteps.includes(step) && rows.indexOf(step) === i);
+  const first = steps.findIndex((step) => activeSteps.includes(step));
+  const before = first < 0 ? 0 : first;
   const done = rows.map((step, i) => (doneSteps ? i < steps.length && doneSteps.includes(step) : i < before));
-  return { rows, count: steps.length, current, done };
+  return { rows, count: steps.length, current, active, done };
 }
 
 export function ProgressWidget({ bar }: { bar: Bar }) {
@@ -75,7 +82,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
   const state: State = bar.blocked !== null ? 'blocked' : bar.finished ? 'done' : 'active';
   const plan = useMemo(() => planOf(bar), [bar]);
   // A list with no current step and nothing done is shown as a plain ordered list.
-  const listOnly = !!plan && plan.current < 0 && !plan.done.some(Boolean);
+  const listOnly = !!plan && plan.current < 0 && !plan.active.some(Boolean) && !plan.done.some(Boolean);
   const rows = plan && !listOnly ? plan.rows : [];
   const kind: Kind = reports.length <= 1 ? 'single' : reports.every((r) => r.at === reports[0].at) ? 'flat' : 'normal';
   // Reports carry the Server's step snapshot: link each to its step by label.
@@ -95,7 +102,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
   };
   const stateFor = (i: number | null): StepState => {
     if (i === null || !plan) return 'later';
-    return plan.done[i] ? 'done' : i === plan.current ? state : 'later';
+    return plan.done[i] ? 'done' : plan.active[i] ? state : 'later';
   };
   const reportsFor = (i: number) => reports.filter((r) => stepOf(r) === i);
   const sameAt = (r: Report) => reports.filter((x) => x.at === r.at);
@@ -152,7 +159,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
   const dueAt = bar.message.v2?.progressDueAt;
   if (!last) {
     // No reports yet: the plan and the deadline still show, without anything to browse.
-    const current = plan && !listOnly && plan.current >= 0 ? plan.rows[plan.current] : '';
+    const current = plan && !listOnly ? plan.rows[plan.active.findIndex(Boolean)] ?? '' : '';
     return (
       <section class={`pw pw--none${rows.length ? '' : ' pw--empty'}`} data-state={state} aria-label="Progress">
         <Head bar={bar} state={state} reason={bar.blocked || current || ''} />
@@ -165,7 +172,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
               : (
                 <ul class="pw-static-steps">
                   {plan.rows.map((label, i) => (
-                    <li key={i} class={`pw-row--${stateFor(i)}`} aria-current={plan.current === i && !plan.done[i] ? 'step' : undefined}>
+                    <li key={i} class={`pw-row--${stateFor(i)}`} aria-current={plan.active[i] && !plan.done[i] ? 'step' : undefined}>
                       <span class="pw-mark"><Glyph name={stateFor(i)} /></span>{label}<span class="pw-sr">, {LABELS[stateFor(i)]}</span>
                     </li>
                   ))}
@@ -295,7 +302,8 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
   if (unplaced) {
     context = LABELS[s];
     headline = step === null ? '' : rows[step];
-    body = s === 'later' ? 'This step hasn’t started. Its position will appear with its first linked report.'
+    body = s === 'active' || s === 'blocked' ? 'This step’s updates weren’t linked to the plan. Browse the bar to explore reports by percentage.'
+      : s === 'later' ? 'This step hasn’t started. Its position will appear with its first linked report.'
       : observed && s === 'done' ? 'The plan moved past this step without a report naming it. Its percentage is unknown.'
       : 'This step is complete. Its updates weren’t linked to the plan. Browse the bar to explore reports by percentage.';
   } else {
@@ -427,7 +435,7 @@ export function ProgressWidget({ bar }: { bar: Bar }) {
       {hasRows && (
         <div class="pw-plan" role="group" aria-label="Plan">
           {rows.map((label, i) => (
-            <StepRow key={i} label={label} state={stateFor(i)} on={!latest && step === i} current={plan!.current === i && !plan!.done[i]}
+            <StepRow key={i} label={label} state={stateFor(i)} on={!latest && step === i} current={plan!.active[i] && !plan!.done[i]}
               points={reportsFor(i)} selected={unplaced ? null : selected} observed={observed}
               onChoose={() => { chooseStep(i); reveal.current = 'bar'; }} />
           ))}
