@@ -619,7 +619,8 @@ test('concurrent active steps spin independently and preserve report navigation 
   const steps = ['Prepare', 'Build', 'Review', 'Publish'];
   const progress = {
     percent: 60, stage: 'Review underway',
-    plan: { steps, current_step: 'Review', current_steps: ['Build', 'Review'], done_steps: ['Prepare'] },
+    // The Server makes the first active label the report snapshot's current_step.
+    plan: { steps, current_step: 'Review', current_steps: ['Review', 'Build'], done_steps: ['Prepare'] },
     segments: [
       { reported_percent: 30, width: 30, step: 'Build', plan_revision: 1, stage: 'Build underway' },
       { reported_percent: 60, width: 30, step: 'Review', plan_revision: 2, stage: 'Review underway' },
