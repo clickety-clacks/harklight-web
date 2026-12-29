@@ -91,6 +91,7 @@ export interface SharedItem {
 }
 
 export interface Terminal {
+  files?: FileRef[];
   answer_id?: string;
   speaker?: Speaker;
   state: TerminalState;
@@ -399,6 +400,7 @@ export function readTerminal(v: unknown): Terminal | null {
     state: o.state as TerminalState,
     at_ms: int(o.at_ms, 0) ?? 0,
     ...(answer ? { answer } : {}),
+    ...(Array.isArray(o.files) ? { files: readFiles(o.files) } : {}),
     ...(selections ? { selections } : {}),
     by_this_person: o.by_this_person === true,
     ...(speaker && answer_id ? { speaker, answer_id } : {}),

@@ -49,6 +49,7 @@ export function PlacedBody(p: {
   download: boolean;
   fileHref: (uploadId: string) => string | null;
   spaced?: boolean;
+  previews?: boolean;
   onRemove?: (index: number) => (() => void) | undefined;
 }) {
   const { picture } = useContext(InlineFiles)!;
@@ -56,7 +57,7 @@ export function PlacedBody(p: {
   const placedIds = new Set(p.files.filter((_, i) => placed.has(i)).map((file) => file.file_id));
 
   const row = (file: WireFile, i: number) => (
-    <FileRow key={`${i}\u0000${file.name}`} file={file} download={p.download} fileHref={p.fileHref} onRemove={p.onRemove?.(i)} />
+    <FileRow showPreview={p.previews && !placed.has(i)} key={`${i}\u0000${file.name}`} file={file} download={p.download} fileHref={p.fileHref} onRemove={p.onRemove?.(i)} />
   );
   const listed = p.listedFiles
     ? p.listedFiles.flatMap((file, i) => placedIds.has(file.file_id) ? [] : [row(file, i)])

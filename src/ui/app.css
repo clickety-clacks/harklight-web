@@ -2703,4 +2703,7 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
   justify-content: flex-end;
 }
 
+.answer-files { margin-block: 12px; }
+.answer-files .file { margin-block: 8px; }
+.file-preview { width: 88px; height: 72px; object-fit: contain; border-radius: 4px; }
 .inline-html { display: block; width: 100%; border: 0; margin: 20px 0; background: transparent; color-scheme: inherit; }

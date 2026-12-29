@@ -1,3 +1,5 @@
+import { AnswerFiles, pastedImages, useAnswerFiles } from './AnswerFiles';
+import { FileRow } from './FileRow';
 import { AnswerRadioGroup } from './AnswerRadioGroup';
 import type { Ui1Limits } from '../ui1/validate';
 import type { ComponentChildren } from 'preact';
@@ -17,7 +19,7 @@ import {
 import { acknowledged, type LocalAnswer } from '../state/store';
 import { barOf } from '../state/progress';
 import type { GroupAnswer } from '../v2/session';
-import { keyOf, type HeldMessage, type Json, type WireFile } from '../state/types';
+import { keyOf, type HeldMessage, type Json, type PickedFile, type WireFile } from '../state/types';
 import { compose, emptyDraft, summarize, terminalScene, type Draft } from '../ui1/form';
 import { Scene, SubmittedAnswer } from '../ui1/Ui1Form';
 import { submittedDraft } from '../ui1/submissions';
@@ -31,12 +33,12 @@ import type { ImportanceLine } from '../state/importance';
 import { ImportanceWords, type MarkWrite } from './QuietControl';
 import { UpdatePlaceholder } from './UpdatePlaceholder';
 
-export type AnswerChoice =
+export type AnswerChoice = { fileIds?: string[]; files?: PickedFile[] } & (
   | { kind: 'value'; choice: Choice; note?: string }
   | { kind: 'text'; choice: Choice; text: string }
   | { kind: 'no_comment' }
   | { kind: 'ui1'; answer: unknown; summary: string; draft: Draft }
-  | { kind: 'groups'; answers: GroupAnswer[]; summary: string; draft: GroupsDraft };
+  | { kind: 'groups'; answers: GroupAnswer[]; summary: string; draft: GroupsDraft });
 
 /** A grouped request's answers in progress: each question's pick, Other text and note. */
 export interface GroupsDraft {
@@ -49,11 +51,11 @@ const emptyGroups = (): GroupsDraft => ({ picks: {}, texts: {}, notes: {} });
 
 /** Only the currently open ordinary choice screen, across responsive remounts. */
 export interface ChoiceDraftMemory {
-  current?: { picked: string | null; text: string; note: string };
+  current?: { picked: string | null; text: string; note: string; files?: PickedFile[] };
 }
 
 export interface QuestionDraftMemory {
-  current?: { picked: string | null; text: string; note: string; form: Draft; groups: GroupsDraft };
+  current?: { picked: string | null; text: string; note: string; files?: PickedFile[]; form: Draft; groups: GroupsDraft };
 }
 
 export interface QuestionEditorHandle {
@@ -127,6 +129,7 @@ export function Detail(p: DetailProps) {
     : retained?.picked ?? null);
   const [text, setText] = useState(() => held?.text ?? retained?.text ?? '');
   const [note, setNote] = useState(() => held?.note ?? retained?.note ?? '');
+  const attachments = useAnswerFiles(held?.files ?? retained?.files);
   const [draft, setDraft] = useState<Draft>(() => (held?.control === 'form' && held.draft ? (held.draft as Draft) : saved?.form ?? emptyDraft()));
   const [groups, setGroups] = useState<GroupsDraft>(() => (held?.control === 'groups' && held.draft ? (held.draft as GroupsDraft) : saved?.groups ?? emptyGroups()));
   const [formError, setFormError] = useState<string | null>(null);
@@ -135,6 +138,11 @@ export function Detail(p: DetailProps) {
   // while sending, its done state once the Server confirms, or the failure mark with
   // Retry. No status lines.
   const local = p.local;
+  // Sending No comment discards these uploads. Clear the editor too, even
+  // when that send fails and the person goes on to choose another answer.
+  useLayoutEffect(() => {
+    if (local?.noComment) attachments.files.forEach(file => attachments.remove(file.id));
+  }, [local?.noComment, local?.operationKey]);
   const sending = local?.state === 'sending';
   const failed = local?.state === 'failed';
   const choose = (id: string | null) => {
@@ -165,15 +173,15 @@ export function Detail(p: DetailProps) {
   const open = canRespond && m.terminal === null && !answered && !seenDone && !ended;
   useLayoutEffect(() => {
     if (p.choiceDraft && form.kind === 'choices') {
-      p.choiceDraft.current = open && !held ? { picked, text, note } : undefined;
+      p.choiceDraft.current = open && !held ? { picked, text, note, files: attachments.files } : undefined;
     }
-  }, [p.choiceDraft, form.kind, open, held, picked, text, note]);
+  }, [p.choiceDraft, form.kind, open, held, picked, text, note, attachments.files]);
   // A line only when the reason is not already visible where they tapped:
   // once the message shows its own closed or retracted state, it says why.
   const refusalLine = refused && m.terminal === null ? (REFUSAL_TEXT[refused] ?? REFUSAL_TEXT.closed) : null;
   // Picking and typing stay open while the connection is down; only sending waits.
   const editable = open && !sending && !p.questionEditor?.locked && !p.questionEditor?.readOnly;
-  const canAnswer = editable && p.canAct;
+  const canAnswer = editable && p.canAct && !(p.attachments && attachments.busy);
   const control = held?.control ?? null;
   const statusOf = (id: string): Status => (control === id ? (sending ? 'sending' : 'failed') : null);
 
@@ -207,11 +215,12 @@ export function Detail(p: DetailProps) {
 
   const prepare = (): AnswerChoice | null => {
     // Frozen operations are retried by the owner; preparing never sends them anew.
-    if (!ready || !canAnswer || barRetry) return null;
-    if (picked === 'no_comment') return { kind: 'no_comment' };
+    if (!ready || !canAnswer || barRetry || (p.attachments && attachments.busy)) return null;
+    if (picked === 'no_comment') return { kind: 'no_comment', files: attachments.files };
+    const files = p.attachments ? { files: attachments.files, fileIds: attachments.files.map(f => f.file_id!) } : {};
     if (form.kind === 'groups') {
       const answers = form.groups.map((g) => groupAnswer(g, groups, !!form.choiceNotes));
-      return { kind: 'groups', answers, summary: groupLines(form.groups, answers.map((a) => ({ id: a.id, answer: answerOf(form.groups, a) }))).map((l) => l.text).join(' · '), draft: groups };
+      return { ...files, kind: 'groups', answers, summary: groupLines(form.groups, answers.map((a) => ({ id: a.id, answer: answerOf(form.groups, a) }))).map((l) => l.text).join(' · '), draft: groups };
     }
     if (form.kind === 'ui1' && !(form.reply && picked === form.reply.id)) {
       const c = compose(form.doc, draft);
@@ -220,13 +229,13 @@ export function Detail(p: DetailProps) {
         return null;
       }
       setFormError(null);
-      return { kind: 'ui1', answer: c.answer, summary: summarize(form.doc, draft), draft };
+      return { ...files, kind: 'ui1', answer: c.answer, summary: summarize(form.doc, draft), draft };
     }
-    if (pickedChoice?.kind === 'value') return { kind: 'value', choice: pickedChoice, ...(form.kind === 'choices' && form.choiceNotes ? { note } : {}) };
+    if (pickedChoice?.kind === 'value') return { ...files, kind: 'value', choice: pickedChoice, ...(form.kind === 'choices' && form.choiceNotes ? { note } : {}) };
     if (pickedChoice) {
       // A page can contain several editors. Read only this question's field.
       const typed = root.current?.querySelector<HTMLTextAreaElement>('.rc-pane')?.value ?? text;
-      if (typed.trim() !== '') return { kind: 'text', choice: pickedChoice, text: typed };
+      if (typed.trim() !== '') return { ...files, kind: 'text', choice: pickedChoice, text: typed };
     }
     return null;
   };
@@ -264,7 +273,7 @@ export function Detail(p: DetailProps) {
       .some(part => Object.values(part).some(value => typeof value === 'string' ? value.trim() !== '' : value !== undefined));
   useLayoutEffect(() => {
     if (!p.questionEditor) return;
-    p.questionEditor.memory.current = { picked, text, note, form: draft, groups };
+    p.questionEditor.memory.current = { picked, text, note, files: attachments.files, form: draft, groups };
     p.questionEditor.register({ entered, prepare });
   });
   const register = p.questionEditor?.register;
@@ -318,7 +327,8 @@ export function Detail(p: DetailProps) {
   );
 
   return (
-    <section ref={root} class={`detail type-${type}${noAck ? ' detail--progress' : ''}`} aria-label={visibleText(title(m))} data-screen>
+    <section ref={root} class={`detail type-${type}${noAck ? ' detail--progress' : ''}`} aria-label={visibleText(title(m))} data-screen
+      onPaste={e => { if (!p.attachments || !editable || !(e.target instanceof HTMLTextAreaElement)) return; const images = pastedImages(e); if (images.length) { e.preventDefault(); if (failed) p.onEdit(); attachments.add(images); } }}>
       {!p.questionEditor && <div class="detail-bar">
         <div class="bar-group">
           {p.onBack && (
@@ -422,6 +432,7 @@ export function Detail(p: DetailProps) {
               // The option-to-card morph is for one picked option; grouped and form answers say more than that.
               fromAnswer={form.kind === 'choices' ? fromAnswer : undefined}
               by={m.terminal?.speaker?.display_name}
+              files={p.attachments ? m.terminal?.files : undefined}
               note={m.terminal?.outcome?.note ?? kept?.note}
               text={noComment ? 'No comment' : (answeredText(m, kept?.label ?? null) ?? 'Answered')}
               picks={
@@ -437,6 +448,7 @@ export function Detail(p: DetailProps) {
             <AnsweredCard
               key={terminal.answer_id}
               by={terminal.speaker?.display_name}
+              files={p.attachments ? terminal.files : undefined}
               note={terminal.answer?.note}
               text={terminal.answer?.label ?? terminal.answer?.text ?? (terminal.answer?.kind === 'no_comment' ? 'No comment' : 'Answered')}
               picks={form.kind === 'groups' && terminal.answer?.kind === 'groups' && terminal.answer.groups?.length ? <GroupLines lines={groupLines(form.groups, terminal.answer.groups)} /> : undefined}
@@ -622,6 +634,7 @@ export function Detail(p: DetailProps) {
               )}
             </div>
           )}
+          {p.attachments && open && picked !== 'no_comment' && (picked || form.kind === 'groups' || form.kind === 'ui1' || attachments.files.length > 0) && <AnswerFiles {...attachments} add={files => { if (failed) p.onEdit(); attachments.add(files); }} remove={id => { if (failed) p.onEdit(); attachments.remove(id); }} disabled={!editable} />}
           {/* A closed custom form shows its declared closing scene, under the
               Answered or No comment card when there is one. */}
           {form.kind === 'ui1' && (m.terminal || answered) && !seenDone && !m.terminal?.retracted && (
@@ -821,7 +834,7 @@ const REFUSAL_TEXT: Record<string, string> = {
 };
 
 /** A confirmed answer: the check and what was answered, with no heading. */
-function AnsweredCard(p: { text: string; by?: string; note?: string; picks?: ComponentChildren; from?: { current: Snap | null }; fromAnswer?: { current: AnswerSnap | null } }) {
+function AnsweredCard(p: { files?: WireFile[]; text: string; by?: string; note?: string; picks?: ComponentChildren; from?: { current: Snap | null }; fromAnswer?: { current: AnswerSnap | null } }) {
   const card = useRef<HTMLDivElement>(null);
   // Only an answer given here grows out of what was picked; one already there
   // when the message opened is simply shown.
@@ -842,6 +855,7 @@ function AnsweredCard(p: { text: string; by?: string; note?: string; picks?: Com
       <span class="an-check" role="img" aria-label="Answered">
         <Icon name="check" />
       </span>
+      <div>
       {p.picks ? (
         <div class="an-text an-text--picks">
           {p.by && <div>{`Answered by ${p.by}`}</div>}
@@ -851,6 +865,8 @@ function AnsweredCard(p: { text: string; by?: string; note?: string; picks?: Com
       ) : (
         <div class="an-text">{text}{p.note && <div class="an-note">{p.note}</div>}</div>
       )}
+      {p.files?.map(f => <FileRow showPreview key={f.file_id} file={f} download fileHref={() => null} />)}
+      </div>
     </div>
   );
 }

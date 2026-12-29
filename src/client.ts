@@ -43,7 +43,9 @@ export interface ClientSession {
   /** Clear completed: dismiss these Progress bars. */
   dismissProgressAll?(ms: HeldMessage[]): Promise<boolean>;
   readConversation(m: HeldMessage): void;
-  answer(m: HeldMessage, value: Json, label: string | null, opts?: { seen?: boolean; control: string; text?: string; note?: string; draft?: unknown; groups?: import('./v2/session').GroupAnswer[] }): Promise<void>;
+  answer(m: HeldMessage, value: Json, label: string | null, opts?: { seen?: boolean; control: string; text?: string; note?: string; fileIds?: string[]; files?: ChatSend['files']; draft?: unknown; groups?: import('./v2/session').GroupAnswer[] }): Promise<void>;
+  discardFile?(key: string): void;
+  stageFile?(file: Blob, name: string, key: string): Promise<string>;
   noComment(m: HeldMessage): Promise<void>;
   retryAnswer(key: string): void | Promise<void>;
   editFailedAnswer(key: string): void;

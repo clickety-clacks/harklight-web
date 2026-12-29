@@ -1,3 +1,4 @@
+import { DiscardFile, StageFile, pastedImages } from './AnswerFiles';
 import { Markdown } from './Markdown';
 import { useDateBoundary } from './useDateBoundary';
 import { chatTime, chatTimedOut, viaSuffix } from '../state/message';
@@ -153,12 +154,12 @@ function ConversationTurn(p: {
       data-turn={turn.id} data-seq={isIncomingReply(turn) && turn.seq !== null ? turn.seq : undefined}>
       <span class="who">{mine ? 'You' : whoLabel(turn, p.sender)}{turn.postedAt != null && <span class="when">{` · ${chatTime(turn.postedAt)}`}</span>}</span>
       {parts ? (
-        <PlacedBody parts={parts} textClass="turn-text" files={turn.files} download={p.attachments} fileHref={p.fileHref} />
+        <PlacedBody previews parts={parts} textClass="turn-text" files={turn.files} download={p.attachments} fileHref={p.fileHref} />
       ) : (
         <>
           <span class="turn-text"><Markdown text={turn.text} attachments={on} /></span>
           {turn.files.map((f, i) => (
-            <FileRow key={`${i}\u0000${f.name}`} file={f} download={p.attachments} fileHref={p.fileHref} />
+            <FileRow showPreview key={`${i}\u0000${f.name}`} file={f} download={p.attachments} fileHref={p.fileHref} />
           ))}
         </>
       )}
@@ -262,6 +263,11 @@ export function Chat(p: ChatProps) {
     setFilesState(f);
     save({ ...draft.current, files: f });
   };
+  const stageFile = useContext(StageFile);
+  const discardFile = useContext(DiscardFile);
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const staging = files.some(file => file.staged && !file.file_id);
   const [error, setError] = useState<string | null>(null);
   const inline = !!useContext(InlineFiles) && p.attachments;
   const picker = useRef<HTMLInputElement>(null);
@@ -409,13 +415,14 @@ export function Chat(p: ChatProps) {
 
   const removeFile = (index: number) => {
     if (inline) setText(removeRefs(field.current?.value ?? text, index + 1));
+    discardFile?.(files[index].id);
     setFiles(files.filter((_, i) => i !== index));
   };
 
   const submit = () => {
     // Read the field itself: a fast Enter can arrive before the re-render.
     const body = field.current?.value ?? text;
-    if (!p.canSend || (body.trim() === '' && files.length === 0)) return;
+    if (!p.canSend || staging || (body.trim() === '' && files.length === 0)) return;
     sendScroll.current = true; // sending takes the view to the bottom
     // The field as it is now: the sent bubble grows out of it.
     sentFrom.current = { snap: snap(field.current, body), seen: new Set(pending.map((s) => s.op_id)) };
@@ -425,17 +432,45 @@ export function Chat(p: ChatProps) {
     setError(null);
   };
 
+  const overCap = (file: File) => {
+    if (p.uploadCap === null || file.size <= p.uploadCap) return false;
+    setError(`${file.name} is larger than the ${formatSize(p.uploadCap)} limit. Nothing was sent.`);
+    return true;
+  };
+  const upload = (picked: PickedFile) => {
+    if (!stageFile) return;
+    void stageFile(picked.file, picked.name, picked.id).then(file_id => {
+      if (!live.current) return;
+      setFiles(draft.current.files.map(f => f.id === picked.id ? { ...f, file_id } : f));
+    }).catch(e => {
+      if (!live.current) return;
+      setFiles(draft.current.files.filter(f => f.id !== picked.id));
+      setError(e instanceof Error ? e.message : 'File could not be uploaded.');
+    });
+  };
+  useEffect(() => { p.draft.files.filter(f => f.staged && !f.file_id).forEach(upload); }, []);
+
   const pick = (list: FileList | null) => {
     if (!list) return;
     const next = [...files];
     for (const f of Array.from(list)) {
-      if (p.uploadCap !== null && f.size > p.uploadCap) {
-        setError(`${f.name} is larger than the ${formatSize(p.uploadCap)} limit. Nothing was sent.`);
-        continue;
-      }
+      if (overCap(f)) continue;
       next.push({ id: crypto.randomUUID(), name: uniqueName(f.name, next), size: f.size, file: f });
     }
     setFiles(next);
+  };
+
+  const paste = (event: ClipboardEvent) => {
+    if (!p.attachments || !stageFile) return;
+    const images = pastedImages(event);
+    if (!images.length) return;
+    event.preventDefault();
+    for (const file of images) {
+      if (overCap(file)) continue;
+      const picked = { id: crypto.randomUUID(), name: uniqueName(file.name, draft.current.files), size: file.size, file, staged: true };
+      setFiles([...draft.current.files, picked]);
+      upload(picked);
+    }
   };
 
   return (
@@ -521,6 +556,7 @@ export function Chat(p: ChatProps) {
                 <FileRow
                   key={f.id}
                   file={{ name: f.name, size: f.size }}
+                  preview={f.file}
                   download={false}
                   fileHref={p.fileHref}
                   onPlace={inline ? () => place(i) : undefined}
@@ -560,6 +596,7 @@ export function Chat(p: ChatProps) {
             )}
             <textarea
               ref={field}
+              onPaste={paste}
               class="compose-field"
               rows={1}
               placeholder="Write a message…"
@@ -573,7 +610,7 @@ export function Chat(p: ChatProps) {
                 }
               }}
             />
-            <button type="submit" class="square square--send" aria-label="Send message" disabled={!p.canSend || (text.trim() === '' && files.length === 0)}>
+            <button type="submit" class="square square--send" aria-label="Send message" disabled={!p.canSend || staging || (text.trim() === '' && files.length === 0)}>
               <Icon name="send" />
             </button>
           </form>

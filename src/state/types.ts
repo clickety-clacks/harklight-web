@@ -44,6 +44,7 @@ export interface AnswerOutcome {
 }
 
 export interface Terminal {
+  files?: WireFile[];
   speaker?: import('../v2/wire').Speaker;
   answerId?: string;
   state: LifecycleState;
@@ -185,6 +186,9 @@ export interface ChatSend {
 }
 
 export interface PickedFile {
+  /** Uploaded before send (clipboard images); resume staging after a remount. */
+  staged?: boolean;
+  file_id?: string;
   id: string;
   name: string;
   size: number;
