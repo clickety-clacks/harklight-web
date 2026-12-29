@@ -102,6 +102,8 @@ export interface Message {
   /** Percent and stage of a Progress message. */
   progress?: { percent: number; stage: string };
   files?: { name: string; bytes: Buffer }[];
+  /** Self-contained HTML the person sees in place of the body (features.message_html). */
+  html?: string;
 }
 
 /** One enrolled identity driven through the real harklight-agent. */
@@ -134,6 +136,7 @@ export class Client {
     const args = ['send', '--session', 'new', '--sender-id', `app:e2e/${from.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
       '--display-name', from, '--type', m.type ?? 'request', '--title', m.title];
     if (m.body) args.push('--body', m.body);
+    if (m.html !== undefined) args.push('--html', m.html);
     if (m.kind) args.push('--kind', m.kind);
     if (m.importance) args.push('--importance', m.importance);
     if (m.thread) args.push('--thread', m.thread);
