@@ -11,6 +11,7 @@ export const DownloadBytes = createContext<((id: string) => Promise<ArrayBuffer>
 export function FileRow(p: {
   file: WireFile;
   preview?: Blob;
+  showPreview?: boolean;
   download: boolean;
   fileHref: (uploadId: string) => string | null;
   onRemove?: () => void;
@@ -27,12 +28,12 @@ export function FileRow(p: {
     let url: string | undefined;
     setPreview(null);
     const show = (blob: Blob) => { if (live) { url = URL.createObjectURL(blob); setPreview(url); } };
-    if (image) {
+    if (image && (p.showPreview || p.preview)) {
       if (p.preview) show(p.preview);
       else if (p.download && f.file_id) void downloadBytes?.(f.file_id)?.then(bytes => show(new Blob([bytes], { type: imageType ?? undefined }))).catch(() => {});
     }
     return () => { live = false; if (url) URL.revokeObjectURL(url); };
-  }, [p.preview, p.download, f.file_id, f.content_type]);
+  }, [p.preview, p.showPreview, p.download, f.file_id, f.content_type]);
   const [failed, setFailed] = useState(false);
   const download = () => {
     const pending = f.file_id && downloadBytes?.(f.file_id);

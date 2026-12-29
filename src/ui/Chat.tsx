@@ -154,12 +154,12 @@ function ConversationTurn(p: {
       data-turn={turn.id} data-seq={isIncomingReply(turn) && turn.seq !== null ? turn.seq : undefined}>
       <span class="who">{mine ? 'You' : whoLabel(turn, p.sender)}{turn.postedAt != null && <span class="when">{` · ${chatTime(turn.postedAt)}`}</span>}</span>
       {parts ? (
-        <PlacedBody parts={parts} textClass="turn-text" files={turn.files} download={p.attachments} fileHref={p.fileHref} />
+        <PlacedBody previews parts={parts} textClass="turn-text" files={turn.files} download={p.attachments} fileHref={p.fileHref} />
       ) : (
         <>
           <span class="turn-text"><Markdown text={turn.text} attachments={on} /></span>
           {turn.files.map((f, i) => (
-            <FileRow key={`${i}\u0000${f.name}`} file={f} download={p.attachments} fileHref={p.fileHref} />
+            <FileRow showPreview key={`${i}\u0000${f.name}`} file={f} download={p.attachments} fileHref={p.fileHref} />
           ))}
         </>
       )}

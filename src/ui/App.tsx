@@ -928,7 +928,7 @@ function AccountApp(props: AppProps) {
   );
 
   if (config.flags.waitingQuestions && showQuestions && questionDrafts.current) {
-    return <StageFile.Provider value={(file, name, key) => session.stageFile!(file, name, key)}><InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={inlineFiles && ((id: string) => session.downloadBytes?.(id))}>
+    return <StageFile.Provider value={(file, name, key) => session.stageFile!(file, name, key)}><InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={(id: string) => session.downloadBytes?.(id)}>
       <QuestionsPage state={s} store={store} session={session} memory={questionDrafts.current}
         notice={notificationNotice} close={() => history.back()} phone={phone} attachments={config.flags.attachments}
         answerForms={config.flags.answerForms} imageUrl={imageUrl} ui1Limits={s.fileLimits?.ui1} />

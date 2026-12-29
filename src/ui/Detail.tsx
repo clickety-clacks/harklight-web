@@ -862,7 +862,7 @@ function AnsweredCard(p: { files?: WireFile[]; text: string; by?: string; note?:
       ) : (
         <div class="an-text">{text}{p.note && <div class="an-note">{p.note}</div>}</div>
       )}
-      {p.files?.map(f => <FileRow key={f.file_id} file={f} download fileHref={() => null} />)}
+      {p.files?.map(f => <FileRow showPreview key={f.file_id} file={f} download fileHref={() => null} />)}
       </div>
     </div>
   );
