@@ -8,7 +8,7 @@ test('a message with inline HTML shows it in an isolated frame, with the body as
   leaveOutIf(!(await me.json()).features?.message_html, 'This Server does not keep message HTML (features.message_html)');
 
   const sent = await agent.send({
-    title: 'Quarterly chart', body: 'Fallback body text', type: 'fyi',
+    title: 'Quarterly chart', body: 'Fallback body text',
     html: `<h3>Interactive chart</h3><button onclick="document.querySelector('output').textContent='Clicked'">Run widget</button><output>Ready</output>
       <p id="net"></p><script>fetch('https://example.invalid/x').then(() => net.textContent = 'open', () => net.textContent = 'blocked');</script>`,
   });
@@ -31,7 +31,7 @@ test('a message with inline HTML shows it in an isolated frame, with the body as
 test('a message without HTML still shows its body', { tag: ['@inbox'] }, async ({ page, world }) => {
   const agent = await world.agent('Report builder');
   await world.signIn(page);
-  const sent = await agent.send({ title: 'Plain note', body: 'Just **text**', type: 'fyi' });
+  const sent = await agent.send({ title: 'Plain note', body: 'Just **text**' });
   await page.getByTestId('row').filter({ hasText: sent.title }).click();
   await expect(page.locator('.detail .msg-body strong')).toHaveText('text');
   await expect(page.locator('.inline-html')).toHaveCount(0);
