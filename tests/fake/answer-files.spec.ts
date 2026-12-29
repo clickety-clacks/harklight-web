@@ -212,3 +212,20 @@ test('shared Request answer displays files and downloads shared file handles in 
   expect(requests.length).toBeGreaterThanOrEqual(2);
   expect(requests.every(features => features === 'shared_messages')).toBe(true);
 });
+
+test('a failed No comment clears discarded files before a later choice', async ({ page }) => {
+  await open(page);
+  await page.getByRole('radio', { name: /^Hotel Avenida/ }).click();
+  await paste(page, 'Add a note');
+  await staged(page);
+  await control(page, 'fail-answers', { on: true });
+  await page.getByRole('radio', { name: 'No comment', exact: true }).click();
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  await page.getByRole('radio', { name: /^Hotel Avenida/ }).click();
+  await expect(page.locator('.answer-files .file')).toHaveCount(0);
+  await control(page, 'fail-answers', { on: false });
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.getByTestId('answered')).toContainText('Hotel Avenida');
+  expect((await control(page, 'state')).answerFrames.at(-1).body).not.toHaveProperty('file_ids');
+});

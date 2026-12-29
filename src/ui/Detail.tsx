@@ -138,6 +138,11 @@ export function Detail(p: DetailProps) {
   // while sending, its done state once the Server confirms, or the failure mark with
   // Retry. No status lines.
   const local = p.local;
+  // Sending No comment discards these uploads. Clear the editor too, even
+  // when that send fails and the person goes on to choose another answer.
+  useLayoutEffect(() => {
+    if (local?.noComment) attachments.files.forEach(file => attachments.remove(file.id));
+  }, [local?.noComment, local?.operationKey]);
   const sending = local?.state === 'sending';
   const failed = local?.state === 'failed';
   const choose = (id: string | null) => {
