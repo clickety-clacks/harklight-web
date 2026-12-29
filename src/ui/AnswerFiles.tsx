@@ -1,4 +1,4 @@
-import { createContext } from 'preact';
+import { createContext, type ComponentChildren } from 'preact';
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import type { PickedFile } from '../state/types';
 import { FileRow } from './FileRow';
@@ -50,12 +50,15 @@ export function useAnswerFiles(initial: PickedFile[] = []) {
   return { files, add, error, busy: files.some(f => !f.file_id), remove: (id: string) => { discard?.(id); update(current.current.filter(f => f.id !== id)); } };
 }
 
-export function AnswerFiles(p: { files: PickedFile[]; disabled: boolean; busy: boolean; error: string | null; add: (files: File[]) => void; remove: (id: string) => void }) {
+export function AnswerFiles(p: { children?: ComponentChildren; files: PickedFile[]; disabled: boolean; busy: boolean; error: string | null; add: (files: File[]) => void; remove: (id: string) => void }) {
   const picker = useRef<HTMLInputElement>(null);
-  return <div class="answer-files">
-    <button type="button" class="tool" disabled={p.disabled} aria-label="Attach a file to answer" onClick={() => picker.current?.click()}><Icon name="plus" />Attach a file</button>
+  return <div class={`answer-files${p.children ? ' answer-files--field' : ''}${p.files.length ? ' answer-files--attached' : ''}`}>
+    {p.children}
+    <button type="button" class="tool answer-files-picker" disabled={p.disabled} aria-label="Attach a file to answer" title="Attach a file to answer" onClick={() => picker.current?.click()}><Icon name="paperclip" /></button>
     <input ref={picker} type="file" multiple hidden disabled={p.disabled} onChange={e => { p.add(Array.from(e.currentTarget.files ?? [])); e.currentTarget.value = ''; }} />
-    {p.files.map(file => <FileRow key={file.id} file={file} preview={file.file} download={false} fileHref={() => null} onRemove={p.disabled ? undefined : () => p.remove(file.id)} />)}
+    {p.files.length > 0 && <div class="answer-files-list">
+      {p.files.map(file => <FileRow key={file.id} file={file} preview={file.file} download={false} fileHref={() => null} onRemove={p.disabled ? undefined : () => p.remove(file.id)} />)}
+    </div>}
     {p.busy && <small role="status">Uploading files…</small>}
     {p.error && <p role="alert">{p.error}</p>}
   </div>;

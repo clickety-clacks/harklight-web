@@ -21,6 +21,7 @@ export const ICONS: Record<string, { viewBox: string; body: string }> = {
   'flag-fill': { viewBox: '0 0 24 24', body: `<path d="M5 21V4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M5 5h12l-2.6 4.5L17 14H5Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>` },
   'check': { viewBox: '0 0 24 24', body: `<path d="m4.5 12.8 4.8 4.8L19.5 6.8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` },
   'gear': { viewBox: '0 0 24 24', body: `<circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v2.6m0 13.2v2.6M2.8 12h2.6m13.2 0h2.6M5.5 5.5l1.8 1.8m9.4 9.4 1.8 1.8m0-13-1.8 1.8m-9.4 9.4-1.8 1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>` },
+  'paperclip': fineStroke('m8 12 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l8-8m-5 12 8-8'),
   'plus': { viewBox: '0 0 24 24', body: `<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>` },
   'send': { viewBox: '0 0 24 24', body: `<path d="M12 19.5v-15m-6 6 6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` },
   'ext': { viewBox: '0 0 24 24', body: `<path d="M13 5h6v6m0-6-8.5 8.5M10 6H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` },

@@ -14,6 +14,9 @@ const question = async (world: World): Promise<Sent> =>
   (await world.agent()).send({ title, choices: [{ id: 'yes', label: 'Yes' }] });
 const open = (page: Page) => page.getByTestId('row').filter({ hasText: title }).first().click();
 const terminal = async (sent: Sent) => (await sent.by.message(sent)).terminal;
+type Box = { x: number; y: number; width: number; height: number };
+const box = async (loc: ReturnType<Page['locator']>): Promise<Box> => (await loc.boundingBox()) as Box;
+const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const paste = (page: Page, label: string) =>
   page.getByRole('textbox', { name: label, exact: true }).evaluate((el, bytes) => {
     const clipboardData = new DataTransfer();
@@ -41,9 +44,43 @@ test('a choice with a note and a picked image reaches the agent and shows after 
   await world.signIn(page);
   await open(page);
   await page.getByRole('radio', { name: 'Yes', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Add a note' }).fill('See the photo');
-  await page.locator('.answer-files input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png });
-  await expect(page.locator('.answer-files img')).toBeVisible();
+  const note = page.getByRole('textbox', { name: 'Add a note' });
+  await note.fill('See the photo');
+  const field = page.locator('.answer-files').filter({ has: note });
+  const clip = field.getByRole('button', { name: 'Attach a file to answer' });
+  // No files yet: no attachments row, and an icon-only paperclip floats inside the field's bottom right.
+  await expect(field.locator('.answer-files-list')).toHaveCount(0);
+  await expect(clip).toHaveText('');
+  const emptyField = await box(field);
+  const emptyClip = await box(clip);
+  expect(emptyClip.x + emptyClip.width).toBeLessThanOrEqual(emptyField.x + emptyField.width);
+  expect(emptyField.x + emptyField.width - (emptyClip.x + emptyClip.width)).toBeLessThan(24);
+  expect(emptyField.y + emptyField.height - (emptyClip.y + emptyClip.height)).toBeLessThan(24);
+  expect(emptyClip.y).toBeGreaterThanOrEqual(emptyField.y);
+  const emptyNote = await box(note);
+  const paddingRight = await note.evaluate((el) => parseFloat(getComputedStyle(el).paddingRight));
+  // Text avoids the paperclip: the text area's content box ends before the button begins.
+  expect(emptyNote.x + emptyNote.width - paddingRight).toBeLessThanOrEqual(emptyClip.x);
+  await field.locator('input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png });
+  await expect(field.locator('img')).toBeVisible();
+  // Attached: the file row is inside the same field, with no border between it and the text, and the paperclip stays bottom right clear of both.
+  const list = field.locator('.answer-files-list');
+  await expect(list).toHaveCount(1);
+  const [fieldBox, clipBox, noteBox, listBox, rowBox] = [await box(field), await box(clip), await box(note), await box(list), await box(field.locator('.file').first())];
+  expect(fieldBox.height).toBeGreaterThan(emptyField.height);
+  for (const inner of [noteBox, listBox, rowBox]) {
+    expect(inner.x).toBeGreaterThanOrEqual(fieldBox.x);
+    expect(inner.y + inner.height).toBeLessThanOrEqual(fieldBox.y + fieldBox.height + 1);
+  }
+  expect(listBox.y).toBeGreaterThanOrEqual(noteBox.y + noteBox.height - 1);
+  expect(await note.evaluate((el) => getComputedStyle(el).borderBottomWidth)).toBe('0px');
+  expect(await list.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('0px');
+  expect(clipBox.x + clipBox.width).toBeLessThanOrEqual(fieldBox.x + fieldBox.width);
+  expect(fieldBox.x + fieldBox.width - (clipBox.x + clipBox.width)).toBeLessThan(24);
+  expect(fieldBox.y + fieldBox.height - (clipBox.y + clipBox.height)).toBeLessThan(24);
+  expect(overlaps(clipBox, rowBox)).toBe(false);
+  expect(overlaps(clipBox, { ...noteBox, width: noteBox.width - paddingRight })).toBe(false);
+  expect(clipBox.x).toBeGreaterThanOrEqual(noteBox.x + noteBox.width - paddingRight);
   await page.getByRole('button', { name: 'Send answer' }).click();
   await expect(page.getByTestId('answered')).toContainText('See the photo');
   await expect(page.getByTestId('answered').getByRole('img', { name: 'photo.png', exact: true })).toBeVisible();
