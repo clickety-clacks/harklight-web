@@ -1,4 +1,4 @@
-import { StageFile } from './AnswerFiles';
+import { DiscardFile, StageFile } from './AnswerFiles';
 import { ThreadList, threadMembers, type ThreadScope } from './ThreadList';
 import { DownloadBytes } from './FileRow';
 import { InlineFiles } from './PlacedBody';
@@ -294,6 +294,9 @@ function AccountApp(props: AppProps) {
   // Detail changes parent at the phone boundary. Keep only its current choice
   // draft here; navigation or a new request revision starts a fresh one.
   const choiceDraft = useMemo<ChoiceDraftMemory>(() => ({}), [page, selected, message?.revision]);
+  useEffect(() => () => {
+    for (const file of choiceDraft.current?.files ?? []) session.discardFile?.(file.id);
+  }, [choiceDraft, session]);
   const oneWay = !!message && isProcessNotice(message);
   // Chat closes on the clock with no Server event: re-render when it does.
   const [closedTick, setClosedTick] = useState(0);
@@ -928,12 +931,12 @@ function AccountApp(props: AppProps) {
   );
 
   if (config.flags.waitingQuestions && showQuestions && questionDrafts.current) {
-    return <StageFile.Provider value={(file, name, key) => session.stageFile!(file, name, key)}><InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={(id: string) => session.downloadBytes?.(id)}>
+    return <DiscardFile.Provider value={key => session.discardFile?.(key)}><StageFile.Provider value={(file, name, key) => session.stageFile!(file, name, key)}><InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={(id: string) => session.downloadBytes?.(id)}>
       <QuestionsPage state={s} store={store} session={session} memory={questionDrafts.current}
         notice={notificationNotice} close={() => history.back()} phone={phone} attachments={config.flags.attachments}
         answerForms={config.flags.answerForms} imageUrl={imageUrl} ui1Limits={s.fileLimits?.ui1} />
       {showUrlNotice}
-    </DownloadBytes.Provider></InlineFiles.Provider></StageFile.Provider>;
+    </DownloadBytes.Provider></InlineFiles.Provider></StageFile.Provider></DiscardFile.Provider>;
   }
 
   const sender = message ? senderLabel(message) : '';
@@ -1085,7 +1088,7 @@ function AccountApp(props: AppProps) {
   const downloadBytes = (id: string) => session.downloadBytes?.(id);
 
   return (
-    <StageFile.Provider value={(file, name, key) => session.stageFile!(file, name, key)}><InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={downloadBytes}>
+    <DiscardFile.Provider value={key => session.discardFile?.(key)}><StageFile.Provider value={(file, name, key) => session.stageFile!(file, name, key)}><InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={downloadBytes}>
       <div class={`app app--${layout}${chatVisible && panel ? ' app--chat' : ''}`}>
         <div class="phone-inbox-preserved" hidden={phone && (!!message || !!fyiList || !!progressList)}>{inboxPane}</div>
         <div class="main-col">
@@ -1108,7 +1111,7 @@ function AccountApp(props: AppProps) {
         {!modal && showUrlNotice}
         {firstAgentPrompt}
       </div>
-    </DownloadBytes.Provider></InlineFiles.Provider></StageFile.Provider>
+    </DownloadBytes.Provider></InlineFiles.Provider></StageFile.Provider></DiscardFile.Provider>
   );
 }
 

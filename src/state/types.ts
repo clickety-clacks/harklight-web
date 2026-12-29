@@ -186,6 +186,8 @@ export interface ChatSend {
 }
 
 export interface PickedFile {
+  /** Uploaded before send (clipboard images); resume staging after a remount. */
+  staged?: boolean;
   file_id?: string;
   id: string;
   name: string;

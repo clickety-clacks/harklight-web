@@ -161,6 +161,8 @@ export class V2Session {
   /** A GET /v2/me poll for the end of a pause is scheduled. */
   private pausePolling = false;
   private queues = new Map<string, Promise<void>>();
+  /** Pre-submit uploads shared by draft editors across remounts. */
+  private stagedFiles = new Map<string, { promise: Promise<string>; handle?: string; used: boolean; discarded: boolean }>();
   /** Files of a chat send: their upload keys and, once uploaded, their ids. */
   private chatFiles = new Map<string, { keys: Map<string, string>; ids: Map<string, string> }>();
   /** Chat sends with no response yet, resent with the same key once the feed is back. */
@@ -254,6 +256,7 @@ export class V2Session {
   }
 
   stop(): void | Promise<void> {
+    for (const [key, file] of this.stagedFiles) if (!file.used) this.discardFile(key);
     this.stopped = true;
     this.left = true;
     this.closeFeed();
@@ -1299,6 +1302,7 @@ export class V2Session {
       if (this.store.state.choiceNotes && opts.note?.trim()) body.comment = opts.note.trim();
     }
     if (opts.fileIds?.length) body.file_ids = opts.fileIds;
+    for (const file of opts.files ?? []) { const staged = this.stagedFiles.get(file.id); if (staged) staged.used = true; }
     await this.sendAnswer(m, body, { label, seen: opts.seen ?? false, noComment: false, control: opts.control, text: opts.text, note: opts.note?.trim(), draft: opts.draft, files: opts.files });
   }
 
@@ -1444,7 +1448,30 @@ export class V2Session {
   // ---------- chat ----------
 
   /** Stage bytes using the same upload protocol for answers and Chat. */
-  async stageFile(file: Blob, name: string, key: string, chatKey?: string): Promise<string> {
+  stageFile(file: Blob, name: string, key: string, chatKey?: string): Promise<string> {
+    const held = this.stagedFiles.get(key);
+    if (held) return held.promise;
+    const entry: { promise: Promise<string>; handle?: string; used: boolean; discarded: boolean } = {
+      promise: Promise.resolve(''), used: !!chatKey, discarded: false,
+    };
+    entry.promise = this.uploadFile(file, name, key, chatKey).then(handle => {
+      entry.handle = handle;
+      if (entry.discarded) this.discardUpload(handle);
+      return handle;
+    }).catch(error => { this.stagedFiles.delete(key); throw error; });
+    this.stagedFiles.set(key, entry);
+    return entry.promise;
+  }
+
+  /** Removing a pending file also discards its handle if the upload finishes later. */
+  discardFile(key: string): void {
+    const staged = this.stagedFiles.get(key);
+    if (!staged || staged.discarded) return;
+    staged.discarded = true;
+    if (staged.handle) this.discardUpload(staged.handle);
+  }
+
+  private async uploadFile(file: Blob, name: string, key: string, chatKey?: string): Promise<string> {
     const up: FrozenWrite = { type: 'v2', op: 'file', method: 'POST', path: '/files', body: null, key };
     const r = await this.write(up, { bytes: file, name }, chatKey);
     const created = readFileCreated(r.body);
@@ -1458,7 +1485,8 @@ export class V2Session {
     const key = keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id });
     if (!canStartChatSend(this.store.state.messages.get(key))) return;
     const send: ChatSend = { op_id: newKey(), key, revision: m.revision, text, files, state: 'sending' };
-    this.chatFiles.set(send.op_id, { keys: new Map(files.map((f) => [f.id, newKey()])), ids: new Map() });
+    for (const file of files) { const staged = this.stagedFiles.get(file.id); if (staged) staged.used = true; }
+    this.chatFiles.set(send.op_id, { keys: new Map(files.map((f) => [f.id, f.staged ? f.id : newKey()])), ids: new Map() });
     this.store.update((s) => {
       s.chatSends.push(send);
       wantThread(s, key);
@@ -1529,7 +1557,7 @@ export class V2Session {
         for (const f of send.files) {
           if (files.ids.has(f.id)) continue;
           let k = files.keys.get(f.id);
-          if (!k) files.keys.set(f.id, (k = newKey()));
+          if (!k) files.keys.set(f.id, (k = f.staged ? f.id : newKey()));
           const handle = f.file_id ?? await this.stageFile(f.file, f.name, k, send.key);
           if (!this.chatFiles.has(send.op_id)) {
             this.discardUpload(handle);

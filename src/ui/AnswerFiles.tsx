@@ -6,6 +6,8 @@ import { Icon } from './Icon';
 
 export const StageFile = createContext<((file: Blob, name: string, key: string) => Promise<string>) | undefined>(undefined);
 
+export const DiscardFile = createContext<((key: string) => void) | undefined>(undefined);
+
 export function pastedImages(event: ClipboardEvent): File[] {
   return Array.from(event.clipboardData?.items ?? [])
     .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
@@ -15,6 +17,9 @@ export function pastedImages(event: ClipboardEvent): File[] {
 /** Answer files are staged as soon as picked, including images from paste. */
 export function useAnswerFiles(initial: PickedFile[] = []) {
   const stage = useContext(StageFile);
+  const discard = useContext(DiscardFile);
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const [files, setFiles] = useState<PickedFile[]>(initial);
   const current = useRef(files);
   const [error, setError] = useState<string | null>(null);
@@ -22,8 +27,10 @@ export function useAnswerFiles(initial: PickedFile[] = []) {
   const upload = (picked: PickedFile) => {
     if (!stage) return;
     void stage(picked.file, picked.name, picked.id).then(file_id => {
+      if (!live.current) return;
       update(current.current.map(f => f.id === picked.id ? { ...f, file_id } : f));
     }).catch(e => {
+      if (!live.current) return;
       update(current.current.filter(f => f.id !== picked.id));
       setError(e instanceof Error ? e.message : 'File could not be uploaded. Try attaching it again.');
     });
@@ -40,7 +47,7 @@ export function useAnswerFiles(initial: PickedFile[] = []) {
       upload(next);
     }
   };
-  return { files, add, error, busy: files.some(f => !f.file_id), remove: (id: string) => update(current.current.filter(f => f.id !== id)) };
+  return { files, add, error, busy: files.some(f => !f.file_id), remove: (id: string) => { discard?.(id); update(current.current.filter(f => f.id !== id)); } };
 }
 
 export function AnswerFiles(p: { files: PickedFile[]; disabled: boolean; busy: boolean; error: string | null; add: (files: File[]) => void; remove: (id: string) => void }) {

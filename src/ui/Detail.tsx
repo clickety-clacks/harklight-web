@@ -211,7 +211,7 @@ export function Detail(p: DetailProps) {
   const prepare = (): AnswerChoice | null => {
     // Frozen operations are retried by the owner; preparing never sends them anew.
     if (!ready || !canAnswer || barRetry || (p.attachments && attachments.busy)) return null;
-    if (picked === 'no_comment') return { kind: 'no_comment' };
+    if (picked === 'no_comment') return { kind: 'no_comment', files: attachments.files };
     const files = p.attachments ? { files: attachments.files, fileIds: attachments.files.map(f => f.file_id!) } : {};
     if (form.kind === 'groups') {
       const answers = form.groups.map((g) => groupAnswer(g, groups, !!form.choiceNotes));
@@ -323,9 +323,7 @@ export function Detail(p: DetailProps) {
 
   return (
     <section ref={root} class={`detail type-${type}${noAck ? ' detail--progress' : ''}`} aria-label={visibleText(title(m))} data-screen
-      onPaste={e => { if (!p.attachments || !editable || !(e.target instanceof HTMLTextAreaElement)) return; const images = pastedImages(e); if (images.length) { e.preventDefault(); if (failed) p.onEdit(); attachments.add(images); } }}
-      onDragOver={e => { if (p.attachments && editable && e.dataTransfer?.types.includes('Files')) e.preventDefault(); }}
-      onDrop={e => { if (p.attachments && editable && e.dataTransfer?.files.length) { e.preventDefault(); if (failed) p.onEdit(); attachments.add(Array.from(e.dataTransfer.files)); } }}>
+      onPaste={e => { if (!p.attachments || !editable || !(e.target instanceof HTMLTextAreaElement)) return; const images = pastedImages(e); if (images.length) { e.preventDefault(); if (failed) p.onEdit(); attachments.add(images); } }}>
       {!p.questionEditor && <div class="detail-bar">
         <div class="bar-group">
           {p.onBack && (
