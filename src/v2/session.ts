@@ -1280,7 +1280,7 @@ export class V2Session {
     m: HeldMessage,
     value: Json,
     label: string | null,
-    opts: { seen?: boolean; control: string; text?: string; note?: string; draft?: unknown; groups?: GroupAnswer[] } = { control: 'choice' },
+    opts: { seen?: boolean; control: string; text?: string; note?: string; fileIds?: string[]; files?: ChatSend['files']; draft?: unknown; groups?: GroupAnswer[] } = { control: 'choice' },
   ): Promise<void> {
     const body: Record<string, unknown> = { request_revision: m.revision };
     // The Seen action's id is `seen` (state/message seenValue).
@@ -1298,7 +1298,8 @@ export class V2Session {
       body.choice = opts.control;
       if (this.store.state.choiceNotes && opts.note?.trim()) body.comment = opts.note.trim();
     }
-    await this.sendAnswer(m, body, { label, seen: opts.seen ?? false, noComment: false, control: opts.control, text: opts.text, note: opts.note?.trim(), draft: opts.draft });
+    if (opts.fileIds?.length) body.file_ids = opts.fileIds;
+    await this.sendAnswer(m, body, { label, seen: opts.seen ?? false, noComment: false, control: opts.control, text: opts.text, note: opts.note?.trim(), draft: opts.draft, files: opts.files });
   }
 
   /** Seen on this message, as it is now, is its answer and ends it. */
@@ -1339,7 +1340,7 @@ export class V2Session {
   private async sendAnswer(
     m: HeldMessage,
     body: Record<string, unknown>,
-    what: { label: string | null; seen: boolean; noComment: boolean; control: string; text?: string; note?: string; draft?: unknown },
+    what: { label: string | null; seen: boolean; noComment: boolean; control: string; text?: string; note?: string; draft?: unknown; files?: ChatSend['files'] },
   ): Promise<void> {
     if (!m.v2 || m.v2.shared?.can_answer === false) return;
     const key = keyOfItem({ sender: m.sender_id, item_id: m.v2.item_id });
@@ -1442,6 +1443,15 @@ export class V2Session {
 
   // ---------- chat ----------
 
+  /** Stage bytes using the same upload protocol for answers and Chat. */
+  async stageFile(file: Blob, name: string, key: string, chatKey?: string): Promise<string> {
+    const up: FrozenWrite = { type: 'v2', op: 'file', method: 'POST', path: '/files', body: null, key };
+    const r = await this.write(up, { bytes: file, name }, chatKey);
+    const created = readFileCreated(r.body);
+    if (!created) throw new ApiError(r.status, 'unknown', r.requestId, false, null, null);
+    return created.file_id;
+  }
+
   /** Send a chat reply. Files go up first with POST /v2/files, then the reply names them. */
   async chat(m: HeldMessage, text: string, files: ChatSend['files']): Promise<void> {
     if (!m.v2) return;
@@ -1520,15 +1530,12 @@ export class V2Session {
           if (files.ids.has(f.id)) continue;
           let k = files.keys.get(f.id);
           if (!k) files.keys.set(f.id, (k = newKey()));
-          const up: FrozenWrite = { type: 'v2', op: 'file', method: 'POST', path: '/files', body: null, key: k };
-          const r = await this.write(up, { bytes: f.file, name: f.name }, send.key);
-          const created = readFileCreated(r.body);
-          if (!created) throw new ApiError(r.status, 'unknown', r.requestId, false, null, null);
+          const handle = f.file_id ?? await this.stageFile(f.file, f.name, k, send.key);
           if (!this.chatFiles.has(send.op_id)) {
-            this.discardUpload(created.file_id);
+            this.discardUpload(handle);
             return;
           }
-          files.ids.set(f.id, created.file_id);
+          files.ids.set(f.id, handle);
         }
         const body: Record<string, unknown> = { text: send.text };
         if (send.files.length > 0) body.file_ids = send.files.map((f) => files.ids.get(f.id)!);

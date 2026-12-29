@@ -1,3 +1,4 @@
+import { StageFile, pastedImages } from './AnswerFiles';
 import { Markdown } from './Markdown';
 import { useDateBoundary } from './useDateBoundary';
 import { chatTime, chatTimedOut, viaSuffix } from '../state/message';
@@ -262,6 +263,8 @@ export function Chat(p: ChatProps) {
     setFilesState(f);
     save({ ...draft.current, files: f });
   };
+  const stageFile = useContext(StageFile);
+  const [staging, setStaging] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const inline = !!useContext(InlineFiles) && p.attachments;
   const picker = useRef<HTMLInputElement>(null);
@@ -415,7 +418,7 @@ export function Chat(p: ChatProps) {
   const submit = () => {
     // Read the field itself: a fast Enter can arrive before the re-render.
     const body = field.current?.value ?? text;
-    if (!p.canSend || (body.trim() === '' && files.length === 0)) return;
+    if (!p.canSend || staging > 0 || (body.trim() === '' && files.length === 0)) return;
     sendScroll.current = true; // sending takes the view to the bottom
     // The field as it is now: the sent bubble grows out of it.
     sentFrom.current = { snap: snap(field.current, body), seen: new Set(pending.map((s) => s.op_id)) };
@@ -436,6 +439,24 @@ export function Chat(p: ChatProps) {
       next.push({ id: crypto.randomUUID(), name: uniqueName(f.name, next), size: f.size, file: f });
     }
     setFiles(next);
+  };
+
+  const paste = (event: ClipboardEvent) => {
+    if (!p.attachments || !stageFile) return;
+    const images = pastedImages(event);
+    if (!images.length) return;
+    event.preventDefault();
+    for (const file of images) {
+      const picked = { id: crypto.randomUUID(), name: uniqueName(file.name, draft.current.files), size: file.size, file };
+      setFiles([...draft.current.files, picked]);
+      setStaging(n => n + 1);
+      void stageFile(file, picked.name, picked.id).then(file_id => {
+        setFiles(draft.current.files.map(f => f.id === picked.id ? { ...f, file_id } : f));
+      }).catch(e => {
+        setFiles(draft.current.files.filter(f => f.id !== picked.id));
+        setError(e instanceof Error ? e.message : 'File could not be uploaded.');
+      }).finally(() => setStaging(n => n - 1));
+    }
   };
 
   return (
@@ -521,6 +542,7 @@ export function Chat(p: ChatProps) {
                 <FileRow
                   key={f.id}
                   file={{ name: f.name, size: f.size }}
+                  preview={f.file}
                   download={false}
                   fileHref={p.fileHref}
                   onPlace={inline ? () => place(i) : undefined}
@@ -531,6 +553,8 @@ export function Chat(p: ChatProps) {
           )}
           <form
             class="composer"
+            onDragOver={e => { if (p.attachments && e.dataTransfer?.types.includes('Files')) e.preventDefault(); }}
+            onDrop={e => { if (p.attachments && e.dataTransfer?.files.length) { e.preventDefault(); pick(e.dataTransfer.files); } }}
             onSubmit={(e) => {
               e.preventDefault();
               submit();
@@ -560,6 +584,7 @@ export function Chat(p: ChatProps) {
             )}
             <textarea
               ref={field}
+              onPaste={paste}
               class="compose-field"
               rows={1}
               placeholder="Write a message…"
@@ -573,7 +598,7 @@ export function Chat(p: ChatProps) {
                 }
               }}
             />
-            <button type="submit" class="square square--send" aria-label="Send message" disabled={!p.canSend || (text.trim() === '' && files.length === 0)}>
+            <button type="submit" class="square square--send" aria-label="Send message" disabled={!p.canSend || staging > 0 || (text.trim() === '' && files.length === 0)}>
               <Icon name="send" />
             </button>
           </form>

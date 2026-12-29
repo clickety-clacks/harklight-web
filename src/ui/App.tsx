@@ -1,3 +1,4 @@
+import { StageFile } from './AnswerFiles';
 import { ThreadList, threadMembers, type ThreadScope } from './ThreadList';
 import { DownloadBytes } from './FileRow';
 import { InlineFiles } from './PlacedBody';
@@ -927,12 +928,12 @@ function AccountApp(props: AppProps) {
   );
 
   if (config.flags.waitingQuestions && showQuestions && questionDrafts.current) {
-    return <InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={inlineFiles && ((id: string) => session.downloadBytes?.(id))}>
+    return <StageFile.Provider value={(file, name, key) => session.stageFile!(file, name, key)}><InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={inlineFiles && ((id: string) => session.downloadBytes?.(id))}>
       <QuestionsPage state={s} store={store} session={session} memory={questionDrafts.current}
         notice={notificationNotice} close={() => history.back()} phone={phone} attachments={config.flags.attachments}
         answerForms={config.flags.answerForms} imageUrl={imageUrl} ui1Limits={s.fileLimits?.ui1} />
       {showUrlNotice}
-    </DownloadBytes.Provider></InlineFiles.Provider>;
+    </DownloadBytes.Provider></InlineFiles.Provider></StageFile.Provider>;
   }
 
   const sender = message ? senderLabel(message) : '';
@@ -1084,7 +1085,7 @@ function AccountApp(props: AppProps) {
   const downloadBytes = (id: string) => session.downloadBytes?.(id);
 
   return (
-    <InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={downloadBytes}>
+    <StageFile.Provider value={(file, name, key) => session.stageFile!(file, name, key)}><InlineFiles.Provider value={inlineFiles}><DownloadBytes.Provider value={downloadBytes}>
       <div class={`app app--${layout}${chatVisible && panel ? ' app--chat' : ''}`}>
         <div class="phone-inbox-preserved" hidden={phone && (!!message || !!fyiList || !!progressList)}>{inboxPane}</div>
         <div class="main-col">
@@ -1107,7 +1108,7 @@ function AccountApp(props: AppProps) {
         {!modal && showUrlNotice}
         {firstAgentPrompt}
       </div>
-    </DownloadBytes.Provider></InlineFiles.Provider>
+    </DownloadBytes.Provider></InlineFiles.Provider></StageFile.Provider>
   );
 }
 

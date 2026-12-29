@@ -148,7 +148,7 @@ function terminalOf(w, m) {
       }
     : null;
   if (answer?.kind === 'seen' && w.seenVersion) answer.kind = 'acknowledged';
-  return { state, at_ms, ...(answer ? { answer } : {}), ...(t.answer_selections ? { selections: t.answer_selections } : {}), by_this_person: state === 'answered' };
+  return { state, at_ms, ...(t.files?.length ? { files: t.files.map(f => fileRef(w, f)) } : {}), ...(answer ? { answer } : {}), ...(t.answer_selections ? { selections: t.answer_selections } : {}), by_this_person: state === 'answered' };
 }
 
 function convOf(w, m) {
@@ -699,11 +699,20 @@ export async function serveV2(req, res, url, w, ctx) {
   return fail(res, 404, 'not_found');
 }
 
+function answerFiles(w, body) {
+  return (body.file_ids ?? []).map(id => {
+    const up = w.uploads.get(id);
+    const file_id = `fu${up.id}`;
+    v2State(w).downloadableUploads.set(file_id, up);
+    return { file_id, name: up.name, size: up.size, sha256: up.sha256, content_type: up.contentType };
+  });
+}
+
 /** Answer validation and effect, as the contract's section 5 states it. */
 function answerGroups(w, body, item, k, ctx, done) {
   const ui = item.payload.answer_ui;
   const groups = ui?.schema === 'attention-client.choice-groups/1' ? ui.groups : null;
-  const others = Object.keys(body).filter((x) => x !== 'request_revision' && x !== 'groups');
+  const others = Object.keys(body).filter((x) => x !== 'request_revision' && x !== 'groups' && x !== 'file_ids');
   if (!groups || others.length || !Array.isArray(body.groups) || body.groups.length !== groups.length) return [400, { error: 'invalid_field', field: 'groups', retryable: false }];
   if (item.terminal) return [409, { error: 'already_answered', retryable: false }];
   if (body.request_revision !== item.revision) return [409, { error: 'stale_request', retryable: false }];
@@ -718,7 +727,8 @@ function answerGroups(w, body, item, k, ctx, done) {
     } else if (typeof a.comment === 'string') outcomes.push({ id: g.id, answer: { kind: 'reply', text: a.comment } });
     else return [400, { error: 'invalid_field', field: 'groups', retryable: false }];
   }
-  ctx.terminate(k, { state: 'answered', by: 'answer', answer_outcome: { kind: 'groups', groups: outcomes } });
+  const files = answerFiles(w, body);
+  ctx.terminate(k, { state: 'answered', ...(files.length ? { files } : {}), by: 'answer', answer_outcome: { kind: 'groups', groups: outcomes } });
   w.lastAnswer = { key: k, answer: Object.fromEntries(body.groups.map((a) => [a.id, a.choice ?? a.comment])) };
   return [200, done()];
 }
@@ -743,7 +753,7 @@ function answer(req, res, w, raw, body, item, k, ctx, done) {
     const actions = ui && ui.schema === 'attention-client.actions/1' && Array.isArray(ui.actions) ? ui.actions : [];
     // Selections ride with a result, only on a Server that takes them; an
     // older one refuses the unknown member like any other.
-    const extra = Object.keys(body).filter((x) => !['request_revision', 'choice', 'comment', 'result'].includes(x) && !(x === 'selections' && w.ui1Selections && 'result' in body && Array.isArray(body.selections)));
+    const extra = Object.keys(body).filter((x) => !['request_revision', 'choice', 'comment', 'result', 'file_ids'].includes(x) && !(x === 'selections' && w.ui1Selections && 'result' in body && Array.isArray(body.selections)));
     // Presence counts: "result": null is a result whose value is null.
     const given = ['choice', 'comment', 'result'].filter((x) => x in body);
     if (extra.length || !Number.isInteger(body.request_revision) || (given.length > 1 && !(w.choiceNotes && given.length === 2 && 'choice' in body && typeof body.comment === 'string' && actions.some((a) => a.id === body.choice && a.kind === 'value' && a.id !== 'seen')))) return [400, { error: 'invalid_field', retryable: false }];
@@ -790,7 +800,8 @@ function answer(req, res, w, raw, body, item, k, ctx, done) {
         : text !== undefined
           ? { kind: 'reply', text }
           : undefined;
-    ctx.terminate(k, { state: 'answered', by: 'answer', ...(outcome ? { answer_outcome: outcome } : {}), ...(isResult && body.selections ? { answer_selections: body.selections } : {}) });
+    const files = answerFiles(w, body);
+    ctx.terminate(k, { state: 'answered', ...(files.length ? { files } : {}), by: 'answer', ...(outcome ? { answer_outcome: outcome } : {}), ...(isResult && body.selections ? { answer_selections: body.selections } : {}) });
     w.lastAnswer = { key: k, answer: value };
     return [200, done()];
   };

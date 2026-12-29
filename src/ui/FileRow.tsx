@@ -1,7 +1,8 @@
 import { createContext } from 'preact';
-import { useContext, useState } from 'preact/hooks';
+import { useContext, useEffect, useState } from 'preact/hooks';
 import type { WireFile } from '../state/types';
 import { formatSize } from './format';
+import { formPictureType } from './images';
 import { Icon } from './Icon';
 
 export const DownloadBytes = createContext<((id: string) => Promise<ArrayBuffer> | undefined) | undefined>(undefined);
@@ -9,6 +10,7 @@ export const DownloadBytes = createContext<((id: string) => Promise<ArrayBuffer>
 /** A file in a message or chat. Downloads only, never rendered as a page (D-7d). */
 export function FileRow(p: {
   file: WireFile;
+  preview?: Blob;
   download: boolean;
   fileHref: (uploadId: string) => string | null;
   onRemove?: () => void;
@@ -17,6 +19,20 @@ export function FileRow(p: {
 }) {
   const f = p.file;
   const downloadBytes = useContext(DownloadBytes);
+  const [preview, setPreview] = useState<string | null>(null);
+  const imageType = formPictureType(f);
+  const image = p.preview?.type.startsWith('image/') || !!imageType;
+  useEffect(() => {
+    let live = true;
+    let url: string | undefined;
+    setPreview(null);
+    const show = (blob: Blob) => { if (live) { url = URL.createObjectURL(blob); setPreview(url); } };
+    if (image) {
+      if (p.preview) show(p.preview);
+      else if (p.download && f.file_id) void downloadBytes?.(f.file_id)?.then(bytes => show(new Blob([bytes], { type: imageType ?? undefined }))).catch(() => {});
+    }
+    return () => { live = false; if (url) URL.revokeObjectURL(url); };
+  }, [p.preview, p.download, f.file_id, f.content_type]);
   const [failed, setFailed] = useState(false);
   const download = () => {
     const pending = f.file_id && downloadBytes?.(f.file_id);
@@ -35,7 +51,7 @@ export function FileRow(p: {
   if (p.download && f.file_id) href = p.fileHref(f.file_id);
   return (
     <div class="file">
-      <Icon name="folder" />
+      {preview ? <img class="file-preview" src={preview} alt={f.name} /> : <Icon name="folder" />}
       <span class="n">
         {f.name}
         <small>{formatSize(f.size)}</small>
