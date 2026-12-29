@@ -1,8 +1,12 @@
 # Files in answers and Chat
 
 With the `attachments` configuration flag enabled, select an answer and use
-**Attach a file** to add images or documents to its optional note or written
-Reply/Other. Files belong to the whole answer. Paste an image directly into
+the paperclip inside the bottom right of its optional note or written
+Reply/Other field to add images or documents. The paperclip is labelled
+**Attach a file to answer**. Attached files appear below the text on the same
+continuous surface, with space reserved for the paperclip. No attachment row
+appears until a file is attached. Groups and custom forms without a shared
+answer text field keep a paperclip area below their answer controls. Files belong to the whole answer. Paste an image directly into
 its text field. The attachment list shows image thumbnails and a Remove button before sending. Uploads start immediately;
 wait for them to finish before sending. An upload failure is shown beside the
 attachments and the file can be attached again.

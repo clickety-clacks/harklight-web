@@ -326,6 +326,10 @@ export function Detail(p: DetailProps) {
     />
   );
 
+  const answerFiles = (field?: ComponentChildren) => <AnswerFiles {...attachments} add={files => { if (failed) p.onEdit(); attachments.add(files); }} remove={id => { if (failed) p.onEdit(); attachments.remove(id); }} disabled={!editable}>{field}</AnswerFiles>;
+  const answerField = (field: ComponentChildren) => p.attachments ? answerFiles(field) : field;
+  const inlineFiles = form.kind === 'choices' && (choices.some(c => c.id === picked && c.kind === 'text') || form.choiceNotes && !!picked)
+    || form.kind === 'ui1' && !!form.reply && picked === form.reply.id;
   return (
     <section ref={root} class={`detail type-${type}${noAck ? ' detail--progress' : ''}`} aria-label={visibleText(title(m))} data-screen
       onPaste={e => { if (!p.attachments || !editable || !(e.target instanceof HTMLTextAreaElement)) return; const images = pastedImages(e); if (images.length) { e.preventDefault(); if (failed) p.onEdit(); attachments.add(images); } }}>
@@ -493,6 +497,7 @@ export function Detail(p: DetailProps) {
                     disabled={!editable}
                     frozen={replyFrozen && control === c.id}
                     onPick={() => choose(c.id)}
+                    answerField={answerField}
                     onText={setText}
                     onSubmit={commit}
                     onEdit={p.onEdit}
@@ -513,7 +518,7 @@ export function Detail(p: DetailProps) {
                     />
                     {form.choiceNotes && picked === c.id && (
                       <>
-                        <NoteField value={note} disabled={!editable} onInput={(v) => { if (failed) p.onEdit(); setNote(v); }} />
+                        {answerField(<NoteField value={note} disabled={!editable} onInput={(v) => { if (failed) p.onEdit(); setNote(v); }} />)}
                         {failed && control === c.id && (
                           <button type="button" class="tool tool--inline rc-edit" onClick={p.onEdit}>Edit</button>
                         )}
@@ -620,6 +625,7 @@ export function Detail(p: DetailProps) {
                       choose(form.reply!.id);
                       setDraft({ ...draft, selected: {} });
                     }}
+                    answerField={answerField}
                     onText={setText}
                     onSubmit={commit}
                     onEdit={p.onEdit}
@@ -634,7 +640,7 @@ export function Detail(p: DetailProps) {
               )}
             </div>
           )}
-          {p.attachments && open && picked !== 'no_comment' && (picked || form.kind === 'groups' || form.kind === 'ui1' || attachments.files.length > 0) && <AnswerFiles {...attachments} add={files => { if (failed) p.onEdit(); attachments.add(files); }} remove={id => { if (failed) p.onEdit(); attachments.remove(id); }} disabled={!editable} />}
+          {p.attachments && open && picked !== 'no_comment' && (picked || form.kind === 'groups' || form.kind === 'ui1' || attachments.files.length > 0) && !inlineFiles && answerFiles()}
           {/* A closed custom form shows its declared closing scene, under the
               Answered or No comment card when there is one. */}
           {form.kind === 'ui1' && (m.terminal || answered) && !seenDone && !m.terminal?.retracted && (
@@ -736,6 +742,7 @@ function ReplyCard(p: {
   /** Take focus only when picked, not on every render: a grouped request
    * has an Other field per question, and they must not pull focus from each other. */
   focusOnPick?: boolean;
+  answerField?: (field: ComponentChildren) => ComponentChildren;
   onPick: () => void;
   onText: (t: string) => void;
   onSubmit: () => void;
@@ -767,7 +774,7 @@ function ReplyCard(p: {
           Edit
         </button>
       )}
-      {p.on && (
+      {p.on && (p.answerField ?? ((field: ComponentChildren) => field))(
         <textarea
           class="rc-pane"
           aria-label={p.choice.label}
