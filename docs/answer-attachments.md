@@ -5,9 +5,12 @@ the paperclip inside the bottom right of its optional note or written
 Reply/Other field to add images or documents. The paperclip is labelled
 **Attach a file to answer**. Attached files appear below the text on the same
 continuous surface, with space reserved for the paperclip. No attachment row
-appears until a file is attached. Groups and custom forms without a shared
-answer text field keep a paperclip area below their answer controls. Files belong to the whole answer. Paste an image directly into
-its text field. The attachment list shows image thumbnails and a Remove button before sending. Uploads start immediately;
+appears until a file is attached. Groups, custom forms without a shared answer
+text field, and plain choices with notes off keep a paperclip below their answer
+controls. That area gains a field surface only once a file is attached. Files
+belong to the whole answer. Paste an image directly into its text field. The
+attachment list shows image thumbnails and a Remove button before sending.
+Uploads start immediately;
 wait for them to finish before sending. An upload failure is shown beside the
 attachments and the file can be attached again.
 

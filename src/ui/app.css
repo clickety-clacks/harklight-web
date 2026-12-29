@@ -2704,7 +2704,8 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
 }
 
 /* A single surface holds the answer text, staged files and floating picker. */
-.answer-files { position: relative; min-height: 48px; margin-block: 12px; background: var(--pane); color: var(--fg); }
+.answer-files { position: relative; min-height: 48px; margin-block: 12px; color: var(--fg); }
+.answer-files--field, .answer-files--attached { background: var(--pane); }
 .answer-files--field { margin: 0; }
 .answer-files .answer-files-picker { position: absolute; right: 8px; bottom: 8px; width: 32px; height: 32px; padding: 6px; justify-content: center; }
 .answer-files .rc-pane { padding-right: 52px; background: transparent; }
