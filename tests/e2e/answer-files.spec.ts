@@ -63,6 +63,9 @@ test('a choice with a note and a picked image reaches the agent and shows after 
   expect(emptyNote.x + emptyNote.width - paddingRight).toBeLessThanOrEqual(emptyClip.x);
   await field.locator('input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png });
   await expect(field.locator('img')).toBeVisible();
+  // The upload status line adds height under the list while the file uploads; measure the settled layout.
+  await expect(field.getByText('Uploading files…', { exact: true })).toHaveCount(0);
+  await expect(field.locator('[role=alert]')).toHaveCount(0);
   // Attached: the file row is inside the same field, with no border between it and the text, and the paperclip stays bottom right clear of both.
   const list = field.locator('.answer-files-list');
   await expect(list).toHaveCount(1);
