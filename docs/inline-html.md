@@ -36,3 +36,9 @@ CSP (matching its meta policy) and allow `frame-src 'self'` in the app page CSP.
 The app’s `script-src 'self'` stays unchanged. A `srcdoc` frame would inherit
 that policy and block inline widgets. Hosted deployments without a frame response
 CSP use the frame’s meta policy.
+
+The frame's response and meta policy are:
+
+```text
+default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'
+```
