@@ -8,6 +8,7 @@ produces a CI artifact named
 `dist/`) and its `.sha256`. The site is static. The tarball holds:
 
 - `index.html`
+- `inline-frame.html` (sandboxed inline message HTML document; see [Inline message HTML](inline-html.md))
 - `assets/` (hashed file names; safe to cache for a long time), including the
   web app manifest (`manifest-<hash>.webmanifest`, served as
   `application/manifest+json`) and its icons, so the app can be added to a
@@ -23,6 +24,7 @@ deploy writes nowhere else:
 | Path on the origin | Serves |
 |---|---|
 | `/app/index.html`, `/app/assets/*` | the unpacked tarball |
+| `/app/inline-frame.html` | the unpacked inline HTML frame, with its dedicated CSP on self-hosted Servers |
 | `/app/push-worker.js` | the unpacked worker as JavaScript with `Cache-Control: no-cache` and scope `/app/` |
 | `/app/config.json` | deployment configuration (below); not in the tarball |
 | `/inbox`, `/settings` | `/app/index.html` |

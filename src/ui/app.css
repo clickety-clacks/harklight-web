@@ -2702,3 +2702,5 @@ span.fyi-seen .icon { width: 14px; height: 14px; margin-right: 4px; }
 .fyi-group .row-head--same-sender {
   justify-content: flex-end;
 }
+
+.inline-html { display: block; width: 100%; border: 0; margin: 20px 0; background: transparent; color-scheme: inherit; }

@@ -1,3 +1,4 @@
+import { InlineHtml } from './InlineHtml';
 import { useDateBoundary } from './useDateBoundary';
 import { useContext, useEffect, useState } from 'preact/hooks';
 import { body, chatTime, isProcessNotice, isProgress, messageType, senderLabel, title, TYPE_ICON } from '../state/message';
@@ -60,9 +61,10 @@ export function CopyMessageId({ id }: { id: string }) {
 }
 
 export function MessageContent(p: { message: HeldMessage; attachments: boolean; fileHref: (id: string) => string | null }) {
+  const html = typeof p.message.payload.html === 'string' && p.message.payload.html.trim() !== '' ? p.message.payload.html : undefined;
   const text = body(p.message);
   const progress = isProgress(p.message.payload);
-  const { parts, on } = usePlaced(progress ? '' : text);
+  const { parts, on } = usePlaced(progress || html !== undefined ? '' : text);
   const read = useContext(InlineFiles)?.revision;
   const itemId = p.message.v2?.item_id;
   const revision = p.message.revision;
@@ -82,7 +84,7 @@ export function MessageContent(p: { message: HeldMessage; attachments: boolean; 
   }
   return (
     <>
-      {text && <p class="msg-body">{progress ? linkify(text) : <Markdown text={text} spaced attachments={on} />}</p>}
+      {html !== undefined ? <InlineHtml html={html} /> : text && <p class="msg-body">{progress ? linkify(text) : <Markdown text={text} spaced attachments={on} />}</p>}
       {p.message.files.length > 0 && (
         <div class="files">
           {p.message.files.map((file, i) => (
