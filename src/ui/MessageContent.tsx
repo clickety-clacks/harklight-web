@@ -61,7 +61,7 @@ export function CopyMessageId({ id }: { id: string }) {
 }
 
 export function MessageContent(p: { message: HeldMessage; attachments: boolean; fileHref: (id: string) => string | null }) {
-  const html = typeof p.message.payload.html === 'string' ? p.message.payload.html : undefined;
+  const html = typeof p.message.payload.html === 'string' && p.message.payload.html.trim() !== '' ? p.message.payload.html : undefined;
   const text = body(p.message);
   const progress = isProgress(p.message.payload);
   const { parts, on } = usePlaced(progress || html !== undefined ? '' : text);
