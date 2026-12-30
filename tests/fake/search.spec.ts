@@ -12,7 +12,7 @@ test.afterEach(async ({ request }) => {
 test('a new query wins over a slow one and retries its exact opaque continuation', async ({ page }) => {
   const inbox = await page.request.get('/v2/inbox', { headers: { 'Harklight-Api-Version': API_VERSION } });
   const data = await inbox.json();
-  const [older, latest, more] = data.items.slice(0, 3);
+  const [older, latest, more, last] = data.items.slice(0, 4);
   const token = 't'.repeat(240) + '+/=';
   const query = ' Mixed + value ';
   const started = Promise.withResolvers<void>();
@@ -34,7 +34,7 @@ test('a new query wins over a slow one and retries its exact opaque continuation
       triedPage = true;
       await route.fulfill({ status: 503, json: { error: 'retry_later' } });
     } else {
-      await route.fulfill({ json: pageToken ? { rev: data.rev, items: [more] } : { rev: data.rev, items: [latest], next_page: token } });
+      await route.fulfill({ json: pageToken ? { rev: data.rev, items: [more, last] } : { rev: data.rev, items: [latest], next_page: token } });
     }
   });
 
@@ -59,8 +59,9 @@ test('a new query wins over a slow one and retries its exact opaque continuation
   const retry = results.getByRole('button', { name: 'Try again' });
   await expect(retry).toBeFocused();
   await retry.press('Enter');
-  await expect(results.getByTestId('row')).toHaveCount(2);
+  await expect(results.getByTestId('row')).toHaveCount(3);
   await expect(results.getByTestId('row').filter({ hasText: more.message.title })).toBeFocused();
+  await expect(results.getByTestId('row').filter({ hasText: last.message.title })).not.toBeFocused();
   expect(queries).toEqual([['a', null], [query, null], [query, token], [query, token]]);
   await search.press('Escape');
   await expect(button).toBeFocused();
