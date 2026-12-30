@@ -87,9 +87,8 @@ hidden behind a flag until it is ready.
   be unchanged and still covered by the checks. Test both the on and off states
   of anything the flag touches.
 - **Recorded.** Every flag has an entry in
-  [docs/feature-flags.md](docs/feature-flags.md): name, purpose, owner, the
-  work item it belongs to, its default, its state in production, and the
-  condition for removing it.
+  [docs/feature-flags.md](docs/feature-flags.md): name, purpose, owner, its
+  default, its state in production, and the condition for removing it.
 - **Turning it on.** Flags are plain configuration in `src/config.ts`, which
   the deployment overrides with `/app/config.json`. Turning a flag on for
   customers is a recorded change to the deployment's `config.json`; changing a
