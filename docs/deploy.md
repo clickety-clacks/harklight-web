@@ -147,7 +147,12 @@ origin, runtime routes remain unresolved and the receipt fails.
 
 The inventory is every regular archive file: UTF-8 text is read, binary files
 are listed with SHA-256. Source-map `sourcesContent` is decoded and read too.
-Record identifiers and literal HTTP(S) URLs are checked in all text. The checker
+Record identifiers are scanned after JS/JSON string-escape decoding, too.
+Literal HTTP(S) and WS(S) URLs, bare private/loopback/CGNAT IPv4 addresses and
+tailnet names are checked in all text. Bare documented IPv4 example ranges
+and placeholder tokens are exempt. A URL's concrete host is checked even if
+its path has placeholders; only a placeholder host is exempt. Public WS(S)
+hosts are recorded with DNS evidence without fetching a WebSocket endpoint. The checker
 extracts HTML/SVG src, href, poster, action, data and srcset; manifest src,
 start_url, scope, id and url; CSS url() and quoted @import; JS quoted asset/chunk
 filenames, sourceMappingURL, and absolute route strings (including service-worker
@@ -157,13 +162,19 @@ for computed expressions. Placeholder literals are recorded as runtime evidence.
 Local files resolve relative to their archive directory or the `/app/` base.
 Non-file absolute paths require an anonymous GET against the consumer origin.
 
-Every distinct public URL gets an anonymous GET with no cookies, credentials or
+Each concrete HTTP(S) URL without placeholders gets an anonymous GET with no cookies, credentials or
 proxy configuration. Private addresses/names, missing routes and failed connections are findings.
-For origin-relative product routes, same-origin sign-in redirects and 401s
-confirm that the route exists for an authenticated customer; the receipt keeps
-status and redirect evidence. External sign-in redirects remain findings.
-On a root-route 404 the checker also tries the consumer config's `apiPath`
-(default `/v2`) and records a successful resolution as a Server API reference.
+For origin-relative product routes, a 401 or same-origin sign-in redirect is
+compared with a random nonexistent sibling under the same prefix. When both
+have the same authentication response, the reference goes in
+`unverified_product_routes` with both probes, without a resolved claim or a
+finding. A discriminating control permits a resolved claim. Check A cannot
+prove anonymous existence of routes behind the product's own sign-in.
+External sign-in redirects remain findings. A root-route 404 tries the consumer
+config's `apiPath` (default `/v2`) only for fragments mechanically identified
+as literal arguments to `call(this.api, ...)`, including the static prefix of a
+template argument in the same shipped source. Arbitrary root paths never get
+an API-base retry.
 A 403 with `cf-mitigated: challenge` is recorded as an automated-client challenge
 on a public page; other 403 responses remain findings. XML namespace identifiers and reserved example domains
 are recorded as runtime references without fetching. The receipt includes the

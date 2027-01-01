@@ -5,23 +5,59 @@ import hashlib
 from html import unescape
 from html.parser import HTMLParser
 import ipaddress
+import io
 import json
 from pathlib import Path
 import posixpath
 import re
 import socket
+import secrets
 import tarfile
 import urllib.error
 import urllib.request
 from urllib.parse import urljoin, urlsplit, unquote
 
 RECORD = re.compile(r'\b(?:wi|asg|att|art|dr|s)_[0-9a-f]{8}(?:-[0-9a-f-]{27,})?\b')
-URL = re.compile(r'''https?://(?:<[^>\s]+>|[^\s<>`"'\\])+''')
+URL = re.compile(r'''(?:https?|wss?)://(?:<[^>\s]+>|[^\s<>`"'\\])+''')
 STRING = re.compile(r'''(["'`])((?:\\.|(?!\1)[^\\])*?)\1''', re.S)
 ASSET = re.compile(r'\.(?:js|mjs|css|map|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|webmanifest|html)(?:[?#].*)?$', re.I)
 SIGNIN = re.compile(r'/(?:login|signin|sign-in|sign_in)(?:[/?#]|$)', re.I)
 NAMESPACES = {'http://www.w3.org/2000/svg', 'http://www.w3.org/1999/xhtml',
               'http://www.w3.org/1998/Math/MathML', 'http://www.w3.org/1999/xlink'}
+
+IPV4 = re.compile(r'(?<![\w.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?::[0-9]+)?(?![\w.])')
+TAILNET = re.compile(r'(?<![\w.-])(?:[a-zA-Z0-9_-]+\.)+ts\.net\b(?::[0-9]+)?')
+EXAMPLE_RANGES = tuple(ipaddress.ip_network(value) for value in
+                       ('192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24'))
+
+
+def api_fragments(text):
+    """Literal routes passed to the API call, including static template prefixes."""
+    refs = set()
+    for match in re.finditer(r"\bcall\(\s*this\.api\s*,\s*([\"'`])([^\n]*?)\1", text):
+        value = decoded(match[2])
+        prefix = value.split('${', 1)[0].rstrip('/')
+        if prefix.startswith('/'):
+            refs.add(prefix)
+    return refs
+
+
+def bare_private_references(text):
+    placeholders = [m.span() for m in re.finditer(r'<[\w.-]+>|\$\{[^}]*\}|\{[\w.-]+\}', text)]
+    url_spans = [m.span() for m in URL.finditer(text)]
+    for pattern in (IPV4, TAILNET):
+        for match in pattern.finditer(text):
+            if any(start <= match.start() and match.end() <= end for start, end in placeholders + url_spans):
+                continue
+            value = match[0]
+            if pattern is IPV4:
+                try:
+                    address = ipaddress.ip_address(value.split(':')[0])
+                except ValueError:
+                    continue
+                if address.is_global or any(address in net for net in EXAMPLE_RANGES):
+                    continue
+            yield value
 
 
 def digest(data):
@@ -36,7 +72,7 @@ def decoded(value):
     # JS/JSON literal escapes relevant to references, without interpreting regexes.
     value = re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m[1], 16)), value)
     value = re.sub(r'\\x([0-9a-fA-F]{2})', lambda m: chr(int(m[1], 16)), value)
-    return value.replace('\\/', '/').replace('\\"', '"').replace("\\'", "'").replace('\\n', '\n')
+    return value.replace('\\t', '\t').replace('\\r', '\r').replace('\\/', '/').replace('\\"', '"').replace("\\'", "'").replace('\\n', '\n')
 
 
 class HTMLReferences(HTMLParser):
@@ -88,9 +124,10 @@ def public_host(url):
     host = urlsplit(url).hostname
     if not host or host == 'localhost' or host.endswith(('.localhost', '.local', '.internal', '.ts.net')) or '.' not in host and ':' not in host:
         raise ValueError('Host is not a public internet name')
-    addresses = socket.getaddrinfo(host, urlsplit(url).port or (443 if url.startswith('https:') else 80), type=socket.SOCK_STREAM)
+    addresses = socket.getaddrinfo(host, urlsplit(url).port or (443 if urlsplit(url).scheme in ('https', 'wss') else 80), type=socket.SOCK_STREAM)
     if any(not ipaddress.ip_address(row[4][0]).is_global for row in addresses):
         raise ValueError('Host resolves to a non-public address')
+    return dict(host=host, addresses=sorted({row[4][0] for row in addresses}))
 
 
 def same_origin(left, right):
@@ -130,12 +167,13 @@ def probe(url, origin=None):
             evidence['resolved'] = 200 <= response.status < 300
     except SignInRedirect as redirect:
         evidence.update(status=redirect.status, redirect_target=redirect.target,
-                        resolved=redirect.same_product,
+                        resolved=False,
+                        auth_class='sign-in' if redirect.same_product else None,
                         resolution='Product sign-in route exists' if redirect.same_product else 'Redirects to external sign-in')
     except urllib.error.HTTPError as error:
         evidence.update(status=error.code, final_url=error.geturl())
         if error.code == 401 and origin and same_origin(error.geturl(), origin):
-            evidence.update(resolved=True, resolution='Product route requires authentication')
+            evidence.update(resolved=False, auth_class='401', resolution='Product route requires authentication')
         elif error.code == 403 and error.headers.get('cf-mitigated', '').lower() == 'challenge':
             evidence.update(resolved=True, resolution='Public page has automated-client challenge',
                             headers={'cf-mitigated': error.headers['cf-mitigated']})
@@ -167,10 +205,10 @@ def check(args):
     accepted = json.loads(allow_bytes)['entries']
     report = dict(check='A', package_file=args.package.name, package_sha256=digest(archive),
                   source_commit=args.source_commit, origin=args.origin, files_read=[], skipped_files=[],
-                  findings=[], runtime_references=[], public_links_checked=0,
+                  findings=[], runtime_references=[], unverified_product_routes=[], public_links_checked=0,
                   allowlist_sha256=digest(allow_bytes), accepted_findings=[])
     files, texts = {}, {}
-    with tarfile.open(args.package, 'r:gz') as tar:
+    with tarfile.open(fileobj=io.BytesIO(archive), mode='r:gz') as tar:
         for member in sorted(tar.getmembers(), key=lambda row: row.name):
             if not member.isfile():
                 continue
@@ -187,6 +225,7 @@ def check(args):
                 report['skipped_files'].append(dict(file=name, sha256=digest(data)))
     seen_findings, seen_refs, probes = set(), set(), {}
     api_resolution = []
+    controls = {}
 
     def finding(name, quote, reason):
         key = (name, quote, reason)
@@ -202,42 +241,71 @@ def check(args):
             seen_refs.add(key)
             report['runtime_references'].append(dict(file=name, quote=value, reason=reason, **evidence))
 
-    def link(name, value, local=False):
+    def checked_probe(url, local):
+        key = (url, local)
+        if key not in probes:
+            probes[key] = probe(url, args.origin if local else None)
+        evidence = probes[key]
+        if local and evidence.get('auth_class'):
+            parsed = urlsplit(url)
+            path = parsed.path
+            prefix = path if path.endswith('/') or path == '/v2' else posixpath.dirname(path)
+            prefix = prefix.rstrip('/') + '/'
+            scope = (parsed.scheme, parsed.netloc, prefix)
+            if scope not in controls:
+                control_url = f'{parsed.scheme}://{parsed.netloc}{prefix}check-a-nonexistent-{secrets.token_hex(12)}'
+                controls[scope] = probe(control_url, args.origin)
+            control = controls[scope]
+            discriminates = control.get('status') is not None and control.get('auth_class') != evidence['auth_class']
+            evidence = dict(evidence, control_probe=control, resolved=discriminates,
+                            unverified=not discriminates)
+        return evidence
+
+    def link(name, value, local=False, api_fragment=False):
         value = unescape(value)
         url = urljoin(args.origin, value) if local and args.origin else value
-        if placeholder(value) or value in ('http://', 'https://'):
-            runtime(name, value, 'Placeholder token', resolved=True, evidence='Literal template requires customer substitution')
-            return
         if not local:
+            # Only a placeholder in the host exempts host resolution. A dynamic
+            # path never hides a concrete private or tailnet host.
             host = (urlsplit(url).hostname or '').lower()
+            if value in ('http://', 'https://', 'ws://', 'wss://') or placeholder(host):
+                runtime(name, value, 'Placeholder host', resolved=True, evidence='Customer supplies the host')
+                return
             if url.rstrip('/') in NAMESPACES:
                 runtime(name, value, 'XML namespace identifier', resolved=True, evidence='W3C namespace, not a fetched resource')
                 return
             if host in ('example.com', 'example.net', 'example.org') or host.endswith(('.example.com', '.example.net', '.example.org', '.example', '.invalid', '.test')):
                 runtime(name, value, 'Reserved example domain', resolved=True, evidence='Reserved documentation/test identifier')
                 return
+            if placeholder(value) or urlsplit(url).scheme in ('ws', 'wss'):
+                try:
+                    host_evidence = public_host(url)
+                except (OSError, ValueError) as error:
+                    finding(name, value, 'Non-public or unresolved host: ' + str(error))
+                    return
+                runtime(name, value, 'WebSocket host' if urlsplit(url).scheme in ('ws', 'wss') else 'Placeholder path on public host',
+                        resolved=True, evidence=host_evidence)
+                return
         if local and not args.origin:
             runtime(name, value, 'Consumer origin required', resolved=False)
             finding(name, value, 'Runtime reference unresolved without --origin')
             return
-        key = (url, local)
-        if key not in probes:
-            probes[key] = probe(url, args.origin if local else None)
-        evidence = probes[key]
         reason = 'Anonymous public GET'
-        if local and evidence.get('status') == 404:
+        evidence = checked_probe(url, local)
+        if local and api_fragment and evidence.get('status') == 404:
             if not api_resolution:
                 api_resolution.append(api_base(args.origin))
             base, config_evidence = api_resolution[0]
             api_url = urljoin(base, value.lstrip('/'))
-            api_key = (api_url, True)
-            if api_key not in probes:
-                probes[api_key] = probe(api_url, args.origin)
-            if probes[api_key]['resolved']:
-                evidence = dict(probes[api_key], root_probe=evidence, api_base=config_evidence)
-                reason = 'Server API runtime reference'
-            else:
-                evidence = dict(evidence, api_probe=probes[api_key], api_base=config_evidence)
+            evidence = dict(checked_probe(api_url, True), root_probe=evidence, api_base=config_evidence)
+            reason = 'Server API runtime reference'
+        if evidence.get('unverified'):
+            row = dict(file=name, quote=value,
+                       reason="behind the product's own authentication; existence not verifiable anonymously",
+                       **evidence)
+            if row not in report['unverified_product_routes']:
+                report['unverified_product_routes'].append(row)
+            return
         runtime(name, value, reason, **evidence)
         if not evidence['resolved']:
             finding(name, value, 'Reference does not resolve anonymously: ' + evidence.get('error', evidence.get('resolution', str(evidence.get('status')))))
@@ -251,9 +319,12 @@ def check(args):
                             for i, content in enumerate(sourcemap.get('sourcesContent', [])) if isinstance(content, str))
         for label, content, source in surfaces:
             # The raw map is JSON-escaped; decoded source surfaces are checked separately.
-            content = decoded(content) if name.endswith('.map') and not source else content
+            raw_content = content
+            content = decoded(content)
             for match in RECORD.finditer(content):
                 finding(label, match[0], 'Internal record identifier in shipped text')
+            for value in sorted(set(bare_private_references(content))):
+                finding(label, value, 'Private address or tailnet name in shipped text')
             for match in URL.finditer(content):
                 value = match[0].rstrip('.,;:')
                 # Closing prose delimiters aren't part of a URL; balanced URL parentheses are.
@@ -262,10 +333,10 @@ def check(args):
                 link(label, value)
             if name.endswith('.map') and not source:
                 continue
-            for value in local_references(name, content, source):
+            for value in local_references(name, raw_content, source):
                 if not value or value.startswith(('#', 'data:', 'blob:', 'mailto:', 'tel:', 'javascript:')):
                     continue
-                if value.startswith(('http:', 'https:', '//')):
+                if value.startswith(('http:', 'https:', 'ws:', 'wss:', '//')):
                     link(label, 'https:' + value if value.startswith('//') else value)
                     continue
                 if placeholder(value):
@@ -281,7 +352,7 @@ def check(args):
                 if target in files:
                     continue
                 if path.startswith('/'):
-                    link(label, value, local=True)
+                    link(label, value, local=True, api_fragment=value in api_fragments(raw_content))
                 else:
                     finding(label, value, 'Local reference absent from archive under /app/')
     report['public_links_checked'] = len(probes)
