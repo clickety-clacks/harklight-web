@@ -46,6 +46,12 @@ jobs:
           name=harklight-web-${GITHUB_SHA}
           tar -C dist -czf "$name.tar.gz" .
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+      - name: Check customer references in the archive
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        continue-on-error: true
+        run: |
+          python3 scripts/check_customer_references.py "harklight-web-${GITHUB_SHA}.tar.gz" \
+            --source-commit "$GITHUB_SHA" --output "harklight-web-${GITHUB_SHA}.check-a.json"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         with:
@@ -53,4 +59,5 @@ jobs:
           path: |
             harklight-web-${{ github.sha }}.tar.gz
             harklight-web-${{ github.sha }}.tar.gz.sha256
+            harklight-web-${{ github.sha }}.check-a.json
           retention-days: 90
