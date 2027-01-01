@@ -135,3 +135,32 @@ A message type, answer format or conversation entry this build does not recognis
 Every `/v2` request carries `Harklight-Api-Version` (and the live-update URL `?api_version=`), the one constant in `src/v2/version.ts`. Without it the Server speaks the baseline `2026-12-09`.
 
 This build declares `2026-12-23`. That version asks the Server to send an agent's Show of a thread as a `thread` Show, which opens the item's thread at the item; a browser on an earlier version receives the same Show as a message Show. It includes `2026-12-11`, the grouped-questions version, which tells the Server this browser can show and answer a request that asks several questions at once. A Server refuses grouped requests to a person while any browser or device they used recently declares an earlier version, and gives such a browser answered grouped items without each question's answer.
+
+### Customer reference check (Check A)
+
+CI runs `python3 scripts/check_customer_references.py <archive.tar.gz>
+--source-commit <commit> --output <receipt.json>` on the exact packaged archive.
+The same artifact contains the digest-bound `.check-a.json` receipt. CI records
+findings without failing the job; release consumers enforce the check. Consumers
+run again with `--origin https://<consumer-host>` before shipping. Without an
+origin, runtime routes remain unresolved and the receipt fails.
+
+The inventory is every regular archive file: UTF-8 text is read, binary files
+are listed with SHA-256. Source-map `sourcesContent` is decoded and read too.
+Record identifiers and literal HTTP(S) URLs are checked in all text. The checker
+extracts HTML/SVG src, href, poster, action, data and srcset; manifest src,
+start_url, scope, id and url; CSS url() and quoted @import; JS quoted asset/chunk
+filenames, sourceMappingURL, and absolute route strings (including service-worker
+precache strings). Decoded source-map sources contribute absolute route strings,
+not source-only module imports. It does not execute JavaScript or invent values
+for computed expressions. Placeholder literals are recorded as runtime evidence.
+Local files resolve relative to their archive directory or the `/app/` base.
+Non-file absolute paths require an anonymous GET against the consumer origin.
+
+Every distinct public URL gets an anonymous GET with no cookies, credentials or
+proxy configuration. Failed requests, private addresses/names, and redirects to
+sign-in are findings. XML namespace identifiers and reserved example domains
+are recorded as runtime references without fetching. The receipt includes the
+archive hash, source commit, allowlist hash, inventory, findings and GET evidence.
+Only the product owner may add exact `{file, quote, reason}` accepted passages
+to `packaging/customer-boundary-allowlist.json`; it starts empty.
