@@ -93,28 +93,72 @@ def public_host(url):
         raise ValueError('Host resolves to a non-public address')
 
 
+def same_origin(left, right):
+    def key(value):
+        url = urlsplit(value)
+        return url.scheme, url.hostname, url.port or (443 if url.scheme == 'https' else 80)
+    return key(left) == key(right)
+
+
+class SignInRedirect(Exception):
+    def __init__(self, status, target, same_product):
+        self.status, self.target, self.same_product = status, target, same_product
+
+
 class AnonymousRedirect(urllib.request.HTTPRedirectHandler):
+    def __init__(self, origin=None):
+        self.origin = origin
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if SIGNIN.search(newurl):
-            raise ValueError('Redirects to sign-in: ' + newurl)
+            raise SignInRedirect(code, newurl, bool(self.origin and same_origin(req.full_url, self.origin) and same_origin(newurl, self.origin)))
         public_host(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def probe(url):
+def anonymous_opener(origin=None):
+    # No cookies, credentials, environment proxy or netrc. GET, never HEAD.
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), AnonymousRedirect(origin))
+
+
+def probe(url, origin=None):
     evidence = dict(url=url, resolved=False)
     try:
         public_host(url)
-        # No cookies, credentials, environment proxy or netrc. GET, never HEAD.
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), AnonymousRedirect())
-        with opener.open(urllib.request.Request(url, headers={'User-Agent': 'customer-package-check'}), timeout=30) as response:
+        with anonymous_opener(origin).open(urllib.request.Request(url, headers={'User-Agent': 'customer-package-check'}), timeout=30) as response:
             evidence.update(status=response.status, final_url=response.geturl())
-            if response.geturl() != url and SIGNIN.search(response.geturl()):
-                raise ValueError('Resolves to sign-in')
             evidence['resolved'] = 200 <= response.status < 300
+    except SignInRedirect as redirect:
+        evidence.update(status=redirect.status, redirect_target=redirect.target,
+                        resolved=redirect.same_product,
+                        resolution='Product sign-in route exists' if redirect.same_product else 'Redirects to external sign-in')
+    except urllib.error.HTTPError as error:
+        evidence.update(status=error.code, final_url=error.geturl())
+        if error.code == 401 and origin and same_origin(error.geturl(), origin):
+            evidence.update(resolved=True, resolution='Product route requires authentication')
+        elif error.code == 403 and error.headers.get('cf-mitigated', '').lower() == 'challenge':
+            evidence.update(resolved=True, resolution='Public page has automated-client challenge',
+                            headers={'cf-mitigated': error.headers['cf-mitigated']})
+        else:
+            evidence['error'] = str(error)
     except (OSError, ValueError, urllib.error.URLError) as error:
         evidence['error'] = str(error)
     return evidence
+
+
+def api_base(origin):
+    url = urljoin(origin, '/app/config.json')
+    evidence = dict(config_url=url, apiPath='/v2', source='Default Server API base')
+    try:
+        public_host(url)
+        with anonymous_opener().open(url, timeout=30) as response:
+            config = json.load(response)
+            evidence['status'] = response.status
+            if isinstance(config.get('apiPath'), str):
+                evidence.update(apiPath=config['apiPath'], source='Consumer runtime configuration')
+    except (OSError, ValueError, urllib.error.URLError, SignInRedirect) as error:
+        evidence['error'] = str(error)
+    return urljoin(origin, evidence['apiPath'].rstrip('/') + '/'), evidence
 
 
 def check(args):
@@ -142,6 +186,7 @@ def check(args):
             except UnicodeError:
                 report['skipped_files'].append(dict(file=name, sha256=digest(data)))
     seen_findings, seen_refs, probes = set(), set(), {}
+    api_resolution = []
 
     def finding(name, quote, reason):
         key = (name, quote, reason)
@@ -175,12 +220,27 @@ def check(args):
             runtime(name, value, 'Consumer origin required', resolved=False)
             finding(name, value, 'Runtime reference unresolved without --origin')
             return
-        if url not in probes:
-            probes[url] = probe(url)
-        evidence = probes[url]
-        runtime(name, value, 'Anonymous public GET', **evidence)
+        key = (url, local)
+        if key not in probes:
+            probes[key] = probe(url, args.origin if local else None)
+        evidence = probes[key]
+        reason = 'Anonymous public GET'
+        if local and evidence.get('status') == 404:
+            if not api_resolution:
+                api_resolution.append(api_base(args.origin))
+            base, config_evidence = api_resolution[0]
+            api_url = urljoin(base, value.lstrip('/'))
+            api_key = (api_url, True)
+            if api_key not in probes:
+                probes[api_key] = probe(api_url, args.origin)
+            if probes[api_key]['resolved']:
+                evidence = dict(probes[api_key], root_probe=evidence, api_base=config_evidence)
+                reason = 'Server API runtime reference'
+            else:
+                evidence = dict(evidence, api_probe=probes[api_key], api_base=config_evidence)
+        runtime(name, value, reason, **evidence)
         if not evidence['resolved']:
-            finding(name, value, 'Reference does not resolve anonymously: ' + evidence.get('error', str(evidence.get('status'))))
+            finding(name, value, 'Reference does not resolve anonymously: ' + evidence.get('error', evidence.get('resolution', str(evidence.get('status')))))
 
     for name, text in texts.items():
         surfaces = [(name, text, False)]

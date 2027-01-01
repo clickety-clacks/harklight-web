@@ -158,8 +158,14 @@ Local files resolve relative to their archive directory or the `/app/` base.
 Non-file absolute paths require an anonymous GET against the consumer origin.
 
 Every distinct public URL gets an anonymous GET with no cookies, credentials or
-proxy configuration. Failed requests, private addresses/names, and redirects to
-sign-in are findings. XML namespace identifiers and reserved example domains
+proxy configuration. Private addresses/names, missing routes and failed connections are findings.
+For origin-relative product routes, same-origin sign-in redirects and 401s
+confirm that the route exists for an authenticated customer; the receipt keeps
+status and redirect evidence. External sign-in redirects remain findings.
+On a root-route 404 the checker also tries the consumer config's `apiPath`
+(default `/v2`) and records a successful resolution as a Server API reference.
+A 403 with `cf-mitigated: challenge` is recorded as an automated-client challenge
+on a public page; other 403 responses remain findings. XML namespace identifiers and reserved example domains
 are recorded as runtime references without fetching. The receipt includes the
 archive hash, source commit, allowlist hash, inventory, findings and GET evidence.
 Only the product owner may add exact `{file, quote, reason}` accepted passages
