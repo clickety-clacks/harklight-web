@@ -149,9 +149,15 @@ The inventory is every regular archive file: UTF-8 text is read, binary files
 are listed with SHA-256. Source-map `sourcesContent` is decoded and read too.
 Record identifiers are scanned after JS/JSON string-escape decoding, too.
 Literal HTTP(S) and WS(S) URLs, bare private/loopback/CGNAT IPv4 addresses and
-tailnet names are checked in all text. Bare documented IPv4 example ranges
+tailnet names are checked in all text. Bare IPv6 unique-local, link-local and loopback addresses are scanned too.
+Bare documented IPv4 example ranges
 and placeholder tokens are exempt. A URL's concrete host is checked even if
-its path has placeholders; only a placeholder host is exempt. Public WS(S)
+its path has placeholders; only an entirely placeholder host is exempt. Partial templates retain checks
+on concrete host parts. A concrete HTTP(S) host with a templated path gets an
+anonymous GET of the prefix through the last complete path segment before the
+first placeholder. A missing prefix (404/410) or external sign-in redirect is a
+finding; other responses are recorded as prefix evidence, without verifying the
+templated segments. Public WS(S)
 hosts are recorded with DNS evidence without fetching a WebSocket endpoint. The checker
 extracts HTML/SVG src, href, poster, action, data and srcset; manifest src,
 start_url, scope, id and url; CSS url() and quoted @import; JS quoted asset/chunk
@@ -168,7 +174,8 @@ For origin-relative product routes, a 401 or same-origin sign-in redirect is
 compared with a random nonexistent sibling under the same prefix. When both
 have the same authentication response, the reference goes in
 `unverified_product_routes` with both probes, without a resolved claim or a
-finding. A discriminating control permits a resolved claim. Check A cannot
+finding. Only a control returning 404 or 410 permits a resolved claim; errors, rate
+limits and other responses leave the route unverified. Check A cannot
 prove anonymous existence of routes behind the product's own sign-in.
 External sign-in redirects remain findings. A root-route 404 tries the consumer
 config's `apiPath` (default `/v2`) only for fragments mechanically identified

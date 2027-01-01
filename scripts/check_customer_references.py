@@ -15,9 +15,9 @@ import secrets
 import tarfile
 import urllib.error
 import urllib.request
-from urllib.parse import urljoin, urlsplit, unquote
+from urllib.parse import urljoin, urlsplit, urlunsplit, unquote
 
-RECORD = re.compile(r'\b(?:wi|asg|att|art|dr|s)_[0-9a-f]{8}(?:-[0-9a-f-]{27,})?\b')
+RECORD = re.compile(r'(?<![A-Za-z0-9])(?:wi|asg|att|art|dr|s)_[0-9a-f]{8}(?:-[0-9a-f-]{27,})?\b')
 URL = re.compile(r'''(?:https?|wss?)://(?:<[^>\s]+>|[^\s<>`"'\\])+''')
 STRING = re.compile(r'''(["'`])((?:\\.|(?!\1)[^\\])*?)\1''', re.S)
 ASSET = re.compile(r'\.(?:js|mjs|css|map|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|webmanifest|html)(?:[?#].*)?$', re.I)
@@ -26,6 +26,7 @@ NAMESPACES = {'http://www.w3.org/2000/svg', 'http://www.w3.org/1999/xhtml',
               'http://www.w3.org/1998/Math/MathML', 'http://www.w3.org/1999/xlink'}
 
 IPV4 = re.compile(r'(?<![\w.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?::[0-9]+)?(?![\w.])')
+IPV6 = re.compile(r'(?<![\w:])(?:[0-9a-fA-F]{0,4}:){2,}[0-9a-fA-F:.]*(?:%[A-Za-z0-9_.-]+)?(?![\w:])')
 TAILNET = re.compile(r'(?<![\w.-])(?:[a-zA-Z0-9_-]+\.)+ts\.net\b(?::[0-9]+)?')
 EXAMPLE_RANGES = tuple(ipaddress.ip_network(value) for value in
                        ('192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24'))
@@ -43,9 +44,9 @@ def api_fragments(text):
 
 
 def bare_private_references(text):
-    placeholders = [m.span() for m in re.finditer(r'<[\w.-]+>|\$\{[^}]*\}|\{[\w.-]+\}', text)]
+    placeholders = [m.span() for m in re.finditer(r'<[\w.:%-]+>|\$\{[^}]*\}|\{[\w.-]+\}', text)]
     url_spans = [m.span() for m in URL.finditer(text)]
-    for pattern in (IPV4, TAILNET):
+    for pattern in (IPV4, IPV6, TAILNET):
         for match in pattern.finditer(text):
             if any(start <= match.start() and match.end() <= end for start, end in placeholders + url_spans):
                 continue
@@ -57,6 +58,13 @@ def bare_private_references(text):
                     continue
                 if address.is_global or any(address in net for net in EXAMPLE_RANGES):
                     continue
+            if pattern is IPV6:
+                try:
+                    address = ipaddress.ip_address(value.split('%', 1)[0])
+                except ValueError:
+                    continue
+                if not (address in ipaddress.ip_network('fc00::/7') or address.is_link_local or address.is_loopback):
+                    continue
             yield value
 
 
@@ -66,6 +74,20 @@ def digest(data):
 
 def placeholder(value):
     return bool(re.search(r'<[^>]*>|\$[\w{]|\{[^}]*\}|\.\.\.', value))
+
+
+def entire_host_placeholder(host):
+    return bool(re.fullmatch(r'<[^>]+>|\$\{[^}]+\}|\{[^}]+\}|\$[A-Za-z_][\w]*', host))
+
+
+def template_prefix(url):
+    parsed = urlsplit(url)
+    match = re.search(r'<[^>]*>|\$[\w{]|\{[^}]*\}|\.\.\.', parsed.path)
+    path = parsed.path or '/'
+    if match:
+        before = path[:match.start()]
+        path = before[:before.rfind('/') + 1] or '/'
+    return urlunsplit((parsed.scheme, parsed.netloc, path, '', ''))
 
 
 def decoded(value):
@@ -256,7 +278,7 @@ def check(args):
                 control_url = f'{parsed.scheme}://{parsed.netloc}{prefix}check-a-nonexistent-{secrets.token_hex(12)}'
                 controls[scope] = probe(control_url, args.origin)
             control = controls[scope]
-            discriminates = control.get('status') is not None and control.get('auth_class') != evidence['auth_class']
+            discriminates = control.get('status') in (404, 410)
             evidence = dict(evidence, control_probe=control, resolved=discriminates,
                             unverified=not discriminates)
         return evidence
@@ -268,7 +290,7 @@ def check(args):
             # Only a placeholder in the host exempts host resolution. A dynamic
             # path never hides a concrete private or tailnet host.
             host = (urlsplit(url).hostname or '').lower()
-            if value in ('http://', 'https://', 'ws://', 'wss://') or placeholder(host):
+            if value in ('http://', 'https://', 'ws://', 'wss://') or entire_host_placeholder(host):
                 runtime(name, value, 'Placeholder host', resolved=True, evidence='Customer supplies the host')
                 return
             if url.rstrip('/') in NAMESPACES:
@@ -283,8 +305,23 @@ def check(args):
                 except (OSError, ValueError) as error:
                     finding(name, value, 'Non-public or unresolved host: ' + str(error))
                     return
-                runtime(name, value, 'WebSocket host' if urlsplit(url).scheme in ('ws', 'wss') else 'Placeholder path on public host',
-                        resolved=True, evidence=host_evidence)
+                if urlsplit(url).scheme in ('ws', 'wss'):
+                    runtime(name, value, 'WebSocket host', resolved=True, evidence=host_evidence)
+                else:
+                    prefix = template_prefix(url)
+                    prefix_key = (prefix, 'template-prefix')
+                    if prefix_key not in probes:
+                        probes[prefix_key] = probe(prefix, prefix)
+                    prefix_probe = probes[prefix_key]
+                    rejected = prefix_probe.get('status') in (404, 410) or (
+                        prefix_probe.get('redirect_target') and
+                        not same_origin(prefix, prefix_probe['redirect_target']))
+                    runtime(name, value, 'Templated path prefix GET', resolved=not bool(rejected),
+                            evidence=host_evidence, prefix_probe=prefix_probe,
+                            resolution_scope='Concrete prefix only; templated segments are not verified')
+                    if rejected:
+                        finding(name, value, 'Templated path prefix is missing or redirects to external sign-in')
+
                 return
         if local and not args.origin:
             runtime(name, value, 'Consumer origin required', resolved=False)
