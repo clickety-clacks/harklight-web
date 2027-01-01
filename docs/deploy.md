@@ -148,6 +148,9 @@ origin, runtime routes remain unresolved and the receipt fails.
 The inventory is every regular archive file: UTF-8 text is read, binary files
 are listed with SHA-256. Source-map `sourcesContent` is decoded and read too.
 Record identifiers are scanned after JS/JSON string-escape decoding, too.
+Private host names are matched case-insensitively against a hashed inventory of
+whole alphabetic tokens, including decoded source-map content; findings preserve
+the file and exact matched quotation.
 Literal HTTP(S) and WS(S) URLs, bare private/loopback/CGNAT IPv4 addresses and
 tailnet names are checked in all text. Bare IPv6 unique-local, link-local and loopback addresses are scanned too.
 Bare documented IPv4 example ranges
